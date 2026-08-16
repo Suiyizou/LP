@@ -21,6 +21,11 @@ body {
 }
 .shell { width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 32px; }
 header { max-width: 760px; margin-bottom: 28px; }
+.back-link {
+  display: inline-flex; margin-bottom: 18px; color: #b8cce2; text-decoration: none;
+  font-size: 13px; transition: color .15s ease;
+}
+.back-link:hover { color: var(--accent); }
 .eyebrow { color: var(--accent); letter-spacing: .16em; font: 700 12px/1.2 ui-monospace, monospace; }
 h1 { margin: 8px 0 12px; font-size: clamp(34px, 5vw, 58px); letter-spacing: -.04em; }
 header > p:last-child, footer { color: var(--muted); line-height: 1.7; }
@@ -39,8 +44,6 @@ input, select {
   color: #eef7ff; background: #081726; font: inherit; outline: none;
 }
 input:focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(91,167,255,.12); }
-.check { display: flex; grid-template-columns: auto 1fr; align-items: center; }
-.check input { width: 17px; height: 17px; accent-color: var(--accent); }
 .actions { display: flex; gap: 10px; }
 button { border: 0; border-radius: 10px; padding: 12px 18px; background: var(--accent); color: #04231c; font-weight: 800; cursor: pointer; }
 button.secondary { background: #17304a; color: #d8e7f7; }

@@ -1,13 +1,19 @@
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface LabConfig {
   rootDir: string;
   agentDir: string;
+  host: string;
   port: number;
+  execution: {
+    maxConcurrency: number;
+    queueLimit: number;
+  };
   browser: {
     headless: boolean;
+    allowHeaded: boolean;
     channel: string | null;
     timeoutMs: number;
     navigationPolicy: "official-only" | "public-https";
@@ -19,8 +25,15 @@ export interface LabConfig {
   };
 }
 
-const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = resolvePackageRoot(MODULE_DIR);
 let localEnvLoaded = false;
+
+export function resolvePackageRoot(moduleDir: string): string {
+  return basename(dirname(moduleDir)) === "dist"
+    ? resolve(moduleDir, "..", "..")
+    : resolve(moduleDir, "..");
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
   if (env === process.env && !localEnvLoaded) {
@@ -37,9 +50,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
   return {
     rootDir: ROOT_DIR,
     agentDir: env.PI_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent"),
+    host: env.TRACKING_HOST?.trim() || "127.0.0.1",
     port: positiveInteger(env.TRACKING_PORT, 4317),
+    execution: {
+      maxConcurrency: positiveInteger(env.TRACKING_MAX_CONCURRENCY, 1),
+      queueLimit: positiveInteger(env.TRACKING_QUEUE_LIMIT, 5),
+    },
     browser: {
       headless: booleanValue(env.TRACKING_BROWSER_HEADLESS, false),
+      allowHeaded: booleanValue(env.TRACKING_BROWSER_ALLOW_HEADED, true),
       channel: nullableText(env.TRACKING_BROWSER_CHANNEL) ?? "chrome",
       timeoutMs: positiveInteger(env.TRACKING_BROWSER_TIMEOUT_MS, 45_000),
       navigationPolicy: navigation,

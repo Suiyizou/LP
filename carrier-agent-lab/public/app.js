@@ -10,6 +10,11 @@ const submit = document.querySelector("#submit");
 const cancel = document.querySelector("#cancel");
 let activeRun = null;
 let pollTimer = null;
+const apiRoot = new URL("./api/", document.baseURI);
+
+function apiUrl(path) {
+  return new URL(path, apiRoot);
+}
 
 carrier.addEventListener("change", () => {
   const custom = carrier.value === "OTHER";
@@ -24,7 +29,6 @@ form.addEventListener("submit", async (event) => {
     carrier: carrier.value,
     referenceType: document.querySelector("#reference-type").value,
     reference: document.querySelector("#reference").value,
-    headed: document.querySelector("#headed").checked,
   };
   if (carrier.value === "OTHER") {
     payload.carrierName = carrierName.value;
@@ -33,7 +37,7 @@ form.addEventListener("submit", async (event) => {
   setBusy(true);
   result.textContent = "等待 Agent 返回结构化数据…";
   try {
-    const response = await fetch("/api/runs", {
+    const response = await fetch(apiUrl("runs"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -52,7 +56,7 @@ form.addEventListener("submit", async (event) => {
 
 cancel.addEventListener("click", async () => {
   if (!activeRun) return;
-  await fetch(`/api/runs/${encodeURIComponent(activeRun)}`, { method: "DELETE" });
+  await fetch(apiUrl(`runs/${encodeURIComponent(activeRun)}`), { method: "DELETE" });
   schedulePoll(0);
 });
 
@@ -64,7 +68,7 @@ function schedulePoll(delay = 900) {
 async function poll() {
   if (!activeRun) return;
   try {
-    const response = await fetch(`/api/runs/${encodeURIComponent(activeRun)}`);
+    const response = await fetch(apiUrl(`runs/${encodeURIComponent(activeRun)}`));
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "任务不存在");
     renderRun(body);

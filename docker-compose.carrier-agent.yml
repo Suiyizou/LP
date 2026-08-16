@@ -1,0 +1,44 @@
+services:
+  carrier-agent:
+    build:
+      context: ./carrier-agent-lab
+      dockerfile: Dockerfile
+    image: cargo-platform-carrier-agent:0.1.0
+    container_name: cargo-platform-carrier-agent
+    environment:
+      TRACKING_HOST: 0.0.0.0
+      TRACKING_PORT: 4317
+      TRACKING_MAX_CONCURRENCY: ${TRACKING_AGENT_MAX_CONCURRENCY:-1}
+      TRACKING_QUEUE_LIMIT: ${TRACKING_AGENT_QUEUE_LIMIT:-5}
+      TRACKING_BROWSER_HEADLESS: "true"
+      TRACKING_BROWSER_ALLOW_HEADED: "false"
+      TRACKING_BROWSER_CHANNEL: chromium
+      TRACKING_BROWSER_TIMEOUT_MS: ${TRACKING_AGENT_BROWSER_TIMEOUT_MS:-45000}
+      TRACKING_NAVIGATION_POLICY: ${TRACKING_AGENT_NAVIGATION_POLICY:-public-https}
+      TRACKING_REQUIRE_VISION: "true"
+      PI_AGENT_DIR: /home/pwuser/.pi/agent
+      PI_PROVIDER: ${PI_PROVIDER:-}
+      PI_MODEL: ${PI_MODEL:-}
+      TZ: Asia/Shanghai
+    expose:
+      - "4317"
+    volumes:
+      - ${PI_AGENT_HOST_DIR:-./carrier-agent-lab/.pi-agent}:/home/pwuser/.pi/agent:ro
+    init: true
+    shm_size: "1gb"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4317/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - app
+
+  backend:
+    environment:
+      APP_CARRIER_AGENT_BASE_URL: ${APP_CARRIER_AGENT_BASE_URL:-http://carrier-agent:4317}
+    depends_on:
+      carrier-agent:
+        condition: service_healthy

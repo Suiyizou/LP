@@ -23,9 +23,18 @@ export interface RunRecord {
 
 export type TrackingExecutor = (options: ExecuteOptions) => Promise<TrackingResult>;
 
+export class RunQueueFullError extends Error {
+  constructor(readonly queueLimit: number) {
+    super(`Carrier Agent queue is full (maximum ${queueLimit} waiting tasks)`);
+    this.name = "RunQueueFullError";
+  }
+}
+
 export class RunManager {
   private readonly runs = new Map<string, RunRecord>();
   private readonly abortControllers = new Map<string, AbortController>();
+  private readonly pendingIds: string[] = [];
+  private activeCount = 0;
 
   constructor(
     private readonly config: LabConfig,
@@ -33,6 +42,10 @@ export class RunManager {
   ) {}
 
   create(request: TrackingRequest): RunRecord {
+    if (this.activeCount >= this.config.execution.maxConcurrency
+      && this.pendingIds.length >= this.config.execution.queueLimit) {
+      throw new RunQueueFullError(this.config.execution.queueLimit);
+    }
     const now = new Date().toISOString();
     const record: RunRecord = {
       id: randomUUID(),
@@ -40,13 +53,14 @@ export class RunManager {
       request,
       createdAt: now,
       updatedAt: now,
-      events: [{ at: now, message: "任务已进入独立 Agent 队列" }],
+      events: [{ at: now, message: "任务已进入船司 Agent 队列" }],
       result: null,
       error: null,
     };
     this.runs.set(record.id, record);
+    this.pendingIds.push(record.id);
     this.trim();
-    queueMicrotask(() => void this.start(record.id));
+    this.drain();
     return structuredClone(record);
   }
 
@@ -60,11 +74,40 @@ export class RunManager {
     if (!record) return null;
     if (["QUEUED", "RUNNING"].includes(record.state)) {
       this.abortControllers.get(id)?.abort();
+      const pendingIndex = this.pendingIds.indexOf(id);
+      if (pendingIndex >= 0) this.pendingIds.splice(pendingIndex, 1);
       record.state = "CANCELLED";
       record.updatedAt = new Date().toISOString();
       record.events.push({ at: record.updatedAt, message: "任务已取消" });
     }
     return structuredClone(record);
+  }
+
+  stats(): {
+    active: number;
+    queued: number;
+    maxConcurrency: number;
+    queueLimit: number;
+  } {
+    return {
+      active: this.activeCount,
+      queued: this.pendingIds.length,
+      maxConcurrency: this.config.execution.maxConcurrency,
+      queueLimit: this.config.execution.queueLimit,
+    };
+  }
+
+  private drain(): void {
+    while (this.activeCount < this.config.execution.maxConcurrency && this.pendingIds.length > 0) {
+      const id = this.pendingIds.shift()!;
+      const record = this.runs.get(id);
+      if (!record || record.state !== "QUEUED") continue;
+      this.activeCount += 1;
+      void this.start(id).finally(() => {
+        this.activeCount -= 1;
+        this.drain();
+      });
+    }
   }
 
   private async start(id: string): Promise<void> {

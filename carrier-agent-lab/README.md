@@ -1,6 +1,6 @@
 # Carrier Agent Lab
 
-An isolated TypeScript proof of concept for public carrier tracking with the official pi SDK, a real Playwright browser, DOM inspection, visual screenshots, and a strict result contract. It is not wired into the existing tracking application and does not reuse the local agent/Web extension on port `30141`.
+An internally deployable TypeScript preview for public carrier tracking with the official pi SDK, a real Playwright browser, DOM inspection, visual screenshots, and a strict result contract. It runs as a separate service but can be reached by the main backend through the Compose overlay. It does not reuse the local Agent/Web extension on port `30141`.
 
 ## Official carrier entry points
 
@@ -11,12 +11,19 @@ An isolated TypeScript proof of concept for public carrier tracking with the off
 - MSC: <https://www.msc.com/en/track-a-shipment>
 - COSCO: delegated to the existing application channel.
 
-## Run
+## Local development
 
 ```powershell
 Copy-Item .env.example .env
-npm install
+npm ci
 npx playwright install chromium
+npm run dev
+```
+
+The production entry point runs compiled JavaScript and resolves `public/` and `.pi/` from the package root:
+
+```powershell
+npm run build
 npm start
 ```
 
@@ -29,6 +36,33 @@ $env:PI_PROVIDER='siliconflow'
 $env:PI_MODEL='Qwen/Qwen3-VL-8B-Instruct'
 npm run smoke:agent
 ```
+
+## Internal Docker preview
+
+The Playwright runtime is pinned to `mcr.microsoft.com/playwright:v1.62.1-noble`. From the repository root, prepare a readable pi Agent directory containing the required `auth.json`/`models.json` (or point `PI_AGENT_HOST_DIR` at one), then run:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.carrier-agent.yml up -d --build
+```
+
+The overlay:
+
+- exposes port `4317` only to the internal Compose network;
+- sets `APP_CARRIER_AGENT_BASE_URL=http://carrier-agent:4317` on the backend and waits for Agent health;
+- forces headless Chromium and rejects caller attempts to enable a headed browser;
+- runs one query at a time and holds at most five waiting queries by default.
+
+Override the capacity only after measuring browser/model resource use with `TRACKING_AGENT_MAX_CONCURRENCY` and `TRACKING_AGENT_QUEUE_LIMIT`.
+
+## HTTP contract
+
+- `GET /api/health` — service and queue health (`ok: true`, `status: "UP"`, `service: "carrier-agent-lab"`).
+- `GET /api/carriers` — configured carrier metadata.
+- `POST /api/runs` — enqueue a query; returns `429` with `code: "QUEUE_FULL"` when full.
+- `GET /api/runs/:id` — poll state and structured result.
+- `DELETE /api/runs/:id` — cancel a queued or running query.
+
+The preview page uses relative asset and API URLs, so it can sit behind a path prefix. Its back link returns to `/workbenches`.
 
 ## Verify
 

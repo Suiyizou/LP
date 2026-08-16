@@ -3,15 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Carrier Agent Lab</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <title>船司货踪 Agent 预览</title>
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <main class="shell">
       <header>
-        <p class="eyebrow">STANDALONE TEST MODULE</p>
-        <h1>船司货踪 Agent 实验台</h1>
-        <p>pi SDK + DOM 快照 + 视觉截图 + 可见浏览器操作。此页面不接入现有业务系统。</p>
+        <a class="back-link" href="/workbenches">← 返回工作台</a>
+        <p class="eyebrow">INTEGRATED PREVIEW</p>
+        <h1>船司货踪 Agent 预览</h1>
+        <p>用于系统内验证非 COSCO 船司查询。Agent 结合 DOM 快照、视觉截图与真实浏览器操作，结果按统一结构返回。</p>
       </header>
 
       <section class="panel">
@@ -48,10 +49,6 @@
             <span>公开货踪网址（可选；留空则由 Agent 寻找官网）</span>
             <input id="custom-url" name="customUrl" type="url" placeholder="https://carrier.example/track" />
           </label>
-          <label class="check wide">
-            <input id="headed" name="headed" type="checkbox" checked />
-            打开可见真实浏览器（建议测试时开启）
-          </label>
           <div class="actions wide">
             <button id="submit" type="submit">启动 Agent 查询</button>
             <button id="cancel" type="button" class="secondary" disabled>取消</button>
@@ -65,7 +62,7 @@
             <h2>执行状态</h2>
             <span id="state" class="badge">IDLE</span>
           </div>
-          <ol id="events" class="events"><li>等待测试任务</li></ol>
+          <ol id="events" class="events"><li>等待查询任务</li></ol>
         </article>
         <article class="panel result-panel">
           <div class="panel-heading"><h2>结构化结果</h2><span>schema v1.0</span></div>
@@ -75,6 +72,6 @@
 
       <footer>验证码、登录或无法可靠确认的页面会返回 HUMAN_REQUIRED，不会伪造货踪结果。</footer>
     </main>
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

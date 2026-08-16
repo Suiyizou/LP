@@ -3,8 +3,9 @@
 ## Automated module tests
 
 - `npm run build`: passed.
-- `npm test`: 10/10 passed.
-- Covered carrier routing, numeric-booking ambiguity, COSCO delegation, schema validation, pi skill discovery, standalone HTTP API, real Chromium DOM handles, form fill, click, blocked-page recognition, screenshot capture, and image tool content.
+- `npm test`: 15/15 passed.
+- Compiled production start plus `GET /api/health` and preview-page fetch: passed.
+- Covered deployment defaults, source/compiled root resolution, finite FIFO queue and `429` overflow, headed-mode rejection, carrier routing, numeric-booking ambiguity, COSCO delegation, schema validation, pi skill discovery, HTTP API, real Chromium DOM handles, form fill, click, blocked-page recognition, screenshot capture, and image tool content.
 
 ## Complete pi Agent fixture
 
@@ -30,4 +31,4 @@ Screenshots are stored under `artifacts/site-smoke/` and intentionally excluded 
 
 ## Conclusion
 
-The standalone Agent/browser/result pipeline works end to end with a compatible tool-calling vision model. A normal browser reduces API-level blocking but does not eliminate carrier anti-automation controls. Production use needs explicit model qualification, headed-browser testing from the deployment network, and a human-handoff path for CAPTCHA/security checks. A valid business-reference acceptance test still requires authorized current samples from each carrier.
+The Agent/browser/result pipeline works end to end with a compatible tool-calling vision model, and its internal preview deployment now has bounded capacity and a health contract. A normal browser reduces API-level blocking but does not eliminate carrier anti-automation controls. Production use still needs explicit model qualification, environment-specific browser testing, and a human-handoff path for CAPTCHA/security checks. A valid business-reference acceptance test still requires authorized current samples from each carrier.

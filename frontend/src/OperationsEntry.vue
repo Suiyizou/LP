@@ -24,6 +24,14 @@
       @user-updated="handleUserUpdated"
       @open-announcements="openAnnouncements"
     />
+    <CarrierAgentPage
+      v-else-if="activePage === 'carrier-agent' && ['BUSINESS', 'ADMIN'].includes(currentUser?.role)"
+      :current-user="currentUser"
+      :announcement-count="unreadAnnouncementCount"
+      @logout="handleLogout"
+      @user-updated="handleUserUpdated"
+      @open-announcements="openAnnouncements"
+    />
     <WorkbenchPortal
       v-else
       :current-user="currentUser"
@@ -70,9 +78,10 @@ const unreadAnnouncementCount = computed(() =>
   announcements.value.filter((item) => !item?.read).length
 );
 let loadedAnnouncementIdentity = "";
-const operationsPageNames = new Set(["workbenches", "customers", "admin"]);
+const operationsPageNames = new Set(["workbenches", "carrier-agent", "customers", "admin"]);
 const operationsPageByPath = {
   "/workbenches": "workbenches",
+  "/carrier-agent": "carrier-agent",
   "/customers": "customers",
   "/admin": "admin"
 };
@@ -107,10 +116,12 @@ const lazyPage = (loader) => defineAsyncComponent({
 });
 const loadAdminDashboard = () => import("./components/AdminDashboard.vue");
 const loadBusinessCustomerPage = () => import("./components/BusinessCustomerPage.vue");
+const loadCarrierAgentPage = () => import("./components/CarrierAgentPage.vue");
 const loadLoginPage = () => import("./components/LoginPage.vue");
 const loadWorkbenchPortal = () => import("./components/WorkbenchPortal.vue");
 const AdminDashboard = lazyPage(loadAdminDashboard);
 const BusinessCustomerPage = lazyPage(loadBusinessCustomerPage);
+const CarrierAgentPage = lazyPage(loadCarrierAgentPage);
 const LoginPage = lazyPage(loadLoginPage);
 const WorkbenchPortal = lazyPage(loadWorkbenchPortal);
 
@@ -130,6 +141,8 @@ watch([activePage, currentUser, authChecked], () => {
     void router.replace(overseaHome);
   } else if (activePage.value === "customers" && !["BUSINESS", "ADMIN", "OVERSEA_AGENT"].includes(currentUser.value.role)) {
     void router.replace("/workbenches");
+  } else if (activePage.value === "carrier-agent" && !["BUSINESS", "ADMIN"].includes(currentUser.value.role)) {
+    void router.replace(overseaHome);
   } else if (activePage.value === "workbenches" && currentUser.value.role === "OVERSEA_AGENT") {
     void router.replace("/customers");
   }

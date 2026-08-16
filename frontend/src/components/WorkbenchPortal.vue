@@ -156,12 +156,46 @@
           </a>
 
           <RouterLink
+            v-if="['BUSINESS', 'ADMIN'].includes(currentUser?.role)"
+            class="portal-workbench-card portal-workbench-card--agent"
+            to="/carrier-agent"
+          >
+            <div class="portal-card-topline">
+              <span>03 / AGENT TRACKING</span>
+              <small><i></i>{{ t("portal.preview") }}</small>
+            </div>
+            <div class="portal-card-body">
+              <div class="portal-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 88 88">
+                  <rect class="icon-panel" x="13" y="17" width="62" height="50" rx="10" />
+                  <path d="M31 38h26M31 49h16M44 17V9M36 75h16M44 67v8" />
+                  <circle cx="27" cy="28" r="3" /><circle cx="61" cy="28" r="3" />
+                </svg>
+              </div>
+              <div class="portal-card-copy">
+                <span class="portal-card-label">{{ t("portal.agent.label") }}</span>
+                <h3>{{ t("portal.agent.title") }}</h3>
+                <p>{{ t("portal.agent.description") }}</p>
+              </div>
+            </div>
+            <div class="portal-card-features">
+              <span>{{ t("portal.agent.featureBrowser") }}</span>
+              <span>{{ t("portal.agent.featureVision") }}</span>
+              <span>{{ t("portal.agent.featureEvidence") }}</span>
+            </div>
+            <div class="portal-card-action">
+              <span>{{ t("portal.enterWorkbench") }}</span>
+              <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11h13m-5-5 5 5-5 5" /></svg>
+            </div>
+          </RouterLink>
+
+          <RouterLink
             v-if="['BUSINESS', 'ADMIN', 'OVERSEA_AGENT'].includes(currentUser?.role)"
             class="portal-workbench-card portal-workbench-card--customers"
             to="/customers"
           >
             <div class="portal-card-topline">
-              <span>03 / CUSTOMER OPERATIONS</span>
+              <span>{{ ['BUSINESS', 'ADMIN'].includes(currentUser?.role) ? "04 / CUSTOMER OPERATIONS" : "03 / CUSTOMER OPERATIONS" }}</span>
               <small><i></i>{{ t("portal.controlled") }}</small>
             </div>
             <div class="portal-card-body">
@@ -959,6 +993,10 @@ async function submitPasswordChange() {
   background: radial-gradient(circle at 14% 15%, rgba(88, 122, 238, 0.2), transparent 46%);
 }
 
+.portal-workbench-card--agent::before {
+  background: radial-gradient(circle at 14% 15%, rgba(36, 181, 167, 0.2), transparent 46%);
+}
+
 .portal-workbench-card--customers::before {
   background: linear-gradient(90deg, #6e7cff, #24a5cd);
 }
@@ -1031,6 +1069,12 @@ async function submitPasswordChange() {
   color: #96b5ff;
   border-color: rgba(132, 159, 238, 0.24);
   background: linear-gradient(145deg, rgba(61, 80, 158, 0.3), rgba(13, 34, 62, 0.46));
+}
+
+.portal-workbench-card--agent .portal-card-icon {
+  color: #61d5c9;
+  border-color: rgba(97, 213, 201, 0.24);
+  background: linear-gradient(145deg, rgba(24, 128, 126, 0.3), rgba(13, 48, 62, 0.46));
 }
 
 .portal-card-icon svg {
@@ -1280,6 +1324,10 @@ async function submitPasswordChange() {
   background: radial-gradient(circle at 14% 15%, rgba(73, 112, 230, 0.1), transparent 46%);
 }
 
+.portal-workbench-card--agent::before {
+  background: radial-gradient(circle at 14% 15%, rgba(20, 145, 138, 0.12), transparent 46%);
+}
+
 .portal-workbench-card:hover {
   border-color: rgba(35, 147, 205, 0.42);
   box-shadow: 0 22px 50px rgba(38, 80, 119, 0.14), inset 0 1px #fff;
@@ -1303,6 +1351,12 @@ async function submitPasswordChange() {
   color: #557bd2;
   border-color: rgba(85, 123, 210, 0.22);
   background: linear-gradient(145deg, #f0f4ff, #e9f1ff);
+}
+
+.portal-workbench-card--agent .portal-card-icon {
+  color: #128c84;
+  border-color: rgba(18, 140, 132, 0.22);
+  background: linear-gradient(145deg, #effaf8, #e7f6f4);
 }
 
 .portal-card-copy h3 {
@@ -1572,6 +1626,7 @@ async function submitPasswordChange() {
 
 .portal-workbench-card::before,
 .portal-workbench-card--tracking::before,
+.portal-workbench-card--agent::before,
 .portal-workbench-card--customers::before {
   inset: 0 0 auto;
   height: 3px;
@@ -1581,6 +1636,10 @@ async function submitPasswordChange() {
 
 .portal-workbench-card--tracking::before {
   background: #2563a5;
+}
+
+.portal-workbench-card--agent::before {
+  background: #0f8f89;
 }
 
 .portal-workbench-card--customers::before {
@@ -1607,6 +1666,7 @@ async function submitPasswordChange() {
 
 .portal-card-icon,
 .portal-workbench-card--tracking .portal-card-icon,
+.portal-workbench-card--agent .portal-card-icon,
 .portal-workbench-card--customers .portal-card-icon {
   width: 62px;
   height: 62px;
@@ -1619,6 +1679,12 @@ async function submitPasswordChange() {
 .portal-workbench-card--tracking .portal-card-icon {
   color: #2563a5;
   background: #f0f5fb;
+}
+
+.portal-workbench-card--agent .portal-card-icon {
+  color: #0f7f79;
+  border-color: #b9ddd9;
+  background: #eef9f8;
 }
 
 .portal-workbench-card--customers .portal-card-icon {

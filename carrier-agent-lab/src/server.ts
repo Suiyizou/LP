@@ -7,7 +7,7 @@ import { Value } from "typebox/value";
 import { CARRIERS } from "./carriers.js";
 import { loadConfig, type LabConfig } from "./config.js";
 import { TrackingRequestSchema, type TrackingRequest } from "./contracts.js";
-import { RunManager } from "./run-manager.js";
+import { RunManager, RunQueueFullError } from "./run-manager.js";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -17,13 +17,23 @@ const CONTENT_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
-export function createLabServer(config: LabConfig = loadConfig()) {
-  const manager = new RunManager(config);
+export function createLabServer(
+  config: LabConfig = loadConfig(),
+  manager: RunManager = new RunManager(config),
+) {
   const publicDir = resolve(config.rootDir, "public");
   return createServer(async (request, response) => {
     try {
-      await routeRequest(request, response, manager, publicDir);
+      await routeRequest(request, response, manager, publicDir, config);
     } catch (error) {
+      if (error instanceof RunQueueFullError) {
+        sendJson(response, 429, {
+          error: error.message,
+          code: "QUEUE_FULL",
+          queue: manager.stats(),
+        });
+        return;
+      }
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
     }
   });
@@ -34,9 +44,23 @@ async function routeRequest(
   response: ServerResponse,
   manager: RunManager,
   publicDir: string,
+  config: LabConfig,
 ): Promise<void> {
   const method = request.method ?? "GET";
   const url = new URL(request.url ?? "/", "http://localhost");
+  if (method === "GET" && url.pathname === "/api/health") {
+    sendJson(response, 200, {
+      ok: true,
+      status: "UP",
+      service: "carrier-agent-lab",
+      queue: manager.stats(),
+      browser: {
+        headless: config.browser.headless,
+        headedAllowed: config.browser.allowHeaded,
+      },
+    });
+    return;
+  }
   if (method === "GET" && url.pathname === "/api/carriers") {
     sendJson(response, 200, {
       carriers: Object.values(CARRIERS).map(({ strongPrefixes: _prefixes, officialHosts: _hosts, queryHint: _hint, ...carrier }) => carrier),
@@ -47,6 +71,10 @@ async function routeRequest(
     const body: unknown = await readJson(request);
     if (!Value.Check(TrackingRequestSchema, body)) {
       sendJson(response, 400, { error: "Invalid tracking request" });
+      return;
+    }
+    if ((body as TrackingRequest).headed === true && !config.browser.allowHeaded) {
+      sendJson(response, 400, { error: "Headed browser mode is disabled for this deployment" });
       return;
     }
     const run = manager.create(body as TrackingRequest);
@@ -120,8 +148,8 @@ const executedDirectly = process.argv[1] && import.meta.url === pathToFileURL(pr
 if (executedDirectly) {
   const config = loadConfig();
   const server = createLabServer(config);
-  server.listen(config.port, "127.0.0.1", () => {
-    process.stdout.write(`Carrier agent lab: http://127.0.0.1:${config.port}\n`);
+  server.listen(config.port, config.host, () => {
+    process.stdout.write(`Carrier agent preview: http://${config.host}:${config.port}\n`);
   });
   const shutdown = () => server.close(() => process.exit(0));
   process.once("SIGINT", shutdown);

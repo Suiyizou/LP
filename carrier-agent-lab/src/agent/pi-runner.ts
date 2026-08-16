@@ -29,7 +29,9 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   if (!resolution.trackingUrl) throw new Error("Tracking route has no browser URL");
   const skillPath = join(config.rootDir, ".pi", "skills", "shipment-web-tracker", "SKILL.md");
   const browser = new BrowserSession({
-    headless: request.headed === undefined ? config.browser.headless : !request.headed,
+    headless: config.browser.allowHeaded && request.headed !== undefined
+      ? !request.headed
+      : config.browser.headless,
     channel: config.browser.channel,
     timeoutMs: config.browser.timeoutMs,
     artifactDir: join(config.rootDir, "artifacts", runId),

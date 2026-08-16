@@ -12,7 +12,7 @@ import SystemWaitOverlay from "./components/SystemWaitOverlay.vue";
 import { t } from "./i18n";
 
 const route = useRoute();
-const operationsRoutes = new Set(["workbenches", "customers", "admin"]);
+const operationsRoutes = new Set(["workbenches", "carrier-agent", "customers", "admin"]);
 const loadingSurface = {
   name: "LoadingApplicationSurface",
   inheritAttrs: false,
@@ -32,7 +32,7 @@ const lazySurface = (loader) => defineAsyncComponent({
 });
 const PlannerSurface = lazySurface(() => import("./App.vue"));
 const OperationsSurface = lazySurface(() => import("./OperationsEntry.vue"));
-const isOperationsPath = () => ["/workbenches", "/customers", "/admin"].includes(window.location.pathname);
+const isOperationsPath = () => ["/workbenches", "/carrier-agent", "/customers", "/admin"].includes(window.location.pathname);
 const activeSurface = computed(() => (operationsRoutes.has(String(route.name || "")) || isOperationsPath())
   ? OperationsSurface
   : PlannerSurface);
