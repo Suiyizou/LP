@@ -1,0 +1,223 @@
+import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import type { BrowserSession } from "../browser/browser-session.js";
+import {
+  AgentSubmissionSchema,
+  normalizeReference,
+  type AgentSubmission,
+  type ReferenceType,
+} from "../contracts.js";
+
+export interface BrowserToolSet {
+  tools: ToolDefinition[];
+  getSubmission(): AgentSubmission | null;
+}
+
+export function createBrowserTools(
+  browser: BrowserSession,
+  onEvent: (message: string) => void,
+  expectedQuery: { reference: string; referenceType: ReferenceType },
+): BrowserToolSet {
+  let submission: AgentSubmission | null = null;
+
+  const tools: ToolDefinition[] = [
+    defineTool({
+      name: "browser_open",
+      label: "Open browser page",
+      description: "Navigate the real browser to a public HTTPS page.",
+      promptSnippet: "Open a public tracking page in the real browser",
+      parameters: Type.Object({ url: Type.String({ minLength: 8, maxLength: 2048 }) }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        onEvent(`打开网页：${params.url}`);
+        const page = await browser.open(params.url);
+        return {
+          content: [{ type: "text", text: JSON.stringify(page) }],
+          details: page,
+        };
+      },
+    }),
+    defineTool({
+      name: "browser_snapshot",
+      label: "Inspect browser DOM",
+      description: "Return visible page text and stable references for interactive DOM elements across frames.",
+      promptSnippet: "Inspect visible text and interactive DOM elements",
+      parameters: Type.Object({}),
+      executionMode: "sequential",
+      async execute(_toolCallId, _params, signal) {
+        signal?.throwIfAborted();
+        const snapshot = await browser.snapshot();
+        onEvent(`读取页面：${snapshot.title || snapshot.url}`);
+        return {
+          content: [{ type: "text", text: JSON.stringify(snapshot) }],
+          details: {
+            url: snapshot.url,
+            elementCount: snapshot.elements.length,
+            challengeDetected: snapshot.challengeDetected,
+            blockingReason: snapshot.blockingReason,
+          },
+        };
+      },
+    }),
+    defineTool({
+      name: "browser_screenshot",
+      label: "View browser screenshot",
+      description: "Capture the current browser viewport and return it to the vision model.",
+      promptSnippet: "Capture the current page for visual inspection",
+      parameters: Type.Object({ label: Type.Optional(Type.String({ maxLength: 60 })) }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        const shot = await browser.screenshot(params.label ?? "page");
+        onEvent(`获取视觉截图：${shot.path}`);
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ url: shot.url, savedTo: shot.path }) },
+            { type: "image", data: shot.data, mimeType: shot.mimeType },
+          ],
+          details: { url: shot.url, path: shot.path },
+        };
+      },
+    }),
+    defineTool({
+      name: "browser_fill",
+      label: "Fill browser field",
+      description: "Fill a visible input referenced by the latest DOM snapshot.",
+      parameters: Type.Object({
+        ref: Type.String({ pattern: "^e[0-9]+$" }),
+        value: Type.String({ maxLength: 2000 }),
+      }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.fill(params.ref, params.value);
+        onEvent(`填写控件 ${params.ref}`);
+        return { content: [{ type: "text", text: "Field filled" }], details: { ref: params.ref } };
+      },
+    }),
+    defineTool({
+      name: "browser_click",
+      label: "Click browser element",
+      description: "Click a visible element referenced by the latest DOM snapshot.",
+      parameters: Type.Object({ ref: Type.String({ pattern: "^e[0-9]+$" }) }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.click(params.ref);
+        onEvent(`点击控件 ${params.ref}`);
+        return { content: [{ type: "text", text: "Element clicked" }], details: { ref: params.ref } };
+      },
+    }),
+    defineTool({
+      name: "browser_select",
+      label: "Select browser option",
+      description: "Select an option value in a native select element from the latest DOM snapshot.",
+      parameters: Type.Object({
+        ref: Type.String({ pattern: "^e[0-9]+$" }),
+        value: Type.String({ maxLength: 500 }),
+      }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.selectOption(params.ref, params.value);
+        onEvent(`选择控件 ${params.ref}`);
+        return { content: [{ type: "text", text: "Option selected" }], details: { ref: params.ref } };
+      },
+    }),
+    defineTool({
+      name: "browser_press",
+      label: "Press browser key",
+      description: "Press a keyboard key globally or on an element from the latest snapshot.",
+      parameters: Type.Object({
+        key: Type.String({ minLength: 1, maxLength: 80 }),
+        ref: Type.Optional(Type.String({ pattern: "^e[0-9]+$" })),
+      }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.press(params.key, params.ref);
+        onEvent(`按键 ${params.key}`);
+        return { content: [{ type: "text", text: "Key pressed" }], details: { key: params.key, ref: params.ref } };
+      },
+    }),
+    defineTool({
+      name: "browser_scroll",
+      label: "Scroll browser page",
+      description: "Scroll the real browser viewport using a mouse-wheel event.",
+      parameters: Type.Object({ deltaY: Type.Number({ minimum: -5000, maximum: 5000 }) }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.scroll(params.deltaY);
+        return { content: [{ type: "text", text: "Page scrolled" }], details: { deltaY: params.deltaY } };
+      },
+    }),
+    defineTool({
+      name: "browser_wait",
+      label: "Wait for browser page",
+      description: "Wait briefly for a page transition or dynamic content, then take another snapshot.",
+      parameters: Type.Object({ milliseconds: Type.Integer({ minimum: 0, maximum: 10000 }) }),
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        await browser.wait(params.milliseconds);
+        return { content: [{ type: "text", text: "Wait complete" }], details: { milliseconds: params.milliseconds } };
+      },
+    }),
+    defineTool({
+      name: "submit_tracking_result",
+      label: "Submit shipment result",
+      description: "Validate and submit the final evidence-backed shipment tracking result. This must be the final action.",
+      promptSnippet: "Submit the final structured shipment result",
+      promptGuidelines: [
+        "Call submit_tracking_result exactly once as the final action.",
+        "Never infer a shipment fact without visible DOM or screenshot evidence.",
+      ],
+      parameters: AgentSubmissionSchema,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal) {
+        signal?.throwIfAborted();
+        if (submission) throw new Error("A tracking result was already submitted");
+        try {
+          validateSubmissionForQuery(params, expectedQuery);
+        } catch (error) {
+          onEvent(`结构化提交被拒绝：${error instanceof Error ? error.message : String(error)}`);
+          throw error;
+        }
+        submission = params;
+        onEvent(`结构化结果已提交：${params.status}`);
+        return {
+          content: [{ type: "text", text: `Tracking result accepted: ${params.status}` }],
+          details: params,
+          terminate: true,
+        };
+      },
+    }),
+  ];
+
+  return { tools, getSubmission: () => submission };
+}
+
+function validateSubmissionForQuery(
+  submission: AgentSubmission,
+  query: { reference: string; referenceType: ReferenceType },
+): void {
+  if (submission.status !== "FOUND") return;
+  const expected = normalizeReference(query.reference);
+  if (query.referenceType === "BOOKING"
+    && normalizeReference(submission.shipment.bookingNumber ?? "") !== expected) {
+    throw new Error(`FOUND bookingNumber must echo the queried booking reference: ${expected}`);
+  }
+  if (query.referenceType === "BILL_OF_LADING"
+    && normalizeReference(submission.shipment.billOfLading ?? "") !== expected) {
+    throw new Error(`FOUND billOfLading must echo the queried bill reference: ${expected}`);
+  }
+  if (query.referenceType === "CONTAINER"
+    && !submission.containers.some((container) => normalizeReference(container.number) === expected)) {
+    throw new Error(`FOUND containers must include the queried container reference: ${expected}`);
+  }
+  if (!submission.evidence.some((evidence) => normalizeReference(evidence.value).includes(expected))) {
+    throw new Error(`FOUND evidence must visibly contain the queried reference: ${expected}`);
+  }
+}

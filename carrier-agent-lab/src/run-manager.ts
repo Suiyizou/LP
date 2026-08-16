@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import type { LabConfig } from "./config.js";
+import type { TrackingRequest, TrackingResult } from "./contracts.js";
+import { executeTracking, type ExecuteOptions } from "./workflow.js";
+
+export type RunState = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+
+export interface RunEvent {
+  at: string;
+  message: string;
+}
+
+export interface RunRecord {
+  id: string;
+  state: RunState;
+  request: TrackingRequest;
+  createdAt: string;
+  updatedAt: string;
+  events: RunEvent[];
+  result: TrackingResult | null;
+  error: string | null;
+}
+
+export type TrackingExecutor = (options: ExecuteOptions) => Promise<TrackingResult>;
+
+export class RunManager {
+  private readonly runs = new Map<string, RunRecord>();
+  private readonly abortControllers = new Map<string, AbortController>();
+
+  constructor(
+    private readonly config: LabConfig,
+    private readonly executor: TrackingExecutor = executeTracking,
+  ) {}
+
+  create(request: TrackingRequest): RunRecord {
+    const now = new Date().toISOString();
+    const record: RunRecord = {
+      id: randomUUID(),
+      state: "QUEUED",
+      request,
+      createdAt: now,
+      updatedAt: now,
+      events: [{ at: now, message: "任务已进入独立 Agent 队列" }],
+      result: null,
+      error: null,
+    };
+    this.runs.set(record.id, record);
+    this.trim();
+    queueMicrotask(() => void this.start(record.id));
+    return structuredClone(record);
+  }
+
+  get(id: string): RunRecord | null {
+    const record = this.runs.get(id);
+    return record ? structuredClone(record) : null;
+  }
+
+  cancel(id: string): RunRecord | null {
+    const record = this.runs.get(id);
+    if (!record) return null;
+    if (["QUEUED", "RUNNING"].includes(record.state)) {
+      this.abortControllers.get(id)?.abort();
+      record.state = "CANCELLED";
+      record.updatedAt = new Date().toISOString();
+      record.events.push({ at: record.updatedAt, message: "任务已取消" });
+    }
+    return structuredClone(record);
+  }
+
+  private async start(id: string): Promise<void> {
+    const record = this.runs.get(id);
+    if (!record || record.state !== "QUEUED") return;
+    const controller = new AbortController();
+    this.abortControllers.set(id, controller);
+    this.update(id, (current) => {
+      current.state = "RUNNING";
+      current.events.push({ at: current.updatedAt, message: "Agent 开始执行" });
+    });
+    try {
+      const result = await this.executor({
+        runId: id,
+        request: record.request,
+        config: this.config,
+        signal: controller.signal,
+        onEvent: (message) => this.update(id, (current) => {
+          current.events.push({ at: current.updatedAt, message });
+        }),
+      });
+      if (controller.signal.aborted) return;
+      this.update(id, (current) => {
+        current.state = "COMPLETED";
+        current.result = result;
+        current.events.push({ at: current.updatedAt, message: `任务完成：${result.status}` });
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.update(id, (current) => {
+        current.state = "FAILED";
+        current.error = error instanceof Error ? error.message : String(error);
+        current.events.push({ at: current.updatedAt, message: `任务失败：${current.error}` });
+      });
+    } finally {
+      this.abortControllers.delete(id);
+    }
+  }
+
+  private update(id: string, callback: (record: RunRecord) => void): void {
+    const record = this.runs.get(id);
+    if (!record) return;
+    record.updatedAt = new Date().toISOString();
+    callback(record);
+    if (record.events.length > 100) record.events.splice(0, record.events.length - 100);
+  }
+
+  private trim(): void {
+    if (this.runs.size <= 100) return;
+    const removable = [...this.runs.values()]
+      .filter((record) => !["QUEUED", "RUNNING"].includes(record.state))
+      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
+    for (const record of removable.slice(0, this.runs.size - 100)) this.runs.delete(record.id);
+  }
+}
