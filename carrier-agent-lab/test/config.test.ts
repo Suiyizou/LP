@@ -13,6 +13,7 @@ test("deployment defaults bind locally and cap browser work", () => {
     runTimeoutMs: 300_000,
     maxAgentTurns: 12,
   });
+  assert.deepEqual(config.demo, { enabled: false });
 });
 
 test("deployment settings are configurable", () => {
@@ -25,6 +26,7 @@ test("deployment settings are configurable", () => {
     TRACKING_MAX_AGENT_TURNS: "7",
     TRACKING_BROWSER_HEADLESS: "true",
     TRACKING_BROWSER_ALLOW_HEADED: "false",
+    TRACKING_ENABLE_DEMO: "true",
   });
   assert.equal(config.host, "0.0.0.0");
   assert.equal(config.port, 9000);
@@ -36,6 +38,7 @@ test("deployment settings are configurable", () => {
   });
   assert.equal(config.browser.headless, true);
   assert.equal(config.browser.allowHeaded, false);
+  assert.deepEqual(config.demo, { enabled: true });
 });
 
 test("package root resolves from both source and compiled module directories", () => {

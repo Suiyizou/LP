@@ -58,6 +58,9 @@ async function routeRequest(
         headless: config.browser.headless,
         headedAllowed: config.browser.allowHeaded,
       },
+      demo: {
+        enabled: config.demo.enabled,
+      },
     });
     return;
   }

@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { LabConfig } from "./config.js";
 import type { TrackingRequest, TrackingResult } from "./contracts.js";
+import {
+  sanitizeTraceData,
+  sanitizeTraceText,
+  type RunEventInput,
+  type RunEventType,
+  type RunEventUpdate,
+  type SafeTraceValue,
+} from "./run-events.js";
 import { executeTracking, type ExecuteOptions } from "./workflow.js";
 
 export type RunState = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
@@ -8,6 +16,12 @@ export type RunState = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLE
 export interface RunEvent {
   at: string;
   message: string;
+  type: RunEventType;
+  sequence: number;
+  toolName?: string;
+  toolCallId?: string;
+  status?: string;
+  data?: SafeTraceValue;
 }
 
 export interface RunRecord {
@@ -53,7 +67,7 @@ export class RunManager {
       request,
       createdAt: now,
       updatedAt: now,
-      events: [{ at: now, message: "任务已进入船司 Agent 队列" }],
+      events: [{ at: now, message: "任务已进入船司 Agent 队列", type: "SYSTEM", sequence: 1 }],
       result: null,
       error: null,
     };
@@ -78,7 +92,7 @@ export class RunManager {
       if (pendingIndex >= 0) this.pendingIds.splice(pendingIndex, 1);
       record.state = "CANCELLED";
       record.updatedAt = new Date().toISOString();
-      record.events.push({ at: record.updatedAt, message: "任务已取消" });
+      this.appendEvent(record, { type: "SYSTEM", message: "任务已取消", status: "CANCELLED" });
     }
     return structuredClone(record);
   }
@@ -117,7 +131,7 @@ export class RunManager {
     this.abortControllers.set(id, controller);
     this.update(id, (current) => {
       current.state = "RUNNING";
-      current.events.push({ at: current.updatedAt, message: "Agent 开始执行" });
+      this.appendEvent(current, { type: "SYSTEM", message: "Agent 开始执行", status: "RUNNING" });
     });
     let timedOut = false;
     const timeoutHandle = setTimeout(() => {
@@ -128,7 +142,11 @@ export class RunManager {
       this.update(id, (timedOutRecord) => {
         timedOutRecord.state = "FAILED";
         timedOutRecord.error = `Agent run exceeded ${this.config.execution.runTimeoutMs}ms deadline`;
-        timedOutRecord.events.push({ at: timedOutRecord.updatedAt, message: "任务超过最长执行时间，正在安全关闭浏览器" });
+        this.appendEvent(timedOutRecord, {
+          type: "ERROR",
+          message: "任务超过最长执行时间，正在安全关闭浏览器",
+          status: "TIMEOUT",
+        });
       });
     }, this.config.execution.runTimeoutMs);
     try {
@@ -137,23 +155,32 @@ export class RunManager {
         request: record.request,
         config: this.config,
         signal: controller.signal,
-        onEvent: (message) => this.update(id, (current) => {
-          if (current.state === "RUNNING") current.events.push({ at: current.updatedAt, message });
+        onEvent: (event) => this.update(id, (current) => {
+          if (current.state === "RUNNING") this.appendEvent(current, event);
         }),
       });
       if (controller.signal.aborted || timedOut) return;
       this.update(id, (current) => {
         current.state = "COMPLETED";
         current.result = result;
-        current.events.push({ at: current.updatedAt, message: `任务完成：${result.status}` });
+        this.appendEvent(current, {
+          type: "RESULT",
+          message: `任务完成：${result.status}`,
+          status: result.status,
+          data: { containerCount: result.containers.length, evidenceCount: result.evidence.length },
+        });
       });
     } catch (error) {
       const current = this.runs.get(id);
       if (current?.state === "CANCELLED" || timedOut) return;
       this.update(id, (current) => {
         current.state = "FAILED";
-        current.error = error instanceof Error ? error.message : String(error);
-        current.events.push({ at: current.updatedAt, message: `任务失败：${current.error}` });
+        current.error = sanitizeTraceText(error, 1000);
+        this.appendEvent(current, {
+          type: "ERROR",
+          message: `任务失败：${current.error}`,
+          status: "FAILED",
+        });
       });
     } finally {
       clearTimeout(timeoutHandle);
@@ -167,6 +194,21 @@ export class RunManager {
     record.updatedAt = new Date().toISOString();
     callback(record);
     if (record.events.length > 100) record.events.splice(0, record.events.length - 100);
+  }
+
+  private appendEvent(record: RunRecord, update: RunEventUpdate): void {
+    const input: RunEventInput = typeof update === "string" ? { message: update } : update;
+    const event: RunEvent = {
+      at: record.updatedAt,
+      message: sanitizeTraceText(input.message, 1200),
+      type: input.type ?? "SYSTEM",
+      sequence: (record.events.at(-1)?.sequence ?? 0) + 1,
+    };
+    if (input.toolName) event.toolName = sanitizeTraceText(input.toolName, 100);
+    if (input.toolCallId) event.toolCallId = sanitizeTraceText(input.toolCallId, 160);
+    if (input.status) event.status = sanitizeTraceText(input.status, 80);
+    if (input.data !== undefined) event.data = sanitizeTraceData(input.data);
+    record.events.push(event);
   }
 
   private trim(): void {

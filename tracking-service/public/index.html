@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="./vendor/element-plus.css" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./design-system.css" />
+    <link rel="stylesheet" href="./carrier-agent-chat.css" />
     <script src="./app.js" type="module"></script>
     <script src="./carrier-agent-workbench.js" type="module"></script>
   </head>
@@ -1029,162 +1030,113 @@
             data-view="carrier-agent"
             hidden
           >
-            <section class="carrier-agent-hero" aria-labelledby="carrier-agent-page-title">
-              <div class="carrier-agent-title-block">
+            <header class="carrier-agent-chat-header" aria-labelledby="carrier-agent-page-title">
+              <div>
                 <p class="kicker" data-agent-i18n="kicker">SHIPMENT VISIBILITY · AGENT LOOKUP</p>
-                <h1 id="carrier-agent-page-title" data-agent-i18n="title">Carrier tracking workbench</h1>
-                <p data-agent-i18n="description">Query official carrier sources by reference and review a consistent, evidence-backed tracking record.</p>
+                <h1 id="carrier-agent-page-title" data-agent-i18n="title">Carrier tracking agent</h1>
+                <p data-agent-i18n="description">Tell the Agent what to track. It will select an official source, operate the browser and return a reviewable record.</p>
               </div>
-              <div
-                class="carrier-agent-service"
-                id="carrier-agent-service-state"
-                data-state="checking"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                <i aria-hidden="true"></i>
-                <span>
-                  <small data-agent-i18n="runtime">QUERY SERVICE</small>
-                  <strong id="carrier-agent-service-label" data-agent-i18n="checking">Checking service</strong>
-                </span>
-              </div>
-            </section>
-
-            <section
-              class="carrier-agent-capabilities"
-              aria-label="Workbench summary"
-              data-agent-i18n-aria-label="capabilities"
-            >
-              <span><small data-agent-i18n="coverageLabel">Carrier coverage</small><b data-agent-i18n="coverageValue">13 carriers</b></span>
-              <span><small data-agent-i18n="sourceLabel">Query source</small><b data-agent-i18n="sourceValue">Official sites</b></span>
-              <span><small data-agent-i18n="evidenceLabel">Result assurance</small><b data-agent-i18n="evidenceValue">Evidence retained</b></span>
-              <span><small data-agent-i18n="handlingLabel">Data handling</small><b data-agent-i18n="handlingValue">Review only</b></span>
-            </section>
-
-            <section class="carrier-agent-grid">
-              <article class="carrier-agent-card carrier-agent-query-card" aria-labelledby="carrier-agent-query-title">
-                <header class="carrier-agent-card-heading">
-                  <span><small>01</small><strong id="carrier-agent-query-title" data-agent-i18n="queryTitle">Lookup details</strong></span>
-                  <b data-agent-i18n="singleTicket">SINGLE SHIPMENT</b>
-                </header>
-                <form id="carrier-agent-form" class="carrier-agent-form">
-                  <fieldset class="carrier-agent-form-group carrier-agent-field-wide">
-                    <legend data-agent-i18n="referenceGroup">Shipment reference</legend>
-                    <div class="carrier-agent-form-grid">
-                      <label>
-                        <span data-agent-i18n="carrier">Carrier</span>
-                        <select id="carrier-agent-carrier" name="carrier">
-                          <option value="AUTO">Auto detect</option>
-                          <option value="MAERSK">Maersk</option>
-                          <option value="OOCL">OOCL</option>
-                          <option value="CMA">CMA CGM</option>
-                          <option value="COSCO">COSCO · existing route</option>
-                          <option value="HAPAG_LLOYD">Hapag-Lloyd</option>
-                          <option value="MSC">MSC</option>
-                          <option value="MATSON">Matson</option>
-                          <option value="ONE">ONE</option>
-                          <option value="HMM">HMM</option>
-                          <option value="EVERGREEN">Evergreen</option>
-                          <option value="YANG_MING">Yang Ming</option>
-                          <option value="WAN_HAI">Wan Hai</option>
-                          <option value="ZIM">ZIM</option>
-                          <option value="OTHER">Other carrier</option>
-                        </select>
-                      </label>
-                      <label>
-                        <span data-agent-i18n="referenceType">Reference type</span>
-                        <select id="carrier-agent-reference-type" name="referenceType">
-                          <option value="BILL_OF_LADING" data-agent-i18n="billOfLading">Bill of lading</option>
-                          <option value="BOOKING" data-agent-i18n="booking">Booking number</option>
-                          <option value="CONTAINER" data-agent-i18n="container">Container number</option>
-                          <option value="AUTO" data-agent-i18n="autoType">Auto infer</option>
-                        </select>
-                      </label>
-                      <label class="carrier-agent-field-wide">
-                        <span data-agent-i18n="reference">Reference</span>
-                        <input
-                          id="carrier-agent-reference"
-                          name="reference"
-                          maxlength="40"
-                          minlength="4"
-                          pattern="^[A-Za-z0-9][A-Za-z0-9._/-]{3,39}$"
-                          autocomplete="off"
-                          spellcheck="false"
-                          data-agent-i18n-placeholder="referencePlaceholder"
-                          data-agent-i18n-title="referenceFormat"
-                          placeholder="Enter a business reference"
-                          title="Use 4–40 letters, numbers, dots, underscores, slashes, or hyphens; start with a letter or number."
-                          required
-                        />
-                        <small class="carrier-agent-field-help" data-agent-i18n="referenceHelp">Use the original reference exactly as shown on the shipping document.</small>
-                      </label>
-                    </div>
-                  </fieldset>
-                  <fieldset class="carrier-agent-other-fields carrier-agent-field-wide" id="carrier-agent-other-fields" hidden>
-                    <legend data-agent-i18n="customCarrierGroup">Unlisted carrier source</legend>
-                    <div class="carrier-agent-form-grid">
-                      <label>
-                        <span data-agent-i18n="carrierName">Carrier name</span>
-                        <input id="carrier-agent-carrier-name" name="carrierName" maxlength="160" autocomplete="off" />
-                      </label>
-                      <label>
-                        <span data-agent-i18n="officialUrl">Confirmed official public carrier tracking URL (required)</span>
-                        <input id="carrier-agent-custom-url" name="customUrl" type="url" maxlength="2048" placeholder="https://" />
-                      </label>
-                    </div>
-                  </fieldset>
-                  <div class="carrier-agent-note carrier-agent-field-wide">
-                    <span aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <circle cx="12" cy="12" r="9"></circle>
-                        <path d="M12 10.5v6M12 7.5h.01"></path>
-                      </svg>
-                    </span>
-                    <p data-agent-i18n="browserNote">The query uses the carrier's official public page. CAPTCHA or sign-in will be routed for manual handling, and results remain in review mode until confirmed.</p>
-                  </div>
-                  <p class="carrier-agent-error carrier-agent-field-wide" id="carrier-agent-error" role="alert" hidden></p>
-                  <div class="carrier-agent-actions carrier-agent-field-wide">
-                    <button class="carrier-agent-primary" id="carrier-agent-submit" type="submit" data-agent-i18n="start">Start lookup</button>
-                    <button class="carrier-agent-secondary" id="carrier-agent-cancel" type="button" data-agent-i18n="cancel" disabled>Cancel</button>
-                    <button class="carrier-agent-secondary" id="carrier-agent-retry" type="button" data-agent-i18n="retryStatus" hidden>Retry status</button>
-                  </div>
-                </form>
-              </article>
-
-              <article class="carrier-agent-card carrier-agent-run-card" aria-labelledby="carrier-agent-execution-title">
-                <header class="carrier-agent-card-heading">
-                  <span><small>02</small><strong id="carrier-agent-execution-title" data-agent-i18n="executionTitle">Task status</strong></span>
-                  <b class="carrier-agent-run-state" id="carrier-agent-run-state" data-state="IDLE" role="status" aria-live="polite" aria-atomic="true">IDLE</b>
-                </header>
+              <div class="carrier-agent-runtime-strip">
+                <div class="carrier-agent-service" id="carrier-agent-service-state" data-state="checking" role="status" aria-live="polite" aria-atomic="true">
+                  <i aria-hidden="true"></i>
+                  <span><small data-agent-i18n="runtime">AGENT RUNTIME</small><strong id="carrier-agent-service-label" data-agent-i18n="checking">Checking service</strong></span>
+                </div>
                 <div class="carrier-agent-queue" id="carrier-agent-queue">
                   <span><small data-agent-i18n="active">Active</small><b id="carrier-agent-queue-active">—</b></span>
                   <span><small data-agent-i18n="queued">Queued</small><b id="carrier-agent-queue-waiting">—</b></span>
                   <span><small data-agent-i18n="capacity">Capacity</small><b id="carrier-agent-queue-capacity">—</b></span>
                 </div>
-                <ol class="carrier-agent-events" id="carrier-agent-events" aria-live="polite">
-                  <li class="is-empty" data-agent-i18n="waiting">Waiting for a lookup task.</li>
-                </ol>
-              </article>
-            </section>
-
-            <article class="carrier-agent-card carrier-agent-result-card" aria-labelledby="carrier-agent-result-title">
-              <header class="carrier-agent-card-heading">
-                <span><small>03</small><strong id="carrier-agent-result-title" data-agent-i18n="resultTitle">Tracking result</strong></span>
-                <b data-agent-i18n="normalizedRecord">NORMALIZED RECORD</b>
-              </header>
-              <div class="carrier-agent-result" id="carrier-agent-result" aria-live="polite">
-                <div class="carrier-agent-empty-result">
-                  <span aria-hidden="true"></span>
-                  <strong data-agent-i18n="noResult">No result yet</strong>
-                  <p data-agent-i18n="noResultNote">Submit a reference to review shipment facts, containers, exceptions and source evidence.</p>
-                </div>
               </div>
-              <details class="carrier-agent-raw" id="carrier-agent-raw-panel" hidden>
-                <summary data-agent-i18n="rawResult">Raw normalized JSON</summary>
-                <pre id="carrier-agent-raw-json"></pre>
-              </details>
-            </article>
+            </header>
+
+            <section class="carrier-agent-chat-shell">
+              <aside class="carrier-agent-session-rail" aria-label="Agent sessions" data-agent-i18n-aria-label="sessionsLabel">
+                <button id="carrier-agent-new-conversation" class="carrier-agent-new-chat" type="button">
+                  <span aria-hidden="true">＋</span><span data-agent-i18n="newConversation">New conversation</span>
+                </button>
+                <div class="carrier-agent-session-group">
+                  <small data-agent-i18n="today">TODAY</small>
+                  <button class="carrier-agent-session is-active" type="button" aria-current="page">
+                    <span class="carrier-agent-session-icon" aria-hidden="true">AI</span>
+                    <span><strong data-agent-i18n="sessionTitle">Carrier lookup</strong><small id="carrier-agent-session-subtitle" data-agent-i18n="sessionEmpty">Waiting for a command</small></span>
+                  </button>
+                </div>
+                <div class="carrier-agent-session-meta">
+                  <span><i aria-hidden="true"></i><span data-agent-i18n="browserReady">Real browser connected</span></span>
+                  <span data-agent-i18n="traceSafe">Public messages and tool steps only</span>
+                </div>
+                <button id="carrier-agent-demo" class="carrier-agent-demo" type="button">
+                  <span aria-hidden="true">▶</span><span><strong data-agent-i18n="demoTitle">Run success demo</strong><small data-agent-i18n="demoNote">Fixed local test data</small></span>
+                </button>
+              </aside>
+
+              <section class="carrier-agent-conversation" aria-labelledby="carrier-agent-conversation-title">
+                <header class="carrier-agent-conversation-header">
+                  <div><span class="carrier-agent-avatar" aria-hidden="true">AI</span><span><strong id="carrier-agent-conversation-title" data-agent-i18n="assistantName">Carrier Agent</strong><small data-agent-i18n="assistantScope">Official-site browser operator</small></span></div>
+                  <b class="carrier-agent-run-state" id="carrier-agent-run-state" data-state="IDLE" role="status" aria-live="polite" aria-atomic="true">IDLE</b>
+                </header>
+
+                <div class="carrier-agent-transcript" id="carrier-agent-transcript" aria-live="polite">
+                  <article class="carrier-agent-message is-assistant">
+                    <span class="carrier-agent-avatar" aria-hidden="true">AI</span>
+                    <div><small data-agent-i18n="assistantName">Carrier Agent</small><p data-agent-i18n="welcomeMessage">Tell me the carrier and a bill, booking or container number. I will choose the source and show each browser tool step.</p></div>
+                  </article>
+                  <div id="carrier-agent-conversation-messages"></div>
+
+                  <details class="carrier-agent-trace" id="carrier-agent-trace" open>
+                    <summary>
+                      <span><i aria-hidden="true"></i><strong data-agent-i18n="executionTitle">Execution trace</strong><small data-agent-i18n="traceDescription">Step summaries · public model messages · tool calls</small></span>
+                      <span aria-hidden="true">⌄</span>
+                    </summary>
+                    <ol class="carrier-agent-events" id="carrier-agent-events">
+                      <li class="is-empty" data-agent-i18n="waiting">Waiting for a lookup command.</li>
+                    </ol>
+                  </details>
+                </div>
+
+                <form id="carrier-agent-form" class="carrier-agent-composer">
+                  <label class="carrier-agent-command-label" for="carrier-agent-command" data-agent-i18n="commandLabel">Message the Agent</label>
+                  <textarea id="carrier-agent-command" rows="3" maxlength="320" data-agent-i18n-placeholder="commandPlaceholder" placeholder="例如：查询 ONE 提单号 ONEYDEMO12345678"></textarea>
+                  <p class="carrier-agent-error" id="carrier-agent-error" role="alert" hidden></p>
+                  <div class="carrier-agent-composer-footer">
+                    <span id="carrier-agent-recognition" data-agent-i18n="recognitionEmpty">The Agent will identify the carrier, ticket type and reference.</span>
+                    <div class="carrier-agent-actions">
+                      <button class="carrier-agent-secondary" id="carrier-agent-retry" type="button" data-agent-i18n="retryStatus" hidden>Retry status</button>
+                      <button class="carrier-agent-secondary carrier-agent-stop" id="carrier-agent-cancel" type="button" data-agent-i18n="cancel" disabled>Stop</button>
+                      <button class="carrier-agent-primary" id="carrier-agent-submit" type="submit"><span data-agent-i18n="send">Send</span><span aria-hidden="true">↗</span></button>
+                    </div>
+                  </div>
+
+                  <details class="carrier-agent-advanced" id="carrier-agent-advanced">
+                    <summary><span data-agent-i18n="advanced">Advanced query details</span><small data-agent-i18n="advancedNote">Review or correct Agent recognition</small></summary>
+                    <fieldset class="carrier-agent-form-group carrier-agent-field-wide">
+                      <legend data-agent-i18n="referenceGroup">Shipment reference</legend>
+                      <div class="carrier-agent-form-grid">
+                        <label><span data-agent-i18n="carrier">Carrier</span><select id="carrier-agent-carrier" name="carrier"><option value="AUTO">Auto detect</option></select></label>
+                        <label><span data-agent-i18n="referenceType">Reference type</span><select id="carrier-agent-reference-type" name="referenceType"><option value="AUTO" data-agent-i18n="autoType">Auto infer</option><option value="BILL_OF_LADING" data-agent-i18n="billOfLading">Bill of lading</option><option value="BOOKING" data-agent-i18n="booking">Booking number</option><option value="CONTAINER" data-agent-i18n="container">Container number</option></select></label>
+                        <label class="carrier-agent-field-wide"><span data-agent-i18n="reference">Reference</span><input id="carrier-agent-reference" name="reference" maxlength="40" minlength="4" pattern="^[A-Za-z0-9][A-Za-z0-9._/-]{3,39}$" autocomplete="off" spellcheck="false" data-agent-i18n-placeholder="referencePlaceholder" data-agent-i18n-title="referenceFormat" required /></label>
+                      </div>
+                    </fieldset>
+                    <fieldset class="carrier-agent-other-fields carrier-agent-field-wide" id="carrier-agent-other-fields" hidden>
+                      <legend data-agent-i18n="customCarrierGroup">Unlisted carrier source</legend>
+                      <div class="carrier-agent-form-grid">
+                        <label><span data-agent-i18n="carrierName">Carrier name</span><input id="carrier-agent-carrier-name" name="carrierName" maxlength="160" autocomplete="off" /></label>
+                        <label><span data-agent-i18n="officialUrl">Confirmed official public carrier tracking URL</span><input id="carrier-agent-custom-url" name="customUrl" type="url" maxlength="2048" placeholder="https://" /></label>
+                      </div>
+                    </fieldset>
+                    <div class="carrier-agent-note"><p data-agent-i18n="browserNote">The Agent uses official public pages. CAPTCHA or sign-in is routed for manual handling.</p></div>
+                  </details>
+                </form>
+              </section>
+
+              <aside class="carrier-agent-result-pane" aria-labelledby="carrier-agent-result-title">
+                <header><span><small data-agent-i18n="normalizedRecord">NORMALIZED RECORD</small><strong id="carrier-agent-result-title" data-agent-i18n="resultTitle">Tracking result</strong></span><span class="carrier-agent-result-live"><i aria-hidden="true"></i><span data-agent-i18n="reviewMode">Review mode</span></span></header>
+                <div class="carrier-agent-result" id="carrier-agent-result" aria-live="polite">
+                  <div class="carrier-agent-empty-result"><span aria-hidden="true"></span><strong data-agent-i18n="noResult">No result yet</strong><p data-agent-i18n="noResultNote">Send a command to review shipment facts and source evidence here.</p></div>
+                </div>
+                <details class="carrier-agent-raw" id="carrier-agent-raw-panel" hidden><summary data-agent-i18n="rawResult">View normalized JSON</summary><pre id="carrier-agent-raw-json"></pre></details>
+              </aside>
+            </section>
           </section>
         </main>
       </div>

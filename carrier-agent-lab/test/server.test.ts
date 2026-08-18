@@ -31,11 +31,13 @@ test("integrated preview page, health, and router-only API work without an LLM",
     status: string;
     service: string;
     queue: { maxConcurrency: number; queueLimit: number };
+    demo: { enabled: boolean };
   };
   assert.equal(healthBody.ok, true);
   assert.equal(healthBody.status, "UP");
   assert.equal(healthBody.service, "carrier-agent-lab");
   assert.deepEqual(healthBody.queue, { active: 0, queued: 0, maxConcurrency: 1, queueLimit: 5 });
+  assert.deepEqual(healthBody.demo, { enabled: false });
   const carrierResponse = await fetch(`${origin}/api/carriers`);
   assert.equal(carrierResponse.status, 200);
   const carrierBody = await carrierResponse.json() as {

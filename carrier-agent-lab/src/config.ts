@@ -25,6 +25,9 @@ export interface LabConfig {
     id: string | null;
     requireVision: boolean;
   };
+  demo: {
+    enabled: boolean;
+  };
 }
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -71,6 +74,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
       provider: nullableText(env.PI_PROVIDER),
       id: nullableText(env.PI_MODEL),
       requireVision: booleanValue(env.TRACKING_REQUIRE_VISION, true),
+    },
+    demo: {
+      enabled: booleanValue(env.TRACKING_ENABLE_DEMO, false),
     },
   };
 }

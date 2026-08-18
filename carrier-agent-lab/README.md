@@ -18,7 +18,7 @@ An internally deployable TypeScript preview for public carrier tracking with the
 - ZIM: <https://www.zim.com/tools/track-a-shipment>
 - COSCO: delegated to the existing application channel.
 
-The authenticated `/tracking/#carrier-agent` workbench calls the main backend proxy at `/api/business/carrier-agent/**`; browser clients never call port `4317` directly. Results remain read-only preview data and are not persisted into shipment snapshots.
+The authenticated `/tracking/#carrier-agent` workbench calls the main backend proxy at `/api/business/carrier-agent/**`; browser clients never call port `4317` directly. Its chat composer turns one natural-language instruction into one structured lookup and shows a sanitized timeline of public model messages, browser tool calls, retries, and result validation. Private model reasoning, raw DOM, screenshots, filled values, credentials, and signed URL parameters are never included in that timeline. Results remain read-only preview data and are not persisted into shipment snapshots.
 
 ## Local development
 
@@ -60,7 +60,7 @@ The overlay:
 - sets `APP_CARRIER_AGENT_BASE_URL=http://carrier-agent:4317` on the backend and waits for Agent health;
 - forces headless Chromium and rejects caller attempts to enable a headed browser;
 - runs one query at a time and holds at most five waiting queries by default;
-- caps each run at five minutes / twelve Agent turns, pins validated DNS answers through an internal proxy, and limits top-level browsing to the selected carrier's approved hosts.
+- caps each run at six minutes / eighteen Agent turns by default, pins validated DNS answers through an internal proxy, and limits top-level browsing to the selected carrier's approved hosts.
 
 Override the capacity only after measuring browser/model resource use with `TRACKING_AGENT_MAX_CONCURRENCY` and `TRACKING_AGENT_QUEUE_LIMIT`.
 
@@ -75,6 +75,8 @@ Unlisted carriers require a caller-confirmed official public tracking URL before
 - `DELETE /api/runs/:id` — cancel a queued or running query.
 
 The preview page uses relative asset and API URLs, so it can sit behind a path prefix. Its back link returns to `/workbenches`.
+
+For local acceptance testing only, set `TRACKING_ENABLE_DEMO=true` and send `demo: true` with the fixed fictitious `LABBOOKING123` request. The service then runs the same model, Playwright, tool, evidence-validation, and normalized-result path against an isolated local fixture. The response is prominently labelled as demo data; caller-supplied demo references or URLs are not used. The Compose preview overlay enables this button by default, while the standalone service keeps it disabled.
 
 ## Verify
 

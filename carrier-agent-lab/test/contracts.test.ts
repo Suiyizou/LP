@@ -58,3 +58,19 @@ test("request contract rejects natural-language prompt injection in a reference"
     reference: "OOLU0000000001",
   }), true);
 });
+
+test("request contract explicitly permits the isolated demo flag without loosening other fields", () => {
+  assert.equal(Value.Check(TrackingRequestSchema, {
+    demo: true,
+    carrier: "OTHER",
+    referenceType: "BOOKING",
+    reference: "LABBOOKING123",
+  }), true);
+  assert.equal(Value.Check(TrackingRequestSchema, {
+    demo: true,
+    carrier: "OTHER",
+    referenceType: "BOOKING",
+    reference: "LABBOOKING123",
+    unexpectedDemoOverride: "https://example.test",
+  }), false);
+});

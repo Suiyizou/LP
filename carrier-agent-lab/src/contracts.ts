@@ -45,6 +45,7 @@ export const TrackingRequestSchema = Type.Object(
     carrierName: Type.Optional(Type.String({ minLength: 2, maxLength: 160 })),
     customUrl: Type.Optional(Type.String({ minLength: 8, maxLength: 2048 })),
     headed: Type.Optional(Type.Boolean()),
+    demo: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

@@ -18,6 +18,7 @@ services:
       TRACKING_BROWSER_TIMEOUT_MS: ${TRACKING_AGENT_BROWSER_TIMEOUT_MS:-45000}
       TRACKING_NAVIGATION_POLICY: official-only
       TRACKING_REQUIRE_VISION: "true"
+      TRACKING_ENABLE_DEMO: ${TRACKING_AGENT_ENABLE_DEMO:-true}
       PI_AGENT_DIR: /home/pwuser/.pi/agent
       PI_PROVIDER: ${PI_PROVIDER:-siliconflow}
       PI_MODEL: ${PI_MODEL:-Qwen/Qwen3-VL-8B-Instruct}

@@ -6,13 +6,16 @@ import {
   ModelRuntime,
   SessionManager,
   SettingsManager,
+  type AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { BrowserSession } from "../browser/browser-session.js";
 import { CARRIERS } from "../carriers.js";
 import type { LabConfig } from "../config.js";
 import type { AgentSubmission, CarrierResolution, TrackingRequest } from "../contracts.js";
+import { publicAssistantText, type RunEventSink } from "../run-events.js";
 import { buildAgentPrompt, SYSTEM_PROMPT } from "./prompt.js";
+import { emitPiTraceEvent } from "./pi-trace.js";
 import { createRuntimeAgentDir } from "./runtime-agent-dir.js";
 import { createBrowserTools } from "./tools.js";
 
@@ -22,7 +25,7 @@ export interface PiRunOptions {
   resolution: CarrierResolution;
   config: LabConfig;
   signal: AbortSignal;
-  onEvent: (message: string) => void;
+  onEvent: RunEventSink;
   testAllowLocalhost?: boolean;
   debugAgentText?: boolean;
 }
@@ -63,7 +66,12 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   if (config.model.requireVision && !model.input.includes("image")) {
     throw new Error(`Configured model does not support image input: ${model.provider}/${model.id}`);
   }
-  onEvent(`使用模型：${model.provider}/${model.id}${model.input.includes("image") ? "（视觉）" : ""}`);
+  onEvent({
+    type: "MODEL",
+    message: `使用模型：${model.provider}/${model.id}${model.input.includes("image") ? "（视觉）" : ""}`,
+    status: "MODEL_READY",
+    data: { provider: model.provider, model: model.id, vision: model.input.includes("image") },
+  });
   const settingsManager = SettingsManager.inMemory({
     compaction: { enabled: false },
     retry: { enabled: true, maxRetries: 2 },
@@ -98,13 +106,17 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   });
   const abort = () => void session.abort();
   signal.addEventListener("abort", abort, { once: true });
-  let turnNumber = 0;
-  const unsubscribe = session.subscribe((event) => {
-    if (event.type === "turn_start") {
-      onEvent(`Agent 第 ${++turnNumber} 轮`);
-      if (turnNumber > config.execution.maxAgentTurns) void session.abort();
+  const traceState = { turnNumber: 0 };
+  const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
+    emitPiTraceEvent(event, traceState, onEvent);
+    if (event.type === "turn_start" && traceState.turnNumber > config.execution.maxAgentTurns) {
+      onEvent({
+        type: "ERROR",
+        message: `Agent 超过最大轮数 ${config.execution.maxAgentTurns}，正在终止`,
+        status: "TURN_LIMIT",
+      });
+      void session.abort();
     }
-    if (event.type === "auto_retry_start") onEvent(`模型请求重试 ${event.attempt}/${event.maxAttempts}`);
   });
   try {
     const prompt = options.testAllowLocalhost
@@ -134,16 +146,11 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
 }
 
 function lastMessageText(messages: readonly unknown[]): string {
-  const last = messages.at(-1);
-  if (!last || typeof last !== "object") return "<none>";
-  const content = (last as { content?: unknown }).content;
-  if (typeof content === "string") return content.slice(0, 800);
-  if (!Array.isArray(content)) return JSON.stringify(last).slice(0, 800);
-  const text = content
-    .filter((part): part is { type: string; text?: string; thinking?: string } => Boolean(part) && typeof part === "object" && "type" in part)
-    .map((part) => part.text ?? part.thinking ?? `[${part.type}]`)
-    .join("\n");
-  return text.slice(0, 800) || "<empty>";
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const text = publicAssistantText(messages[index]);
+    if (text) return text;
+  }
+  return "<none>";
 }
 
 async function selectModel(runtime: ModelRuntime, config: LabConfig): Promise<Model<any>> {

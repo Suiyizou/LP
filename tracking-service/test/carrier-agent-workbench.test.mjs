@@ -36,27 +36,57 @@ test("tracking platform embeds a permission-gated native Carrier Agent view", as
   assert.doesNotMatch(workbench, /127\.0\.0\.1:4317|localhost:4317/);
 });
 
-test("embedded workbench uses a compact business layout with accessible motion and form grouping", async () => {
+test("embedded workbench uses a chat-first business layout with accessible controls", async () => {
   const [html, styles, workbench] = await Promise.all([
     readFile(resolve(root, "public/index.html"), "utf8"),
-    readFile(resolve(root, "public/styles.css"), "utf8"),
+    readFile(resolve(root, "public/carrier-agent-chat.css"), "utf8"),
     readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8")
   ]);
 
+  assert.match(html, /href="\.\/carrier-agent-chat\.css"/);
+  assert.match(html, /class="carrier-agent-chat-shell"/);
+  assert.match(html, /id="carrier-agent-new-conversation"/);
+  assert.match(html, /id="carrier-agent-command"[\s\S]*<\/textarea>/);
+  assert.match(html, /id="carrier-agent-demo"/);
+  assert.match(html, /id="carrier-agent-trace"[\s\S]*id="carrier-agent-events"/);
+  assert.match(html, /class="carrier-agent-result-pane"/);
   assert.match(html, /class="carrier-agent-form-group carrier-agent-field-wide"/);
   assert.match(html, /<legend data-agent-i18n="referenceGroup">/);
-  assert.match(html, /data-agent-i18n="coverageValue">13 carriers/);
   assert.match(html, /data-agent-i18n="normalizedRecord"/);
   assert.doesNotMatch(html, />DOM<|>VISION<|SCHEMA V1\.0|CARRIER BROWSER AGENT/);
+  assert.doesNotMatch(html, /chain[ -]of[ -]thought|hidden reasoning|private reasoning/i);
 
-  assert.match(styles, /\.carrier-agent-hero[\s\S]*border-top: 3px solid var\(--carrier-agent-navy\)/);
-  assert.match(styles, /\.carrier-agent-actions button:focus-visible/);
+  assert.match(styles, /\.carrier-agent-chat-shell[\s\S]*grid-template-columns:/);
+  assert.match(styles, /\.carrier-agent-session-rail[\s\S]*background: #132b40/);
+  assert.match(styles, /\.carrier-agent-composer[\s\S]*box-shadow:/);
+  assert.match(styles, /\.carrier-agent-composer :focus-visible/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(styles, /@media \(max-width: 460px\)/);
-  assert.match(styles, /\.carrier-agent-events li\.is-empty[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(workbench, /referenceHelp: "请按运输单据原样录入/);
-  assert.match(workbench, /browserNote: "查询将访问船司官方公开页面/);
+  assert.match(styles, /@media \(max-width: 720px\)/);
+  assert.match(styles, /\.carrier-agent-events li\.is-tool-call > i/);
+  assert.match(workbench, /welcomeMessage: "告诉我船司以及提单号/);
+  assert.match(workbench, /traceSafe: "仅展示公开消息与工具步骤"/);
   assert.match(workbench, /renderEvents\(Array\.isArray\(currentRun\?\.events\) \? currentRun\.events : \[\]\)/);
+});
+
+test("chat commands become structured requests and typed traces stay safe to render", async () => {
+  const workbench = await readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8");
+
+  assert.match(workbench, /function parseTrackingCommand\(value\)/);
+  assert.match(workbench, /function commandIncludesAlias\(normalizedMessage, alias\)/);
+  assert.match(workbench, /references\.length === 1/);
+  assert.match(workbench, /parsed\.ambiguous/);
+  assert.match(workbench, /\["ONE", \["OCEAN NETWORK EXPRESS"/);
+  assert.match(workbench, /提单[\s\S]*BILL_OF_LADING/);
+  assert.match(workbench, /订舱[\s\S]*BOOKING/);
+  assert.match(workbench, /箱号[\s\S]*CONTAINER/);
+  assert.match(workbench, /const payload = \{[\s\S]*carrier: elements\.carrier\.value,[\s\S]*referenceType: elements\.referenceType\.value,[\s\S]*reference: elements\.reference\.value\.trim\(\)/);
+  assert.doesNotMatch(workbench, /payload\.(?:message|userMessage|prompt)\s*=/);
+  assert.match(workbench, /reference: "LABBOOKING123",[\s\S]*demo: true/);
+  assert.match(workbench, /function isPrivateReasoningEvent\(entry\)/);
+  assert.match(workbench, /"CHAIN_OF_THOUGHT"/);
+  assert.match(workbench, /pre\.textContent = JSON\.stringify\(safeData, null, 2\)/);
+  assert.match(workbench, /thinking\|reasoning\|chain\.\?of\.\?thought/);
+  assert.doesNotMatch(workbench, /\.innerHTML\s*=/);
 });
 
 test("workbench guards asynchronous run state and keeps failed polling recoverable", async () => {
