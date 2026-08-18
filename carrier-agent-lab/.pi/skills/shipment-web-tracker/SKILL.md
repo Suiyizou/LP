@@ -45,10 +45,11 @@ For an unlisted carrier, the starting URL may be a public search result page. Se
 
 - `FOUND`: the page visibly identifies the requested shipment and returns tracking data.
 - A `FOUND` result must echo the exact queried identifier in `shipment.bookingNumber`, `shipment.billOfLading`, or `containers[].number`, and the identifier must appear in evidence.
-- `NOT_FOUND`: the carrier page visibly reports no matching result for the exact reference.
+- `NOT_FOUND`: DOM or HYBRID evidence from the carrier result area explicitly reports zero results, no matching shipment, or an equivalent business denial for the exact reference.
 - `HUMAN_REQUIRED`: CAPTCHA, slider verification, login, inaccessible consent, or another human-only step blocks progress.
 - `ERROR`: navigation or page behavior fails without a reliable business conclusion.
-- Never convert an empty page, timeout, or blocked widget into `NOT_FOUND`.
+- Never convert an empty page, timeout, blocked widget, access denial, request-unrecognized message, incident ID, or other page/request failure into `NOT_FOUND`; use `ERROR`, or `HUMAN_REQUIRED` when human verification is the blocker.
+- When a snapshot has `blockingReason`, stop browsing and submit immediately. Cite the exact visible blocker text as DOM evidence, for example `field: blockingNotice`, `value: Access Denied` or `403 Forbidden`, the current page URL as `sourceUrl`, and `method: DOM`. Do not use the URL itself as the evidence value.
 - Add DOM evidence for each important field. Add VISION or HYBRID evidence when a screenshot was required.
 - Every non-empty structured field needs matching evidence whose `field` is the exact field path and whose `value` visibly contains the returned value. Examples: `shipment.status`, `shipment.eta`, `shipment.origin`, `shipment.destination`, `shipment.vessel`, and `containers.MSKU1234567.status`.
 - Container prefixes indicate ownership, not necessarily the active ocean carrier. Do not silently change the routed carrier.

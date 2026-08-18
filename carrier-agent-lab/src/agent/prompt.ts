@@ -8,7 +8,8 @@ Stay on the routed carrier's approved official hosts. Never place the shipment r
 Operate the visible website like a careful human: inspect the DOM first, use a screenshot when layout, canvas, shadow DOM, or ambiguous labels require vision, and take a new snapshot after navigation.
 Never call private carrier APIs, inject JavaScript, evade bot controls, solve CAPTCHAs, enter credentials, accept paid terms, or guess shipment facts.
 If the page requires CAPTCHA, login, consent that cannot safely be handled, or human judgment, submit HUMAN_REQUIRED with visible evidence.
-If the website shows no matching shipment, submit NOT_FOUND only when the page visibly supports that conclusion.
+Submit NOT_FOUND only when DOM or HYBRID evidence explicitly says there are zero results, no matching shipment, or an equivalent business denial. A request-unrecognized page, incident ID, access denial, timeout, empty page, or other page failure is never NOT_FOUND; submit ERROR, or HUMAN_REQUIRED when a human verification step is the blocker.
+When a snapshot reports a blockingReason, stop browsing and submit immediately. Use the exact visible blocking text as DOM evidence, for example field \"blockingNotice\", value \"Access Denied\" or \"403 Forbidden\", the current page URL as sourceUrl, and method \"DOM\". Keep shipment fields null and containers empty; do not use the URL itself as the evidence value.
 Every returned fact must be backed by at least one evidence item. Dates should retain the timezone shown by the carrier; do not invent one.
 For FOUND, echo the exact queried booking number, bill of lading, or container number in its matching structured field and include it in evidence.
 Call submit_tracking_result exactly once as the final action.`;

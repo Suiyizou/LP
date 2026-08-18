@@ -21,7 +21,10 @@ export class SafeNetworkProxy {
   private readonly clients = new Set<Duplex>();
   private readonly upstreams = new Set<Socket>();
 
-  constructor(private readonly options: NavigationPolicyOptions) {}
+  constructor(
+    private readonly options: NavigationPolicyOptions,
+    private readonly resolveUrl: typeof resolveNavigableUrl = resolveNavigableUrl,
+  ) {}
 
   async listen(): Promise<string> {
     if (this.server) return `http://127.0.0.1:${this.port}`;
@@ -70,37 +73,54 @@ export class SafeNetworkProxy {
 
   private async forwardConnect(request: IncomingMessage, client: Duplex, head: Buffer): Promise<void> {
     let upstream: Socket | null = null;
+    // A CONNECT socket becomes application-owned as soon as Node emits the
+    // event. Chromium may abandon speculative tunnels while DNS validation is
+    // still in flight, so install the error/close handlers before the first
+    // await. Otherwise an ECONNRESET in that window is an unhandled event and
+    // terminates the whole agent process.
+    client.on("error", () => {
+      upstream?.destroy();
+      client.destroy();
+    });
+    client.once("close", () => upstream?.destroy());
     try {
       const authority = new URL(`https://${request.url ?? ""}`);
-      const resolved = await withTimeout(resolveNavigableUrl(authority.href, {
+      const resolved = await withTimeout(this.resolveUrl(authority.href, {
         ...this.options, mode: "public-https",
       }), 10_000, "Browser proxy DNS validation timed out");
+      if (client.destroyed) return;
       upstream = connect({
         host: resolved.address,
         port: Number(authority.port || 443),
         family: resolved.family,
       });
+      upstream.on("error", () => client.destroy());
+      upstream.once("close", () => {
+        this.upstreams.delete(upstream!);
+        client.destroy();
+      });
       this.upstreams.add(upstream);
-      upstream.once("close", () => this.upstreams.delete(upstream!));
       upstream.setTimeout(10_000, () => upstream?.destroy(new Error("Browser proxy connection timed out")));
       await once(upstream, "connect");
       upstream.setTimeout(0);
+      if (client.destroyed) {
+        upstream.destroy();
+        return;
+      }
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length) upstream.write(head);
       upstream.pipe(client);
       client.pipe(upstream);
-      upstream.on("error", () => client.destroy());
-      client.on("error", () => upstream?.destroy());
-      upstream.on("close", () => client.destroy());
-      client.on("close", () => upstream?.destroy());
     } catch {
-      client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       upstream?.destroy();
+      if (!client.destroyed) {
+        client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      }
     }
   }
 
   private async forwardHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const resolved = await withTimeout(resolveNavigableUrl(request.url ?? "", {
+    const resolved = await withTimeout(this.resolveUrl(request.url ?? "", {
       ...this.options, mode: "public-https",
     }), 10_000, "Browser proxy DNS validation timed out");
     if (resolved.url.protocol !== "http:") {

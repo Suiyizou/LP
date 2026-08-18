@@ -13,6 +13,7 @@ import { CARRIERS } from "../carriers.js";
 import type { LabConfig } from "../config.js";
 import type { AgentSubmission, CarrierResolution, TrackingRequest } from "../contracts.js";
 import { buildAgentPrompt, SYSTEM_PROMPT } from "./prompt.js";
+import { createRuntimeAgentDir } from "./runtime-agent-dir.js";
 import { createBrowserTools } from "./tools.js";
 
 export interface PiRunOptions {
@@ -46,6 +47,7 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
       allowedHosts: carrier?.officialHosts ?? [startingHost],
     },
   });
+  const runtimeAgentDir = await createRuntimeAgentDir(config.agentDir);
   try {
   await browser.launch();
   const browserTools = createBrowserTools(browser, onEvent, {
@@ -53,8 +55,8 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     referenceType: resolution.referenceType,
   });
   const modelRuntime = await ModelRuntime.create({
-    authPath: join(config.agentDir, "auth.json"),
-    modelsPath: join(config.agentDir, "models.json"),
+    authPath: join(runtimeAgentDir.path, "auth.json"),
+    modelsPath: join(runtimeAgentDir.path, "models.json"),
     allowModelNetwork: false,
   });
   const model = await selectModel(modelRuntime, config);
@@ -68,7 +70,7 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   });
   const loader = new DefaultResourceLoader({
     cwd: config.rootDir,
-    agentDir: config.agentDir,
+    agentDir: runtimeAgentDir.path,
     settingsManager,
     additionalSkillPaths: [skillPath],
     noExtensions: true,
@@ -84,7 +86,7 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   await loader.reload();
   const { session } = await createAgentSession({
     cwd: config.rootDir,
-    agentDir: config.agentDir,
+    agentDir: runtimeAgentDir.path,
     modelRuntime,
     model,
     thinkingLevel: "medium",
@@ -123,7 +125,11 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     session.dispose();
   }
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } finally {
+      await runtimeAgentDir.cleanup();
+    }
   }
 }
 

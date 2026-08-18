@@ -54,6 +54,7 @@ export class BrowserSession {
   private readonly visitedUrls = new Set<string>();
   private readonly observedText = new Map<string, string>();
   private readonly screenshotUrls = new Set<string>();
+  private readonly blockingReasons = new Map<string, NonNullable<PageSnapshot["blockingReason"]>>();
 
   constructor(private readonly options: BrowserSessionOptions) {}
 
@@ -100,11 +101,16 @@ export class BrowserSession {
     this.page.setDefaultTimeout(this.options.timeoutMs);
   }
 
-  async open(rawUrl: string): Promise<{ url: string; title: string }> {
+  async open(rawUrl: string): Promise<PageSnapshot> {
     await assertNavigableUrl(rawUrl, this.options.navigation);
     const page = this.requirePage();
     await page.goto(rawUrl, { waitUntil: "domcontentloaded", timeout: this.options.timeoutMs });
-    return { url: page.url(), title: await page.title() };
+    // Return and record the first DOM snapshot as part of navigation. Small
+    // tool-capable models may correctly recognize a blocking title and submit
+    // immediately; without recording the DOM here, that otherwise-valid
+    // evidence is rejected simply because they skipped a redundant snapshot
+    // call.
+    return this.snapshot();
   }
 
   async snapshot(): Promise<PageSnapshot> {
@@ -116,7 +122,13 @@ export class BrowserSession {
     for (const frame of page.frames()) {
       const frameText = await bodyText(frame);
       if (frameText) textParts.push(`[Frame ${frame.url()}]\n${frameText}`);
-      if (frameText) this.recordObservedText(frame.url(), frameText);
+      if (frameText) {
+        this.recordObservedText(frame.url(), frameText);
+        this.recordBlockingReason(
+          frame.url(),
+          detectBlockingReason(frame.url(), "", frameText, 1),
+        );
+      }
       const locator = frame.locator(
         "a[href], button, input, textarea, select, [role='button'], [role='link'], [role='textbox'], [contenteditable='true']",
       );
@@ -141,6 +153,7 @@ export class BrowserSession {
     }
     const text = truncate(textParts.join("\n\n"), 30_000);
     const blockingReason = detectBlockingReason(page.url(), await page.title(), text, elements.length);
+    this.recordBlockingReason(page.url(), blockingReason);
     return {
       url: page.url(),
       title: await page.title(),
@@ -226,12 +239,21 @@ export class BrowserSession {
     }
   }
 
+  blockingReasonFor(rawUrl: string): PageSnapshot["blockingReason"] {
+    try {
+      return this.blockingReasons.get(canonicalEvidenceUrl(rawUrl)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async close(): Promise<void> {
     this.handles.clear();
     this.requestValidation.clear();
     this.visitedUrls.clear();
     this.observedText.clear();
     this.screenshotUrls.clear();
+    this.blockingReasons.clear();
     await this.context?.close().catch(() => undefined);
     await this.browser?.close().catch(() => undefined);
     await this.networkProxy?.close().catch(() => undefined);
@@ -278,6 +300,16 @@ export class BrowserSession {
       const url = canonicalEvidenceUrl(rawUrl);
       const previous = this.observedText.get(url) ?? "";
       this.observedText.set(url, `${previous}\n${text}`.slice(-100_000));
+    } catch {
+      // about:blank and other non-network frames cannot be evidence sources.
+    }
+  }
+
+  private recordBlockingReason(rawUrl: string, reason: PageSnapshot["blockingReason"]): void {
+    try {
+      const url = canonicalEvidenceUrl(rawUrl);
+      if (reason) this.blockingReasons.set(url, reason);
+      else this.blockingReasons.delete(url);
     } catch {
       // about:blank and other non-network frames cannot be evidence sources.
     }
@@ -371,6 +403,9 @@ function detectBlockingReason(
     return "SECURITY_CHECK";
   }
   if (/page request is unrecognized|request (?:was )?rejected|incident id/i.test(content)) return "REQUEST_REJECTED";
+  if (/\b(?:404\s+)?page not found\b|\b404\s+not\s+found\b|\b(?:gateway|request|connection|operation)\s+timed?\s*out\b|\btimeout\b|service unavailable|internal server error|bad gateway/i.test(content)) {
+    return "REQUEST_REJECTED";
+  }
   if (!text.trim() && elementCount === 0) return "EMPTY_PAGE";
   return null;
 }

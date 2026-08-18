@@ -173,6 +173,7 @@ export function createBrowserTools(
       promptGuidelines: [
         "Call submit_tracking_result exactly once as the final action.",
         "Never infer a shipment fact without visible DOM or screenshot evidence.",
+        "For a blocked page, submit immediately with field blockingNotice and the exact visible blocker text (for example Access Denied or 403 Forbidden) as DOM evidence; never use the URL as the evidence value.",
         "For each non-empty shipment field, use the exact evidence field name such as shipment.status, shipment.eta, shipment.origin, shipment.destination, shipment.vessel, or shipment.voyage.",
         "For container facts, use evidence fields like containers.<NUMBER>.number, containers.<NUMBER>.status, and containers.<NUMBER>.currentLocation.",
         "For container event facts, use containers.<NUMBER>.events.<INDEX>.<FIELD>, with zero-based event indexes.",
@@ -188,6 +189,7 @@ export function createBrowserTools(
             expectedQuery,
             (sourceUrl) => browser.wasVisited(sourceUrl),
             (sourceUrl, method, value) => browser.evidenceWasObserved(sourceUrl, method, value),
+            (sourceUrl) => browser.blockingReasonFor(sourceUrl),
           );
         } catch (error) {
           onEvent(`结构化提交被拒绝：${error instanceof Error ? error.message : String(error)}`);
@@ -212,6 +214,7 @@ function validateSubmissionForQuery(
   query: { reference: string; referenceType: ReferenceType },
   sourceWasVisited: (sourceUrl: string) => boolean,
   evidenceWasObserved: (sourceUrl: string, method: "DOM" | "VISION" | "HYBRID", value: string) => boolean,
+  blockingReasonFor: (sourceUrl: string) => string | null,
 ): void {
   for (const evidence of submission.evidence) {
     if (!sourceWasVisited(evidence.sourceUrl)) {
@@ -220,6 +223,9 @@ function validateSubmissionForQuery(
     if (!evidenceWasObserved(evidence.sourceUrl, evidence.method, evidence.value)) {
       throw new Error(`Evidence value was not observed by its declared method: ${evidence.field}`);
     }
+  }
+  if (submission.status === "NOT_FOUND") {
+    validateNotFoundSubmission(submission, blockingReasonFor);
   }
   if (submission.status !== "FOUND") return;
   const expected = normalizeReference(query.reference);
@@ -278,6 +284,54 @@ function validateSubmissionForQuery(
       requireFieldEvidence(submission, `${eventPrefix}.transportMode`, event.transportMode);
       requireActualEvidence(submission, `${eventPrefix}.actual`, event.actual);
     }
+  }
+}
+
+const BUSINESS_NOT_FOUND_PATTERNS = [
+  /\b(?:no|zero)\s+(?:matching\s+)?(?:shipments?|bookings?|bills?\s+of\s+lading|b\/?ls?|containers?|tracking\s+records?|records?|results?|data)\s+(?:(?:was|were)\s+)?found\b/i,
+  /\b(?:shipments?|bookings?|bills?\s+of\s+lading|b\/?ls?|containers?|tracking\s+records?|records?)\b.{0,80}\b(?:not\s+found|does\s+not\s+exist|no\s+match)\b/i,
+  /\b(?:0|zero)\s+(?:matching\s+)?results?\b/i,
+  /\bno\s+matching\s+(?:shipments?|bookings?|bills?\s+of\s+lading|b\/?ls?|containers?|records?|results?)\b/i,
+  /\bthere\s+(?:is|are)\s+no\s+(?:tracking\s+)?(?:information|records?|results?)\s+(?:for|matching)\b/i,
+  /^(?:no\s+results?|no\s+data\s+found)[.!]?$/i,
+  /(?:未找到|找不到|无匹配|没有匹配).{0,30}(?:货物|货运|提单|订舱|箱|集装箱|记录|结果|数据)?/u,
+  /(?:查询无结果|暂无(?:货踪|跟踪|追踪)?(?:信息|数据|记录))/u,
+];
+
+const PAGE_FAILURE_PATTERNS = [
+  /\bpage\s+request\s+(?:is|was)\s+unrecognized\b/i,
+  /\brequest\s+(?:was\s+)?rejected\b/i,
+  /\bincident\s*(?:id|number|reference)\b/i,
+  /\baccess\s+denied\b|\bpermission\s+to\s+access\b|\bforbidden\b/i,
+  /\b(?:gateway|request|connection|operation)\s+timed?\s*out\b|\btimeout\b/i,
+  /\b(?:page|service)\s+unavailable\b|\binternal\s+server\s+error\b|\bbad\s+gateway\b/i,
+  /\b404\s+not\s+found\b/i,
+  /(?:页面请求无法识别|请求被拒绝|拒绝访问|请求超时|服务器错误)/u,
+];
+
+function validateNotFoundSubmission(
+  submission: AgentSubmission,
+  blockingReasonFor: (sourceUrl: string) => string | null,
+): void {
+  for (const sourceUrl of new Set(submission.evidence.map((evidence) => evidence.sourceUrl))) {
+    const blockingReason = blockingReasonFor(sourceUrl);
+    if (blockingReason) {
+      throw new Error(
+        `NOT_FOUND cannot be concluded from a blocked or failed page (${blockingReason}); submit ERROR or HUMAN_REQUIRED`,
+      );
+    }
+  }
+
+  const visibleBusinessEvidence = submission.evidence.filter(
+    (evidence) => evidence.method === "DOM" || evidence.method === "HYBRID",
+  );
+  if (visibleBusinessEvidence.some((evidence) =>
+    PAGE_FAILURE_PATTERNS.some((pattern) => pattern.test(evidence.value)))) {
+    throw new Error("NOT_FOUND evidence describes a page/request failure; submit ERROR or HUMAN_REQUIRED");
+  }
+  if (!visibleBusinessEvidence.some((evidence) =>
+    BUSINESS_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(evidence.value.trim())))) {
+    throw new Error("NOT_FOUND requires explicit DOM or HYBRID evidence of no matching shipment or zero results");
   }
 }
 

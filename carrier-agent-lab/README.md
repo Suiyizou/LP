@@ -48,7 +48,7 @@ npm run smoke:agent
 
 ## Internal Docker preview
 
-The Playwright runtime is pinned to `mcr.microsoft.com/playwright:v1.62.1-noble`. From the repository root, prepare a readable pi Agent directory containing the required `auth.json`/`models.json` (or point `PI_AGENT_HOST_DIR` at one), then run:
+The Playwright runtime is pinned to `mcr.microsoft.com/playwright:v1.62.1-noble`. From the repository root, prepare a readable pi Agent directory containing the required `auth.json`/`models.json` (or point `PI_AGENT_HOST_DIR` at one), then run. The directory stays mounted read-only; each run copies only those two files into a private writable temporary directory for pi's lock files and removes the copy during cleanup. The Docker overlay defaults to the fixture-qualified `siliconflow/Qwen/Qwen3-VL-8B-Instruct`; override both `PI_PROVIDER` and `PI_MODEL` together only after another model passes the full Agent smoke workflow.
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.carrier-agent.yml up -d --build

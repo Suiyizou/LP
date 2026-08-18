@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
 import { BrowserSession } from "../src/browser/browser-session.js";
 import { createBrowserTools } from "../src/agent/tools.js";
@@ -67,6 +68,45 @@ test("closing the pinned proxy destroys an active CONNECT tunnel", async (t) => 
     closed,
     new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("Proxy tunnel did not close")), 500)),
   ]);
+});
+
+test("pinned browser proxy handles a client reset while CONNECT DNS validation is pending", async () => {
+  let finishDns!: () => void;
+  const dnsPending = new Promise<void>((resolve) => {
+    finishDns = resolve;
+  });
+  const proxy = new SafeNetworkProxy(
+    { mode: "public-https" },
+    async (rawUrl) => {
+      await dnsPending;
+      return {
+        url: new URL(rawUrl),
+        hostname: "example.com",
+        address: "93.184.216.34",
+        family: 4,
+      };
+    },
+  );
+  const client = new PassThrough();
+  const forwardConnect = (proxy as unknown as {
+    forwardConnect: (request: { url: string }, socket: PassThrough, head: Buffer) => Promise<void>;
+  }).forwardConnect.bind(proxy);
+
+  const forwarding = forwardConnect(
+    { url: "connect-reset-regression.invalid:443" },
+    client,
+    Buffer.alloc(0),
+  );
+
+  // Regression: Chromium can reset a speculative CONNECT before DNS finishes.
+  // The proxy must already own the socket error instead of letting it become an
+  // uncaught exception that crashes the service.
+  assert.equal(client.listenerCount("error"), 1);
+  const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  client.emit("error", reset);
+  finishDns();
+  await forwarding;
+  assert.equal(client.destroyed, true);
 });
 
 test("real browser adapter fills, clicks, reads DOM, and captures visual evidence", async (t) => {
