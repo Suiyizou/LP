@@ -36,6 +36,29 @@ test("tracking platform embeds a permission-gated native Carrier Agent view", as
   assert.doesNotMatch(workbench, /127\.0\.0\.1:4317|localhost:4317/);
 });
 
+test("embedded workbench uses a compact business layout with accessible motion and form grouping", async () => {
+  const [html, styles, workbench] = await Promise.all([
+    readFile(resolve(root, "public/index.html"), "utf8"),
+    readFile(resolve(root, "public/styles.css"), "utf8"),
+    readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8")
+  ]);
+
+  assert.match(html, /class="carrier-agent-form-group carrier-agent-field-wide"/);
+  assert.match(html, /<legend data-agent-i18n="referenceGroup">/);
+  assert.match(html, /data-agent-i18n="coverageValue">13 carriers/);
+  assert.match(html, /data-agent-i18n="normalizedRecord"/);
+  assert.doesNotMatch(html, />DOM<|>VISION<|SCHEMA V1\.0|CARRIER BROWSER AGENT/);
+
+  assert.match(styles, /\.carrier-agent-hero[\s\S]*border-top: 3px solid var\(--carrier-agent-navy\)/);
+  assert.match(styles, /\.carrier-agent-actions button:focus-visible/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(styles, /@media \(max-width: 460px\)/);
+  assert.match(styles, /\.carrier-agent-events li\.is-empty[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(workbench, /referenceHelp: "请按运输单据原样录入/);
+  assert.match(workbench, /browserNote: "查询将访问船司官方公开页面/);
+  assert.match(workbench, /renderEvents\(Array\.isArray\(currentRun\?\.events\) \? currentRun\.events : \[\]\)/);
+});
+
 test("workbench guards asynchronous run state and keeps failed polling recoverable", async () => {
   const workbench = await readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8");
 

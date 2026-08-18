@@ -24,19 +24,25 @@ const DEFAULT_CARRIERS = [
 
 const COPY = {
   en: {
-    kicker: "CARRIER BROWSER AGENT",
-    title: "Carrier Agent workbench",
-    description: "Run evidence-backed public carrier lookups in an isolated browser and review the normalized result here.",
-    runtime: "AGENT RUNTIME",
+    kicker: "SHIPMENT VISIBILITY · AGENT LOOKUP",
+    title: "Carrier tracking workbench",
+    description: "Query official carrier sources by reference and review a consistent, evidence-backed tracking record.",
+    runtime: "QUERY SERVICE",
     checking: "Checking service",
     online: "Service ready",
     offline: "Service unavailable",
-    carriersReady: "carriers prepared",
-    domEvidence: "structured evidence",
-    visionEvidence: "visual fallback",
-    readOnly: "no shipment persistence",
-    queryTitle: "Prepare a lookup",
-    singleTicket: "SINGLE TICKET",
+    coverageLabel: "Carrier coverage",
+    coverageValue: "13 carriers",
+    sourceLabel: "Query source",
+    sourceValue: "Official sites",
+    evidenceLabel: "Result assurance",
+    evidenceValue: "Evidence retained",
+    handlingLabel: "Data handling",
+    handlingValue: "Review only",
+    queryTitle: "Lookup details",
+    singleTicket: "SINGLE SHIPMENT",
+    referenceGroup: "Shipment reference",
+    customCarrierGroup: "Unlisted carrier source",
     carrier: "Carrier",
     autoCarrier: "Auto detect",
     otherCarrier: "Other carrier",
@@ -49,23 +55,25 @@ const COPY = {
     reference: "Reference",
     referencePlaceholder: "Enter a 4–40 character business reference",
     referenceFormat: "Use 4–40 letters, numbers, dots, underscores, slashes, or hyphens; start with a letter or number.",
+    referenceHelp: "Use the original reference exactly as shown on the shipping document.",
     carrierName: "Carrier name",
     officialUrl: "Confirmed official public carrier tracking URL (required)",
-    browserNote: "The Agent opens the carrier's public page in its own browser session, uses DOM first and vision only when needed. CAPTCHA or login returns HUMAN_REQUIRED.",
-    start: "Start Agent lookup",
+    browserNote: "The query uses the carrier's official public page. CAPTCHA or sign-in will be routed for manual handling, and results remain in review mode until confirmed.",
+    start: "Start lookup",
     cancel: "Cancel",
     retryStatus: "Retry status",
     pollRetrying: "Unable to read the Agent run. Retrying in {seconds}s.",
     pollPaused: "Automatic status retries are paused. Retry the status check or cancel the run.",
-    executionTitle: "Execution timeline",
+    executionTitle: "Task status",
     active: "Active",
     queued: "Queued",
     capacity: "Capacity",
-    waiting: "Waiting for a lookup task.",
-    resultTitle: "Structured result",
+    waiting: "No lookup is currently in progress.",
+    resultTitle: "Tracking result",
+    normalizedRecord: "NORMALIZED RECORD",
     noResult: "No result yet",
-    noResultNote: "Shipment facts, containers, warnings and source evidence will appear after the run completes.",
-    rawResult: "Raw normalized JSON",
+    noResultNote: "Submit a reference to review shipment facts, containers, exceptions and source evidence.",
+    rawResult: "View normalized JSON",
     signInRequired: "A BUSINESS or ADMIN platform session is required.",
     startFailed: "Unable to start the Agent run.",
     pollFailed: "Unable to read the Agent run.",
@@ -92,22 +100,28 @@ const COPY = {
     sourceEvidence: "Source evidence",
     openSource: "Open source",
     runError: "Run error",
-    capabilities: "Agent capabilities"
+    capabilities: "Workbench summary"
   },
   zh: {
-    kicker: "船司浏览器 AGENT",
-    title: "船司货踪 Agent 工作台",
-    description: "由隔离的真实浏览器访问船司公开页面，并在这里查看带证据的统一结构化结果。",
-    runtime: "AGENT 运行状态",
+    kicker: "货踪运营 · AGENT 查询",
+    title: "船司货踪查询工作台",
+    description: "按业务票号查询船司官方来源，并集中复核统一格式的货踪信息与来源证据。",
+    runtime: "查询服务",
     checking: "正在检查服务",
     online: "服务已就绪",
     offline: "服务不可用",
-    carriersReady: "家船司已准备",
-    domEvidence: "结构化取证",
-    visionEvidence: "视觉回退",
-    readOnly: "暂不写入货踪档案",
-    queryTitle: "准备查询",
+    coverageLabel: "船司覆盖",
+    coverageValue: "13 家船司",
+    sourceLabel: "查询来源",
+    sourceValue: "船司官网",
+    evidenceLabel: "结果保障",
+    evidenceValue: "来源证据留存",
+    handlingLabel: "数据处理",
+    handlingValue: "仅供业务复核",
+    queryTitle: "查询条件",
     singleTicket: "单票查询",
+    referenceGroup: "业务票号信息",
+    customCarrierGroup: "未收录船司来源",
     carrier: "船司",
     autoCarrier: "自动判断",
     otherCarrier: "其他船司",
@@ -120,23 +134,25 @@ const COPY = {
     reference: "业务票号",
     referencePlaceholder: "输入 4–40 位提单号、订舱号或箱号",
     referenceFormat: "限 4–40 位字母、数字、点、下划线、斜杠或连字符，且必须以字母或数字开头。",
+    referenceHelp: "请按运输单据原样录入，系统不会自动补全或改写票号。",
     carrierName: "船司名称",
     officialUrl: "已确认的船司官方公开货踪网址（必填）",
-    browserNote: "Agent 会在独立浏览器中打开船司公开页面，优先读取 DOM，必要时才使用视觉；遇到验证码或登录会返回 HUMAN_REQUIRED。",
-    start: "启动 Agent 查询",
+    browserNote: "查询将访问船司官方公开页面；遇到验证码或登录要求时转为人工处理，结果经复核前不会写入业务档案。",
+    start: "发起查询",
     cancel: "取消任务",
     retryStatus: "恢复状态查询",
     pollRetrying: "暂时无法读取 Agent 任务，将在 {seconds} 秒后重试。",
     pollPaused: "自动状态重试已暂停，请恢复状态查询或取消任务。",
-    executionTitle: "执行时间线",
+    executionTitle: "任务状态",
     active: "执行中",
     queued: "排队中",
     capacity: "队列容量",
-    waiting: "等待提交查询任务。",
-    resultTitle: "结构化结果",
+    waiting: "当前没有进行中的查询任务。",
+    resultTitle: "货踪查询结果",
+    normalizedRecord: "统一数据格式",
     noResult: "暂无查询结果",
-    noResultNote: "任务完成后会显示货物信息、箱信息、警告与网页证据。",
-    rawResult: "查看标准化原始 JSON",
+    noResultNote: "提交业务票号后，可在此复核货物信息、箱信息、异常提示与来源证据。",
+    rawResult: "查看标准化数据",
     signInRequired: "需要 BUSINESS 或 ADMIN 平台登录态。",
     startFailed: "无法启动 Agent 查询。",
     pollFailed: "无法读取 Agent 任务。",
@@ -163,7 +179,7 @@ const COPY = {
     sourceEvidence: "来源证据",
     openSource: "打开来源",
     runError: "任务错误",
-    capabilities: "Agent 能力"
+    capabilities: "工作台业务摘要"
   }
 };
 
@@ -245,6 +261,7 @@ function initialize() {
   new MutationObserver(() => {
     applyCopy();
     renderCarrierOptions();
+    renderEvents(Array.isArray(currentRun?.events) ? currentRun.events : []);
     if (currentRun) renderRun(currentRun);
     else renderEmptyResult();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
@@ -348,7 +365,7 @@ function clearSensitiveWorkbench() {
 function renderEmptyResult() {
   const empty = document.createElement("div");
   empty.className = "carrier-agent-empty-result";
-  const icon = textNode("span", "{ }");
+  const icon = textNode("span", "");
   icon.setAttribute("aria-hidden", "true");
   empty.append(icon, textNode("strong", t("noResult")), textNode("p", t("noResultNote")));
   elements.result.replaceChildren(empty);
