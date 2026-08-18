@@ -35,6 +35,24 @@ test("run manager enforces one active browser and a finite FIFO queue", async ()
   assert.deepEqual(manager.stats(), { active: 0, queued: 0, maxConcurrency: 1, queueLimit: 2 });
 });
 
+test("run manager marks a deadline and releases its slot only after executor cleanup", async () => {
+  const config = loadConfig({ TRACKING_RUN_TIMEOUT_MS: "20" });
+  const manager = new RunManager(config, async ({ signal, runId, request }) => {
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => setTimeout(resolve, 20), { once: true }));
+    return resultFor(runId, request.reference);
+  });
+  const run = manager.create({
+    carrier: "OOCL",
+    referenceType: "BILL_OF_LADING",
+    reference: "OOLU1234567890",
+  });
+  await waitUntil(() => manager.get(run.id)?.state === "FAILED");
+  assert.match(manager.get(run.id)?.error ?? "", /deadline/);
+  assert.equal(manager.stats().active, 1);
+  await waitUntil(() => manager.stats().active === 0);
+  assert.equal(manager.stats().active, 0);
+});
+
 function resultFor(runId: string, reference: string): TrackingResult {
   return {
     schemaVersion: "1.0",

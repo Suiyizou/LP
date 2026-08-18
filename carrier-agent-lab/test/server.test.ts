@@ -36,6 +36,14 @@ test("integrated preview page, health, and router-only API work without an LLM",
   assert.equal(healthBody.status, "UP");
   assert.equal(healthBody.service, "carrier-agent-lab");
   assert.deepEqual(healthBody.queue, { active: 0, queued: 0, maxConcurrency: 1, queueLimit: 5 });
+  const carrierResponse = await fetch(`${origin}/api/carriers`);
+  assert.equal(carrierResponse.status, 200);
+  const carrierBody = await carrierResponse.json() as {
+    carriers: Array<{ code: string; mode: string }>;
+  };
+  assert.equal(carrierBody.carriers.length, 13);
+  assert.equal(carrierBody.carriers.find((item) => item.code === "COSCO")?.mode, "EXISTING_SYSTEM");
+  assert.equal(carrierBody.carriers.find((item) => item.code === "ONE")?.mode, "BROWSER_AGENT");
   const created = await fetch(`${origin}/api/runs`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -59,6 +67,7 @@ test("HTTP API rejects headed mode when disabled and returns 429 when its finite
     TRACKING_BROWSER_ALLOW_HEADED: "false",
     TRACKING_MAX_CONCURRENCY: "1",
     TRACKING_QUEUE_LIMIT: "1",
+    TRACKING_RUN_TIMEOUT_MS: "200",
   });
   const blockingExecutor = async (): Promise<TrackingResult> => new Promise(() => undefined);
   const manager = new RunManager(config, blockingExecutor);

@@ -70,13 +70,13 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         const shot = await browser.screenshot(params.label ?? "page");
-        onEvent(`获取视觉截图：${shot.path}`);
+        onEvent("已获取视觉截图");
         return {
           content: [
-            { type: "text", text: JSON.stringify({ url: shot.url, savedTo: shot.path }) },
+            { type: "text", text: JSON.stringify({ url: shot.url }) },
             { type: "image", data: shot.data, mimeType: shot.mimeType },
           ],
-          details: { url: shot.url, path: shot.path },
+          details: { url: shot.url },
         };
       },
     }),
@@ -173,6 +173,9 @@ export function createBrowserTools(
       promptGuidelines: [
         "Call submit_tracking_result exactly once as the final action.",
         "Never infer a shipment fact without visible DOM or screenshot evidence.",
+        "For each non-empty shipment field, use the exact evidence field name such as shipment.status, shipment.eta, shipment.origin, shipment.destination, shipment.vessel, or shipment.voyage.",
+        "For container facts, use evidence fields like containers.<NUMBER>.number, containers.<NUMBER>.status, and containers.<NUMBER>.currentLocation.",
+        "For container event facts, use containers.<NUMBER>.events.<INDEX>.<FIELD>, with zero-based event indexes.",
       ],
       parameters: AgentSubmissionSchema,
       executionMode: "sequential",
@@ -180,7 +183,12 @@ export function createBrowserTools(
         signal?.throwIfAborted();
         if (submission) throw new Error("A tracking result was already submitted");
         try {
-          validateSubmissionForQuery(params, expectedQuery);
+          validateSubmissionForQuery(
+            params,
+            expectedQuery,
+            (sourceUrl) => browser.wasVisited(sourceUrl),
+            (sourceUrl, method, value) => browser.evidenceWasObserved(sourceUrl, method, value),
+          );
         } catch (error) {
           onEvent(`结构化提交被拒绝：${error instanceof Error ? error.message : String(error)}`);
           throw error;
@@ -202,7 +210,17 @@ export function createBrowserTools(
 function validateSubmissionForQuery(
   submission: AgentSubmission,
   query: { reference: string; referenceType: ReferenceType },
+  sourceWasVisited: (sourceUrl: string) => boolean,
+  evidenceWasObserved: (sourceUrl: string, method: "DOM" | "VISION" | "HYBRID", value: string) => boolean,
 ): void {
+  for (const evidence of submission.evidence) {
+    if (!sourceWasVisited(evidence.sourceUrl)) {
+      throw new Error(`Evidence source was not visited in this browser run: ${evidence.sourceUrl}`);
+    }
+    if (!evidenceWasObserved(evidence.sourceUrl, evidence.method, evidence.value)) {
+      throw new Error(`Evidence value was not observed by its declared method: ${evidence.field}`);
+    }
+  }
   if (submission.status !== "FOUND") return;
   const expected = normalizeReference(query.reference);
   if (query.referenceType === "BOOKING"
@@ -217,7 +235,80 @@ function validateSubmissionForQuery(
     && !submission.containers.some((container) => normalizeReference(container.number) === expected)) {
     throw new Error(`FOUND containers must include the queried container reference: ${expected}`);
   }
+  if (query.referenceType === "AUTO") {
+    const matchesKnownField = normalizeReference(submission.shipment.bookingNumber ?? "") === expected
+      || normalizeReference(submission.shipment.billOfLading ?? "") === expected
+      || submission.containers.some((container) => normalizeReference(container.number) === expected);
+    if (!matchesKnownField) {
+      throw new Error(`FOUND result must echo the AUTO query in bookingNumber, billOfLading, or containers: ${expected}`);
+    }
+  }
   if (!submission.evidence.some((evidence) => normalizeReference(evidence.value).includes(expected))) {
     throw new Error(`FOUND evidence must visibly contain the queried reference: ${expected}`);
   }
+  const shipmentFields: Array<[string, string | null | undefined]> = [
+    ["shipment.bookingNumber", submission.shipment.bookingNumber],
+    ["shipment.billOfLading", submission.shipment.billOfLading],
+    ["shipment.status", submission.shipment.status],
+    ["shipment.origin", submission.shipment.origin],
+    ["shipment.destination", submission.shipment.destination],
+    ["shipment.etd", submission.shipment.etd],
+    ["shipment.eta", submission.shipment.eta],
+    ["shipment.actualDeparture", submission.shipment.actualDeparture],
+    ["shipment.actualArrival", submission.shipment.actualArrival],
+    ["shipment.vessel", submission.shipment.vessel],
+    ["shipment.voyage", submission.shipment.voyage],
+  ];
+  for (const [field, value] of shipmentFields) requireFieldEvidence(submission, field, value);
+  for (const container of submission.containers) {
+    const prefix = `containers.${normalizeReference(container.number)}`;
+    requireFieldEvidence(submission, `${prefix}.number`, container.number);
+    requireFieldEvidence(submission, `${prefix}.type`, container.type);
+    requireFieldEvidence(submission, `${prefix}.status`, container.status);
+    requireFieldEvidence(submission, `${prefix}.currentLocation`, container.currentLocation);
+    requireFieldEvidence(submission, `${prefix}.latestEvent`, container.latestEvent);
+    for (const [index, event] of (container.events ?? []).entries()) {
+      const eventPrefix = `${prefix}.events.${index}`;
+      requireFieldEvidence(submission, `${eventPrefix}.name`, event.name);
+      requireFieldEvidence(submission, `${eventPrefix}.occurredAt`, event.occurredAt);
+      requireFieldEvidence(submission, `${eventPrefix}.estimatedAt`, event.estimatedAt);
+      requireFieldEvidence(submission, `${eventPrefix}.location`, event.location);
+      requireFieldEvidence(submission, `${eventPrefix}.vessel`, event.vessel);
+      requireFieldEvidence(submission, `${eventPrefix}.voyage`, event.voyage);
+      requireFieldEvidence(submission, `${eventPrefix}.transportMode`, event.transportMode);
+      requireActualEvidence(submission, `${eventPrefix}.actual`, event.actual);
+    }
+  }
+}
+
+function requireFieldEvidence(
+  submission: AgentSubmission,
+  field: string,
+  value: string | null | undefined,
+): void {
+  if (!value) return;
+  const normalizedValue = normalizeEvidenceValue(value);
+  const matched = submission.evidence.some((evidence) =>
+    evidence.field.toLowerCase() === field.toLowerCase()
+      && normalizeEvidenceValue(evidence.value).includes(normalizedValue),
+  );
+  if (!matched) throw new Error(`FOUND field requires matching evidence: ${field}`);
+}
+
+function normalizeEvidenceValue(value: string): string {
+  return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function requireActualEvidence(
+  submission: AgentSubmission,
+  field: string,
+  actual: boolean | undefined,
+): void {
+  if (actual === undefined) return;
+  const expectedWord = actual ? "actual" : "estimated";
+  const matched = submission.evidence.some((evidence) =>
+    evidence.field.toLowerCase() === field.toLowerCase()
+      && normalizeEvidenceValue(evidence.value).includes(expectedWord),
+  );
+  if (!matched) throw new Error(`FOUND event actual flag requires matching ${expectedWord} evidence: ${field}`);
 }

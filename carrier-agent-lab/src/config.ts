@@ -10,6 +10,8 @@ export interface LabConfig {
   execution: {
     maxConcurrency: number;
     queueLimit: number;
+    runTimeoutMs: number;
+    maxAgentTurns: number;
   };
   browser: {
     headless: boolean;
@@ -55,6 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
     execution: {
       maxConcurrency: positiveInteger(env.TRACKING_MAX_CONCURRENCY, 1),
       queueLimit: positiveInteger(env.TRACKING_QUEUE_LIMIT, 5),
+      runTimeoutMs: positiveInteger(env.TRACKING_RUN_TIMEOUT_MS, 300_000),
+      maxAgentTurns: positiveInteger(env.TRACKING_MAX_AGENT_TURNS, 12),
     },
     browser: {
       headless: booleanValue(env.TRACKING_BROWSER_HEADLESS, false),

@@ -1,0 +1,958 @@
+const API_ROOT = "/api/business/carrier-agent";
+const AUTH_TOKEN_KEY = "cargo-planner-auth-token";
+const AUTH_USER_KEY = "cargo-planner-auth-user";
+const TERMINAL_STATES = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+const ALLOWED_ROLES = new Set(["BUSINESS", "ADMIN"]);
+const POLL_RETRY_LIMIT = 4;
+const POLL_RETRY_BASE_MS = 1_500;
+
+const DEFAULT_CARRIERS = [
+  { code: "MAERSK", name: "Maersk", mode: "BROWSER_AGENT" },
+  { code: "OOCL", name: "OOCL", mode: "BROWSER_AGENT" },
+  { code: "CMA", name: "CMA CGM", mode: "BROWSER_AGENT" },
+  { code: "COSCO", name: "COSCO", mode: "EXISTING_SYSTEM" },
+  { code: "HAPAG_LLOYD", name: "Hapag-Lloyd", mode: "BROWSER_AGENT" },
+  { code: "MSC", name: "MSC", mode: "BROWSER_AGENT" },
+  { code: "MATSON", name: "Matson", mode: "BROWSER_AGENT" },
+  { code: "ONE", name: "Ocean Network Express (ONE)", mode: "BROWSER_AGENT" },
+  { code: "HMM", name: "HMM", mode: "BROWSER_AGENT" },
+  { code: "EVERGREEN", name: "Evergreen Line", mode: "BROWSER_AGENT" },
+  { code: "YANG_MING", name: "Yang Ming", mode: "BROWSER_AGENT" },
+  { code: "WAN_HAI", name: "Wan Hai Lines", mode: "BROWSER_AGENT" },
+  { code: "ZIM", name: "ZIM", mode: "BROWSER_AGENT" }
+];
+
+const COPY = {
+  en: {
+    kicker: "CARRIER BROWSER AGENT",
+    title: "Carrier Agent workbench",
+    description: "Run evidence-backed public carrier lookups in an isolated browser and review the normalized result here.",
+    runtime: "AGENT RUNTIME",
+    checking: "Checking service",
+    online: "Service ready",
+    offline: "Service unavailable",
+    carriersReady: "carriers prepared",
+    domEvidence: "structured evidence",
+    visionEvidence: "visual fallback",
+    readOnly: "no shipment persistence",
+    queryTitle: "Prepare a lookup",
+    singleTicket: "SINGLE TICKET",
+    carrier: "Carrier",
+    autoCarrier: "Auto detect",
+    otherCarrier: "Other carrier",
+    existingRoute: "existing route",
+    referenceType: "Reference type",
+    billOfLading: "Bill of lading",
+    booking: "Booking number",
+    container: "Container number",
+    autoType: "Auto infer",
+    reference: "Reference",
+    referencePlaceholder: "Enter a 4–40 character business reference",
+    referenceFormat: "Use 4–40 letters, numbers, dots, underscores, slashes, or hyphens; start with a letter or number.",
+    carrierName: "Carrier name",
+    officialUrl: "Confirmed official public carrier tracking URL (required)",
+    browserNote: "The Agent opens the carrier's public page in its own browser session, uses DOM first and vision only when needed. CAPTCHA or login returns HUMAN_REQUIRED.",
+    start: "Start Agent lookup",
+    cancel: "Cancel",
+    retryStatus: "Retry status",
+    pollRetrying: "Unable to read the Agent run. Retrying in {seconds}s.",
+    pollPaused: "Automatic status retries are paused. Retry the status check or cancel the run.",
+    executionTitle: "Execution timeline",
+    active: "Active",
+    queued: "Queued",
+    capacity: "Capacity",
+    waiting: "Waiting for a lookup task.",
+    resultTitle: "Structured result",
+    noResult: "No result yet",
+    noResultNote: "Shipment facts, containers, warnings and source evidence will appear after the run completes.",
+    rawResult: "Raw normalized JSON",
+    signInRequired: "A BUSINESS or ADMIN platform session is required.",
+    startFailed: "Unable to start the Agent run.",
+    pollFailed: "Unable to read the Agent run.",
+    cancelFailed: "Unable to cancel the Agent run.",
+    carrierNameRequired: "Enter the carrier name for an unlisted carrier.",
+    customUrlRequired: "Enter the confirmed official public tracking URL for this carrier (http:// or https://).",
+    status: "Status",
+    resultCarrier: "Carrier",
+    resultReference: "Reference",
+    route: "Route",
+    eta: "ETA",
+    containers: "Containers",
+    evidence: "Evidence",
+    shipment: "Shipment",
+    bookingNumber: "Booking",
+    billNumber: "Bill of lading",
+    origin: "Origin",
+    destination: "Destination",
+    vesselVoyage: "Vessel / voyage",
+    warnings: "Warnings",
+    containerNumber: "Container",
+    currentLocation: "Current location",
+    latestEvent: "Latest event",
+    sourceEvidence: "Source evidence",
+    openSource: "Open source",
+    runError: "Run error",
+    capabilities: "Agent capabilities"
+  },
+  zh: {
+    kicker: "船司浏览器 AGENT",
+    title: "船司货踪 Agent 工作台",
+    description: "由隔离的真实浏览器访问船司公开页面，并在这里查看带证据的统一结构化结果。",
+    runtime: "AGENT 运行状态",
+    checking: "正在检查服务",
+    online: "服务已就绪",
+    offline: "服务不可用",
+    carriersReady: "家船司已准备",
+    domEvidence: "结构化取证",
+    visionEvidence: "视觉回退",
+    readOnly: "暂不写入货踪档案",
+    queryTitle: "准备查询",
+    singleTicket: "单票查询",
+    carrier: "船司",
+    autoCarrier: "自动判断",
+    otherCarrier: "其他船司",
+    existingRoute: "现有稳定通道",
+    referenceType: "票号类型",
+    billOfLading: "提单号",
+    booking: "订舱号",
+    container: "箱号",
+    autoType: "自动识别",
+    reference: "业务票号",
+    referencePlaceholder: "输入 4–40 位提单号、订舱号或箱号",
+    referenceFormat: "限 4–40 位字母、数字、点、下划线、斜杠或连字符，且必须以字母或数字开头。",
+    carrierName: "船司名称",
+    officialUrl: "已确认的船司官方公开货踪网址（必填）",
+    browserNote: "Agent 会在独立浏览器中打开船司公开页面，优先读取 DOM，必要时才使用视觉；遇到验证码或登录会返回 HUMAN_REQUIRED。",
+    start: "启动 Agent 查询",
+    cancel: "取消任务",
+    retryStatus: "恢复状态查询",
+    pollRetrying: "暂时无法读取 Agent 任务，将在 {seconds} 秒后重试。",
+    pollPaused: "自动状态重试已暂停，请恢复状态查询或取消任务。",
+    executionTitle: "执行时间线",
+    active: "执行中",
+    queued: "排队中",
+    capacity: "队列容量",
+    waiting: "等待提交查询任务。",
+    resultTitle: "结构化结果",
+    noResult: "暂无查询结果",
+    noResultNote: "任务完成后会显示货物信息、箱信息、警告与网页证据。",
+    rawResult: "查看标准化原始 JSON",
+    signInRequired: "需要 BUSINESS 或 ADMIN 平台登录态。",
+    startFailed: "无法启动 Agent 查询。",
+    pollFailed: "无法读取 Agent 任务。",
+    cancelFailed: "无法取消 Agent 任务。",
+    carrierNameRequired: "查询未列出的船司时，请填写船司名称。",
+    customUrlRequired: "请填写已确认的船司官方公开货踪网址（以 http:// 或 https:// 开头）。",
+    status: "结果状态",
+    resultCarrier: "船司",
+    resultReference: "查询票号",
+    route: "运输路线",
+    eta: "预计到达",
+    containers: "箱量",
+    evidence: "证据数",
+    shipment: "货物信息",
+    bookingNumber: "订舱号",
+    billNumber: "提单号",
+    origin: "起运地",
+    destination: "目的地",
+    vesselVoyage: "船名 / 航次",
+    warnings: "注意事项",
+    containerNumber: "箱号",
+    currentLocation: "当前位置",
+    latestEvent: "最新节点",
+    sourceEvidence: "来源证据",
+    openSource: "打开来源",
+    runError: "任务错误",
+    capabilities: "Agent 能力"
+  }
+};
+
+const elements = {
+  view: document.querySelector("#carrier-agent-view"),
+  nav: document.querySelector("#carrier-agent-nav-item"),
+  form: document.querySelector("#carrier-agent-form"),
+  carrier: document.querySelector("#carrier-agent-carrier"),
+  referenceType: document.querySelector("#carrier-agent-reference-type"),
+  reference: document.querySelector("#carrier-agent-reference"),
+  otherFields: document.querySelector("#carrier-agent-other-fields"),
+  carrierName: document.querySelector("#carrier-agent-carrier-name"),
+  customUrl: document.querySelector("#carrier-agent-custom-url"),
+  submit: document.querySelector("#carrier-agent-submit"),
+  cancel: document.querySelector("#carrier-agent-cancel"),
+  retry: document.querySelector("#carrier-agent-retry"),
+  error: document.querySelector("#carrier-agent-error"),
+  service: document.querySelector("#carrier-agent-service-state"),
+  serviceLabel: document.querySelector("#carrier-agent-service-label"),
+  queueActive: document.querySelector("#carrier-agent-queue-active"),
+  queueWaiting: document.querySelector("#carrier-agent-queue-waiting"),
+  queueCapacity: document.querySelector("#carrier-agent-queue-capacity"),
+  runState: document.querySelector("#carrier-agent-run-state"),
+  events: document.querySelector("#carrier-agent-events"),
+  result: document.querySelector("#carrier-agent-result"),
+  rawPanel: document.querySelector("#carrier-agent-raw-panel"),
+  rawJson: document.querySelector("#carrier-agent-raw-json")
+};
+
+let carriers = DEFAULT_CARRIERS;
+let activeRunId = "";
+let currentRun = null;
+let pollTimer = null;
+let busy = false;
+let runtimeState = "checking";
+let sessionToken = "";
+let sessionFingerprint = "";
+let authEpoch = 0;
+let runtimeEpoch = 0;
+let runEpoch = 0;
+let runtimeController = null;
+let runController = null;
+let pollFailureCount = 0;
+let pollingPaused = false;
+
+if (elements.view && elements.form) {
+  initialize();
+}
+
+function initialize() {
+  applyCopy();
+  renderCarrierOptions();
+  synchronizeAuthorization();
+  elements.carrier.addEventListener("change", renderOtherFields);
+  elements.form.addEventListener("submit", startRun);
+  elements.cancel.addEventListener("click", cancelRun);
+  elements.retry.addEventListener("click", retryPoll);
+  elements.nav?.addEventListener("click", () => void refreshRuntime());
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === AUTH_TOKEN_KEY || event.key === AUTH_USER_KEY) {
+      synchronizeAuthorization();
+      if (authorizedSession()) void refreshRuntime();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    window.clearTimeout(pollTimer);
+    abortController(runtimeController);
+    abortController(runController);
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    synchronizeAuthorization();
+    if (activeRunId && busy) {
+      pollingPaused = false;
+      schedulePoll(0);
+    }
+    if (authorizedSession()) void refreshRuntime();
+  });
+  new MutationObserver(() => {
+    applyCopy();
+    renderCarrierOptions();
+    if (currentRun) renderRun(currentRun);
+    else renderEmptyResult();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  void refreshRuntime();
+}
+
+function lang() {
+  return document.documentElement.lang.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+function t(key) {
+  return COPY[lang()][key] ?? COPY.en[key] ?? key;
+}
+
+function applyCopy() {
+  document.querySelectorAll("[data-agent-i18n]").forEach((node) => {
+    node.textContent = t(node.dataset.agentI18n);
+  });
+  document.querySelectorAll("[data-agent-i18n-placeholder]").forEach((node) => {
+    node.setAttribute("placeholder", t(node.dataset.agentI18nPlaceholder));
+  });
+  document.querySelectorAll("[data-agent-i18n-title]").forEach((node) => {
+    node.setAttribute("title", t(node.dataset.agentI18nTitle));
+  });
+  document.querySelectorAll("[data-agent-i18n-aria-label]").forEach((node) => {
+    node.setAttribute("aria-label", t(node.dataset.agentI18nAriaLabel));
+  });
+  if (elements.service) setServiceState(elements.service.dataset.state || "checking");
+}
+
+function readSession() {
+  try {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY) || "";
+    const user = JSON.parse(localStorage.getItem(AUTH_USER_KEY) || "null");
+    return { token, user, role: String(user?.role || "").trim().toUpperCase() };
+  } catch {
+    return { token: "", user: null, role: "" };
+  }
+}
+
+function authorizedSession() {
+  const session = readSession();
+  return session.token && ALLOWED_ROLES.has(session.role) ? session : null;
+}
+
+function fingerprintSession(session) {
+  if (!session) return "";
+  const identity = session.user?.id ?? session.user?.username ?? session.user?.email ?? "";
+  return `${session.token}|${session.role}|${String(identity)}`;
+}
+
+function synchronizeAuthorization() {
+  const session = authorizedSession();
+  const nextToken = session?.token || "";
+  const nextFingerprint = fingerprintSession(session);
+  const sessionChanged = nextFingerprint !== sessionFingerprint;
+  sessionToken = nextToken;
+  sessionFingerprint = nextFingerprint;
+  const authorized = Boolean(session);
+  if (sessionChanged || !authorized) {
+    invalidateAsyncOperations();
+    clearSensitiveWorkbench();
+  }
+  if (!authorized && elements.nav) elements.nav.hidden = true;
+  if (!authorized && !elements.view.hidden) window.location.hash = "overview";
+  setBusy(busy);
+}
+
+function invalidateAsyncOperations() {
+  authEpoch += 1;
+  runtimeEpoch += 1;
+  runEpoch += 1;
+  window.clearTimeout(pollTimer);
+  abortController(runtimeController);
+  abortController(runController);
+  runtimeController = null;
+  runController = null;
+}
+
+function abortController(controller) {
+  if (controller && !controller.signal.aborted) controller.abort();
+}
+
+function clearSensitiveWorkbench() {
+  window.clearTimeout(pollTimer);
+  activeRunId = "";
+  currentRun = null;
+  busy = false;
+  pollFailureCount = 0;
+  pollingPaused = false;
+  elements.reference.value = "";
+  elements.carrierName.value = "";
+  elements.customUrl.value = "";
+  elements.runState.textContent = "IDLE";
+  elements.runState.dataset.state = "IDLE";
+  renderEvents([]);
+  renderEmptyResult();
+  clearError();
+}
+
+function renderEmptyResult() {
+  const empty = document.createElement("div");
+  empty.className = "carrier-agent-empty-result";
+  const icon = textNode("span", "{ }");
+  icon.setAttribute("aria-hidden", "true");
+  empty.append(icon, textNode("strong", t("noResult")), textNode("p", t("noResultNote")));
+  elements.result.replaceChildren(empty);
+  elements.rawPanel.hidden = true;
+  elements.rawJson.textContent = "";
+}
+
+async function refreshRuntime() {
+  const session = authorizedSession();
+  if (!session) {
+    setServiceState("offline");
+    updateQueue(null);
+    return;
+  }
+  runtimeEpoch += 1;
+  abortController(runtimeController);
+  const controller = new AbortController();
+  runtimeController = controller;
+  const context = {
+    epoch: runtimeEpoch,
+    authEpoch,
+    fingerprint: sessionFingerprint,
+    token: session.token,
+    controller
+  };
+  setServiceState("checking");
+  try {
+    const [health, catalog] = await Promise.all([
+      requestJson("/health", { signal: controller.signal, token: session.token }),
+      requestJson("/carriers", { signal: controller.signal, token: session.token }).catch((error) => {
+        if (isAbortError(error) || error?.sessionExpired) throw error;
+        return null;
+      })
+    ]);
+    if (!isCurrentRuntimeRequest(context)) return;
+    if (Array.isArray(catalog?.carriers) && catalog.carriers.length) {
+      const sanitized = catalog.carriers
+        .slice(0, 100)
+        .filter((item) => /^[A-Z][A-Z_]{0,63}$/.test(String(item?.code || "")) && String(item?.name || "").trim())
+        .map((item) => ({
+          code: String(item.code),
+          name: String(item.name).trim().slice(0, 160),
+          mode: item.mode === "EXISTING_SYSTEM" ? "EXISTING_SYSTEM" : "BROWSER_AGENT"
+        }));
+      if (sanitized.length) carriers = sanitized;
+    }
+    renderCarrierOptions();
+    updateQueue(health?.queue);
+    setServiceState(health?.ok === false ? "offline" : "online");
+  } catch (error) {
+    if (!isCurrentRuntimeRequest(context) || isAbortError(error)) return;
+    setServiceState("offline");
+    updateQueue(null);
+  } finally {
+    if (runtimeController === controller) runtimeController = null;
+  }
+}
+
+function isCurrentRuntimeRequest(context) {
+  return context.epoch === runtimeEpoch
+    && context.authEpoch === authEpoch
+    && context.fingerprint === sessionFingerprint
+    && context.token === sessionToken
+    && !context.controller.signal.aborted;
+}
+
+function renderCarrierOptions() {
+  if (!elements.carrier) return;
+  const selected = elements.carrier.value || "AUTO";
+  const options = [makeOption("AUTO", t("autoCarrier"))];
+  for (const item of carriers) {
+    const suffix = item.mode === "EXISTING_SYSTEM" ? ` · ${t("existingRoute")}` : "";
+    options.push(makeOption(item.code, `${item.name}${suffix}`));
+  }
+  options.push(makeOption("OTHER", t("otherCarrier")));
+  elements.carrier.replaceChildren(...options);
+  elements.carrier.value = [...elements.carrier.options].some((option) => option.value === selected)
+    ? selected
+    : "AUTO";
+  renderOtherFields();
+}
+
+function makeOption(value, label) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+function renderOtherFields() {
+  const custom = elements.carrier.value === "OTHER";
+  elements.otherFields.hidden = !custom;
+  elements.carrierName.required = custom;
+  elements.customUrl.required = custom;
+}
+
+async function startRun(event) {
+  event.preventDefault();
+  if (busy) return;
+  window.clearTimeout(pollTimer);
+  clearError();
+  const session = authorizedSession();
+  if (!session) {
+    showError(t("signInRequired"));
+    return;
+  }
+  if (elements.carrier.value === "OTHER") {
+    if (!elements.carrierName.value.trim()) {
+      showError(t("carrierNameRequired"));
+      elements.carrierName.focus();
+      return;
+    }
+    if (!safeHttpUrl(elements.customUrl.value.trim())) {
+      showError(t("customUrlRequired"));
+      elements.customUrl.focus();
+      return;
+    }
+  }
+  if (!elements.form.reportValidity()) return;
+  const payload = {
+    carrier: elements.carrier.value,
+    referenceType: elements.referenceType.value,
+    reference: elements.reference.value.trim()
+  };
+  if (payload.carrier === "OTHER") {
+    payload.carrierName = elements.carrierName.value.trim();
+    payload.customUrl = elements.customUrl.value.trim();
+  }
+  const context = beginRunRequest(session);
+  activeRunId = "";
+  currentRun = null;
+  pollFailureCount = 0;
+  pollingPaused = false;
+  elements.runState.textContent = "STARTING";
+  elements.runState.dataset.state = "STARTING";
+  renderEvents([]);
+  renderEmptyResult();
+  setBusy(true);
+  try {
+    const run = await requestJson("/runs", {
+      method: "POST",
+      body: payload,
+      signal: context.controller.signal,
+      token: context.token
+    });
+    if (!isCurrentRunRequest(context)) return;
+    activeRunId = String(run?.id || "");
+    if (!activeRunId) throw new Error(t("startFailed"));
+    renderRun(run);
+    if (TERMINAL_STATES.has(String(run?.state || "").toUpperCase())) {
+      activeRunId = "";
+      setBusy(false);
+    } else {
+      setBusy(true);
+      schedulePoll();
+    }
+  } catch (error) {
+    if (!isCurrentRunRequest(context) || isAbortError(error)) return;
+    showError(error?.message || t("startFailed"));
+    elements.runState.textContent = "IDLE";
+    elements.runState.dataset.state = "IDLE";
+    setBusy(false);
+  } finally {
+    finishRunRequest(context);
+  }
+}
+
+function schedulePoll(delay = 1000) {
+  window.clearTimeout(pollTimer);
+  if (!activeRunId || pollingPaused) return;
+  pollTimer = window.setTimeout(pollRun, delay);
+}
+
+async function pollRun() {
+  const runId = activeRunId;
+  const session = authorizedSession();
+  if (!runId || pollingPaused) return;
+  if (!session) {
+    synchronizeAuthorization();
+    return;
+  }
+  const context = beginRunRequest(session);
+  try {
+    const run = await requestJson(`/runs/${encodeURIComponent(runId)}`, {
+      signal: context.controller.signal,
+      token: context.token
+    });
+    if (!isCurrentRunRequest(context, runId)) return;
+    pollFailureCount = 0;
+    pollingPaused = false;
+    clearError();
+    renderRun(run);
+    if (TERMINAL_STATES.has(String(run?.state || "").toUpperCase())) {
+      activeRunId = "";
+      setBusy(false);
+      void refreshRuntime();
+    } else {
+      schedulePoll();
+    }
+  } catch (error) {
+    if (!isCurrentRunRequest(context, runId) || isAbortError(error)) return;
+    pollFailureCount += 1;
+    setBusy(true);
+    if (pollFailureCount <= POLL_RETRY_LIMIT) {
+      const delay = Math.min(POLL_RETRY_BASE_MS * (2 ** (pollFailureCount - 1)), 12_000);
+      showError(formatCopy("pollRetrying", { seconds: Math.ceil(delay / 1000) }));
+      schedulePoll(delay);
+    } else {
+      pollingPaused = true;
+      showError(t("pollPaused"));
+      setBusy(true);
+    }
+  } finally {
+    finishRunRequest(context);
+  }
+}
+
+async function cancelRun() {
+  const runId = activeRunId;
+  const session = authorizedSession();
+  if (!runId || !session) return;
+  window.clearTimeout(pollTimer);
+  pollingPaused = false;
+  const context = beginRunRequest(session);
+  setBusy(true);
+  try {
+    const run = await requestJson(`/runs/${encodeURIComponent(runId)}`, {
+      method: "DELETE",
+      signal: context.controller.signal,
+      token: context.token
+    });
+    if (!isCurrentRunRequest(context, runId)) return;
+    renderRun(run);
+    activeRunId = "";
+    pollFailureCount = 0;
+    setBusy(false);
+    void refreshRuntime();
+  } catch (error) {
+    if (!isCurrentRunRequest(context, runId) || isAbortError(error)) return;
+    showError(error?.message || t("cancelFailed"));
+    if (error?.status === 404) {
+      activeRunId = "";
+      setBusy(false);
+    } else {
+      pollFailureCount = 0;
+      pollingPaused = false;
+      setBusy(true);
+      schedulePoll();
+    }
+  } finally {
+    finishRunRequest(context);
+  }
+}
+
+function retryPoll() {
+  if (!activeRunId || !authorizedSession()) return;
+  pollFailureCount = 0;
+  pollingPaused = false;
+  clearError();
+  setBusy(true);
+  schedulePoll(0);
+}
+
+function beginRunRequest(session) {
+  runEpoch += 1;
+  abortController(runController);
+  const controller = new AbortController();
+  runController = controller;
+  return {
+    epoch: runEpoch,
+    authEpoch,
+    fingerprint: sessionFingerprint,
+    token: session.token,
+    controller
+  };
+}
+
+function isCurrentRunRequest(context, expectedRunId = null) {
+  return context.epoch === runEpoch
+    && context.authEpoch === authEpoch
+    && context.fingerprint === sessionFingerprint
+    && context.token === sessionToken
+    && (expectedRunId === null || expectedRunId === activeRunId)
+    && !context.controller.signal.aborted;
+}
+
+function finishRunRequest(context) {
+  if (runController === context.controller) runController = null;
+}
+
+function renderRun(run) {
+  currentRun = run;
+  const state = String(run?.state || "IDLE").toUpperCase();
+  elements.runState.textContent = state;
+  elements.runState.dataset.state = state;
+  renderEvents(Array.isArray(run?.events) ? run.events : []);
+  if (run?.result) renderResult(run.result);
+  else if (run?.error) renderRunError(run.error);
+  else renderEmptyResult();
+}
+
+function renderEvents(items) {
+  if (!items.length) {
+    const item = document.createElement("li");
+    item.className = "is-empty";
+    item.textContent = t("waiting");
+    elements.events.replaceChildren(item);
+    return;
+  }
+  elements.events.replaceChildren(...items.map((entry) => {
+    const item = document.createElement("li");
+    const time = document.createElement("time");
+    time.textContent = formatTime(entry?.at);
+    const message = document.createElement("span");
+    message.textContent = String(entry?.message || "—");
+    item.append(time, message);
+    return item;
+  }));
+}
+
+function renderResult(result) {
+  const shipment = result?.shipment || {};
+  const containers = Array.isArray(result?.containers) ? result.containers : [];
+  const evidence = Array.isArray(result?.evidence) ? result.evidence : [];
+  const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
+  const summary = document.createElement("section");
+  summary.className = "carrier-agent-result-summary";
+
+  const status = document.createElement("div");
+  status.className = "carrier-agent-result-status";
+  status.dataset.status = String(result?.status || "UNKNOWN");
+  status.append(
+    textNode("small", t("status")),
+    textNode("strong", String(result?.status || "UNKNOWN")),
+    textNode("p", String(result?.note || "—"))
+  );
+
+  const facts = document.createElement("dl");
+  addFact(facts, t("resultCarrier"), result?.carrier?.name || result?.carrier?.code);
+  addFact(facts, t("resultReference"), result?.query?.reference);
+  addFact(facts, t("route"), routeLabel(shipment));
+  addFact(facts, t("eta"), formatDateTime(shipment?.eta));
+  addFact(facts, t("containers"), containers.length);
+  addFact(facts, t("evidence"), evidence.length);
+  summary.append(status, facts);
+
+  const detailGrid = document.createElement("div");
+  detailGrid.className = "carrier-agent-detail-grid";
+  detailGrid.append(renderShipment(shipment), renderEvidence(evidence));
+
+  const fragments = [summary, detailGrid];
+  if (containers.length) fragments.push(renderContainers(containers));
+  if (warnings.length) fragments.push(renderWarnings(warnings));
+  elements.result.replaceChildren(...fragments);
+  elements.rawPanel.hidden = false;
+  elements.rawJson.textContent = JSON.stringify(result, null, 2);
+}
+
+function renderShipment(shipment) {
+  const section = document.createElement("section");
+  section.className = "carrier-agent-detail-section";
+  section.append(textNode("h2", t("shipment")));
+  const facts = document.createElement("dl");
+  facts.className = "carrier-agent-detail-list";
+  addFact(facts, t("bookingNumber"), shipment?.bookingNumber);
+  addFact(facts, t("billNumber"), shipment?.billOfLading);
+  addFact(facts, t("status"), shipment?.status);
+  addFact(facts, t("origin"), shipment?.origin);
+  addFact(facts, t("destination"), shipment?.destination);
+  addFact(facts, t("vesselVoyage"), [shipment?.vessel, shipment?.voyage].filter(Boolean).join(" / "));
+  section.append(facts);
+  return section;
+}
+
+function renderEvidence(evidence) {
+  const section = document.createElement("section");
+  section.className = "carrier-agent-detail-section";
+  section.append(textNode("h2", t("sourceEvidence")));
+  const list = document.createElement("ul");
+  list.className = "carrier-agent-evidence-list";
+  for (const entry of evidence.slice(0, 20)) {
+    const item = document.createElement("li");
+    item.append(textNode("span", String(entry?.method || "DOM")));
+    const body = document.createElement("div");
+    body.append(textNode("strong", String(entry?.field || "—")), textNode("p", String(entry?.value || "—")));
+    const source = safeHttpUrl(entry?.sourceUrl);
+    if (source) {
+      const link = document.createElement("a");
+      link.href = source;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = t("openSource");
+      body.append(link);
+    }
+    item.append(body);
+    list.append(item);
+  }
+  if (!evidence.length) list.append(textNode("li", "—"));
+  section.append(list);
+  return section;
+}
+
+function renderContainers(containers) {
+  const section = document.createElement("section");
+  section.className = "carrier-agent-container-section";
+  section.append(textNode("h2", t("containers")));
+  const wrap = document.createElement("div");
+  wrap.className = "carrier-agent-table-wrap";
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  [t("containerNumber"), t("status"), t("currentLocation"), t("latestEvent")].forEach((label) => {
+    const heading = textNode("th", label);
+    heading.scope = "col";
+    headRow.append(heading);
+  });
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  for (const container of containers.slice(0, 100)) {
+    const row = document.createElement("tr");
+    [container?.number, container?.status, container?.currentLocation, container?.latestEvent].forEach((value) => {
+      row.append(textNode("td", valueOrDash(value)));
+    });
+    body.append(row);
+  }
+  table.append(head, body);
+  wrap.append(table);
+  section.append(wrap);
+  return section;
+}
+
+function renderWarnings(warnings) {
+  const section = document.createElement("section");
+  section.className = "carrier-agent-warning-section";
+  section.append(textNode("h2", t("warnings")));
+  const list = document.createElement("ul");
+  warnings.forEach((warning) => list.append(textNode("li", String(warning))));
+  section.append(list);
+  return section;
+}
+
+function renderRunError(error) {
+  const box = document.createElement("div");
+  box.className = "carrier-agent-run-error";
+  box.append(textNode("strong", t("runError")), textNode("p", String(error)));
+  elements.result.replaceChildren(box);
+  elements.rawPanel.hidden = true;
+  elements.rawJson.textContent = "";
+}
+
+function addFact(list, label, value) {
+  const row = document.createElement("div");
+  row.append(textNode("dt", label), textNode("dd", valueOrDash(value)));
+  list.append(row);
+}
+
+function textNode(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = String(value ?? "");
+  return node;
+}
+
+function routeLabel(shipment) {
+  if (!shipment?.origin && !shipment?.destination) return "—";
+  return `${valueOrDash(shipment.origin)} → ${valueOrDash(shipment.destination)}`;
+}
+
+function valueOrDash(value) {
+  return value === null || value === undefined || value === "" ? "—" : String(value);
+}
+
+function formatCopy(key, values = {}) {
+  return Object.entries(values).reduce(
+    (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
+    t(key)
+  );
+}
+
+function formatTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(lang() === "zh" ? "zh-CN" : "en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).format(date);
+}
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(lang() === "zh" ? "zh-CN" : "en-US", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(date);
+}
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function setBusy(nextBusy) {
+  busy = Boolean(nextBusy);
+  const authorized = Boolean(authorizedSession());
+  elements.submit.disabled = busy || !authorized || runtimeState !== "online";
+  elements.cancel.disabled = !busy || !activeRunId;
+  elements.retry.hidden = !pollingPaused;
+  elements.retry.disabled = !pollingPaused || !activeRunId || !authorized;
+  [elements.carrier, elements.referenceType, elements.reference, elements.carrierName, elements.customUrl]
+    .forEach((control) => { control.disabled = busy; });
+}
+
+function setServiceState(state) {
+  const normalized = ["checking", "online", "offline"].includes(state) ? state : "offline";
+  runtimeState = normalized;
+  elements.service.dataset.state = normalized;
+  elements.serviceLabel.textContent = t(normalized);
+  setBusy(busy);
+}
+
+function updateQueue(queue) {
+  elements.queueActive.textContent = Number.isFinite(queue?.active) ? String(queue.active) : "—";
+  elements.queueWaiting.textContent = Number.isFinite(queue?.queued) ? String(queue.queued) : "—";
+  elements.queueCapacity.textContent = Number.isFinite(queue?.maxConcurrency) && Number.isFinite(queue?.queueLimit)
+    ? `${queue.maxConcurrency} + ${queue.queueLimit}`
+    : "—";
+}
+
+function showError(message) {
+  elements.error.textContent = message;
+  elements.error.hidden = false;
+}
+
+function clearError() {
+  elements.error.textContent = "";
+  elements.error.hidden = true;
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError";
+}
+
+function abortError() {
+  return new DOMException("The request was superseded", "AbortError");
+}
+
+function handleSessionExpired(expectedToken) {
+  if (readSession().token !== expectedToken) return;
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+  } catch {
+    // Redirecting still prevents use of an expired session when storage is unavailable.
+  }
+  synchronizeAuthorization();
+  window.location.replace("/");
+}
+
+async function requestJson(path, { method = "GET", body, signal, token } = {}) {
+  const session = authorizedSession();
+  if (!session) throw new Error(t("signInRequired"));
+  const requestToken = token || session.token;
+  if (requestToken !== session.token) throw abortError();
+  const response = await fetch(`${API_ROOT}${path}`, {
+    method,
+    signal,
+    cache: "no-store",
+    headers: {
+      Accept: "application/json",
+      "X-Auth-Token": requestToken,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" })
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  const text = await response.text();
+  let payload = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+  if (response.status === 401) {
+    handleSessionExpired(requestToken);
+    const error = new Error("Platform session expired");
+    error.status = 401;
+    error.sessionExpired = true;
+    throw error;
+  }
+  if (!response.ok) {
+    const message = typeof payload?.message === "string"
+      ? payload.message
+      : typeof payload?.error === "string"
+        ? payload.error
+        : `${response.status} ${response.statusText}`.trim();
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}

@@ -55,6 +55,11 @@ public class CarrierAgentProxyService {
     return ResponseEntity.ok(body);
   }
 
+  public ResponseEntity<JsonNode> carriers(AuthenticatedUser actor) {
+    requireBusinessOrAdmin(actor);
+    return client.carriers();
+  }
+
   public ResponseEntity<JsonNode> createRun(AuthenticatedUser actor, JsonNode request) {
     requireBusinessOrAdmin(actor);
     if (request == null || !request.isObject()) {

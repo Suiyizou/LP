@@ -9,7 +9,16 @@ An internally deployable TypeScript preview for public carrier tracking with the
 - CMA CGM: <https://www.cma-cgm.com/ebusiness/tracking>
 - Hapag-Lloyd: <https://www.hapag-lloyd.com/solutions/tracking/#/?language=en>
 - MSC: <https://www.msc.com/en/track-a-shipment>
+- Matson: <https://www.matson.com/shipment-tracking.html>
+- ONE: <https://ecomm.one-line.com/one-ecom/manage-shipment/cargo-tracking>
+- HMM: <https://www.hmm21.com/e-service/general/trackNTrace/TrackNTrace.do>
+- Evergreen: <https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do>
+- Yang Ming: <https://www.yangming.com/en/esolution/cargo_tracking>
+- Wan Hai: <https://www.wanhai.com/views/cargo_track_v2/tracking_query.xhtml>
+- ZIM: <https://www.zim.com/tools/track-a-shipment>
 - COSCO: delegated to the existing application channel.
+
+The authenticated `/tracking/#carrier-agent` workbench calls the main backend proxy at `/api/business/carrier-agent/**`; browser clients never call port `4317` directly. Results remain read-only preview data and are not persisted into shipment snapshots.
 
 ## Local development
 
@@ -50,9 +59,12 @@ The overlay:
 - exposes port `4317` only to the internal Compose network;
 - sets `APP_CARRIER_AGENT_BASE_URL=http://carrier-agent:4317` on the backend and waits for Agent health;
 - forces headless Chromium and rejects caller attempts to enable a headed browser;
-- runs one query at a time and holds at most five waiting queries by default.
+- runs one query at a time and holds at most five waiting queries by default;
+- caps each run at five minutes / twelve Agent turns, pins validated DNS answers through an internal proxy, and limits top-level browsing to the selected carrier's approved hosts.
 
 Override the capacity only after measuring browser/model resource use with `TRACKING_AGENT_MAX_CONCURRENCY` and `TRACKING_AGENT_QUEUE_LIMIT`.
+
+Unlisted carriers require a caller-confirmed official public tracking URL before the browser starts. This prevents a model or untrusted webpage from selecting an arbitrary site and receiving the shipment reference. Run screenshots are supplied to the vision model in memory and their temporary artifact directory is removed when the run closes.
 
 ## HTTP contract
 
@@ -73,6 +85,6 @@ npm run smoke:agent
 npm run smoke:sites
 ```
 
-`smoke:agent` runs the complete pi skill/browser/result loop against an isolated local fixture. `smoke:sites` checks only public-page reachability and captures screenshots; it does not submit arbitrary identifiers. End-to-end business validation requires valid authorized booking/B/L/container samples.
+`smoke:agent` runs the complete pi skill/browser/result loop against an isolated local fixture. `smoke:sites` checks only public-page reachability and captures screenshots; it does not submit identifiers. End-to-end business validation requires a separately authorized live-test step.
 
 See [architecture](docs/ARCHITECTURE.md) and the packaged [skill](.pi/skills/shipment-web-tracker/SKILL.md).

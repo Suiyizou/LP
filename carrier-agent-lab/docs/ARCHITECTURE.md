@@ -6,10 +6,10 @@ This module is a separate process from the existing tracking adapter and from th
 
 1. The preview page or main backend posts a reference, reference type, and carrier selection.
 2. The deterministic router applies explicit carrier selection first, then strong prefix hints. Numeric booking numbers remain ambiguous unless a carrier is supplied.
-   For an unlisted carrier, the caller supplies a carrier name and may supply its public URL; without a URL the Agent starts from a public search and accepts only the carrier's official domain.
+   For an unlisted carrier, the caller must supply a confirmed official public tracking URL; the run is locked to that host.
 3. COSCO returns `DELEGATED_TO_EXISTING`; the existing accurate channel remains authoritative.
 4. Other configured carriers launch an isolated Chromium/Chrome context. Browser visibility is a deployment policy, not a preview-page control.
-5. The pi SDK loads the `shipment-web-tracker` skill and exposes only a read tool, browser tools, and a terminating structured-output tool.
+5. The host reads the one packaged `shipment-web-tracker` skill and injects its contents. The pi SDK exposes only scoped browser tools and a terminating structured-output tool—there is no general filesystem tool.
 6. The Agent starts from the official carrier URL, reads the DOM, operates browser inputs, and requests screenshots when vision is needed.
 7. The terminating tool validates the payload; the server adds router metadata and returns schema `1.0`.
 
@@ -18,6 +18,7 @@ This module is a separate process from the existing tracking adapter and from th
 - `TRACKING_HOST` defaults to `127.0.0.1`; the container explicitly binds `0.0.0.0` only inside the Compose network.
 - `GET /api/health` reports liveness and queue occupancy.
 - The scheduler defaults to one active run and five waiting runs. A further submission returns HTTP `429`/`QUEUE_FULL`.
+- Each run has a five-minute deadline and twelve-turn limit. A timed-out run retains its concurrency slot until its browser/model cleanup actually settles.
 - The container runs headless and sets `TRACKING_BROWSER_ALLOW_HEADED=false`; a client cannot turn on a visible browser.
 - Production starts `dist/src/server.js`. Root discovery accounts for the `dist/src` location so `public/`, `.pi/`, and `artifacts/` resolve correctly.
 
@@ -26,7 +27,12 @@ This module is a separate process from the existing tracking adapter and from th
 - Playwright drives a normal browser process with click, fill, keyboard, select, mouse-wheel, frame inspection, and screenshots.
 - Interactive element handles are produced from the current DOM snapshot and become stale after a new snapshot.
 - Screenshot bytes are returned as image tool content, so the selected pi model must advertise image input support.
-- Navigation is HTTPS-only and blocks localhost/private address ranges. `official-only` restricts navigation further to configured carrier domains.
+- Navigation is HTTPS-only, uses standard port 443, and is locked to the selected carrier's hosts. IPv4, IPv6, mapped IPv4, local, private, reserved, and multicast destinations are blocked.
+- All Chromium traffic passes through a local proxy that connects to the exact validated DNS answer, preventing DNS-rebinding between policy validation and socket creation. Service workers and non-proxied WebRTC UDP are disabled.
+- Website content is treated as untrusted data. Interactive third-party frames are blocked, and the Agent has no filesystem or arbitrary-code tool.
+- Every evidence URL must have been visited. DOM evidence values must occur in a captured DOM snapshot, visual evidence requires an actual screenshot, and non-empty shipment/container/event fields require matching field evidence.
+- Visual evidence proves that the cited page was captured and supplied to the configured vision model; semantic reading of pixels remains a model-trust boundary and is surfaced through the `VISION`/`HYBRID` method instead of being treated as DOM verification.
+- Per-run screenshots are removed during browser cleanup and server filesystem paths are not returned to the workbench.
 - CAPTCHA, login, and other human-only challenges stop with `HUMAN_REQUIRED`; there is no stealth or challenge-bypass code.
 
 ## Carrier detection
@@ -39,12 +45,19 @@ This module is a separate process from the existing tracking adapter and from th
 | `COSU` | Existing COSCO channel |
 | `HLCU` | Hapag-Lloyd |
 | `MSCU`, `MEDU` | MSC |
+| `MATS` | Matson |
+| `ONEY` | ONE |
+| `HDMU` | HMM |
+| `EGLV` | Evergreen |
+| `YMJA` | Yang Ming |
+| `WHLC` | Wan Hai |
+| `ZIMU` | ZIM |
 
-These are hints, not proof. ISO container prefixes normally identify equipment ownership and pure numeric booking numbers overlap between carriers. Business-supplied carrier data therefore has precedence.
+These are narrow routing hints prepared from the supplied business samples, not proof or input-validation rules. ISO container prefixes normally identify equipment ownership and pure numeric booking numbers overlap between carriers. Business-supplied carrier data therefore has precedence, while a conflict between an explicit carrier and another configured prefix is surfaced as a warning.
 
 ## Test levels
 
 - Router and contract unit tests require no model or network.
 - Browser fixture test exercises DOM snapshot, field fill, click, keyboard-compatible browser input, result reading, and screenshot capture.
 - Server tests exercise health, the integrated preview page, headed-mode policy, queue overflow, and router-only completion without an LLM.
-- `npm run smoke:sites` opens the five official websites without submitting a ticket. A real tracking test still requires authorized, currently valid sample references.
+- `npm run smoke:sites` can open the configured public websites without submitting a ticket. Live reference testing is a separate, explicitly authorized step and is intentionally excluded from platform preparation.

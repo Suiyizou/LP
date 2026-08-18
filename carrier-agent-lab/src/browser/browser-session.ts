@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   chromium,
@@ -9,6 +9,7 @@ import {
   type Page,
 } from "playwright";
 import { assertNavigableUrl, type NavigationPolicyOptions } from "./navigation-policy.js";
+import { SafeNetworkProxy } from "./safe-network-proxy.js";
 
 export interface BrowserSessionOptions {
   headless: boolean;
@@ -16,6 +17,7 @@ export interface BrowserSessionOptions {
   timeoutMs: number;
   artifactDir: string;
   navigation: NavigationPolicyOptions;
+  preserveArtifacts?: boolean;
 }
 
 export interface PageSnapshot {
@@ -46,35 +48,49 @@ export class BrowserSession {
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
   private page: Page | null = null;
+  private networkProxy: SafeNetworkProxy | null = null;
   private readonly handles = new Map<string, ElementHandle>();
+  private readonly requestValidation = new Map<string, Promise<void>>();
+  private readonly visitedUrls = new Set<string>();
+  private readonly observedText = new Map<string, string>();
+  private readonly screenshotUrls = new Set<string>();
 
   constructor(private readonly options: BrowserSessionOptions) {}
 
   async launch(): Promise<void> {
     if (this.browser) return;
-    const baseOptions = { headless: this.options.headless };
+    this.networkProxy = new SafeNetworkProxy(this.options.navigation);
+    const proxyServer = await this.networkProxy.listen();
+    const baseOptions = {
+      headless: this.options.headless,
+      proxy: { server: proxyServer },
+      args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+    };
     try {
       this.browser = await chromium.launch({
         ...baseOptions,
         ...(this.options.channel ? { channel: this.options.channel } : {}),
       });
     } catch (error) {
-      if (!this.options.channel) throw error;
-      this.browser = await chromium.launch(baseOptions);
+      try {
+        if (!this.options.channel) throw error;
+        this.browser = await chromium.launch(baseOptions);
+      } catch (fallbackError) {
+        await this.networkProxy.close();
+        this.networkProxy = null;
+        throw fallbackError;
+      }
     }
     this.context = await this.browser.newContext({
       viewport: { width: 1440, height: 1000 },
       locale: "en-US",
       acceptDownloads: false,
+      serviceWorkers: "block",
     });
     await this.context.route("**/*", async (route) => {
       const request = route.request();
-      if (!request.isNavigationRequest()) {
-        await route.continue();
-        return;
-      }
       try {
-        await assertNavigableUrl(request.url(), this.options.navigation);
+        await this.assertRequestUrl(request.url(), request.isNavigationRequest());
         await route.continue();
       } catch {
         await route.abort("blockedbyclient");
@@ -100,6 +116,7 @@ export class BrowserSession {
     for (const frame of page.frames()) {
       const frameText = await bodyText(frame);
       if (frameText) textParts.push(`[Frame ${frame.url()}]\n${frameText}`);
+      if (frameText) this.recordObservedText(frame.url(), frameText);
       const locator = frame.locator(
         "a[href], button, input, textarea, select, [role='button'], [role='link'], [role='textbox'], [contenteditable='true']",
       );
@@ -135,20 +152,34 @@ export class BrowserSession {
   }
 
   async click(ref: string): Promise<void> {
-    await this.handle(ref).locator.click();
+    const handle = this.handle(ref);
+    await this.assertTrustedInteraction(handle.frameUrl);
+    await handle.locator.click();
   }
 
   async fill(ref: string, value: string): Promise<void> {
-    await this.handle(ref).locator.fill(value);
+    const handle = this.handle(ref);
+    await this.assertTrustedInteraction(handle.frameUrl);
+    await handle.locator.fill(value);
   }
 
   async selectOption(ref: string, value: string): Promise<void> {
-    await this.handle(ref).locator.selectOption(value);
+    const handle = this.handle(ref);
+    await this.assertTrustedInteraction(handle.frameUrl);
+    await handle.locator.selectOption(value);
   }
 
   async press(key: string, ref?: string): Promise<void> {
-    if (ref) await this.handle(ref).locator.press(key);
-    else await this.requirePage().keyboard.press(key);
+    if (ref) {
+      const handle = this.handle(ref);
+      await this.assertTrustedInteraction(handle.frameUrl);
+      await handle.locator.press(key);
+      return;
+    }
+    if (!/^(Enter|Escape|Tab|Space|Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Home|End)$/i.test(key)) {
+      throw new Error("Global browser key is limited to navigation controls");
+    }
+    await this.requirePage().keyboard.press(key);
   }
 
   async scroll(deltaY: number): Promise<void> {
@@ -165,6 +196,7 @@ export class BrowserSession {
     const safeLabel = label.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "page";
     const path = join(this.options.artifactDir, `${Date.now()}-${safeLabel}.jpg`);
     const buffer = await page.screenshot({ path, type: "jpeg", quality: 82, fullPage: false });
+    this.screenshotUrls.add(canonicalEvidenceUrl(page.url()));
     return { data: buffer.toString("base64"), mimeType: "image/jpeg", path, url: page.url() };
   }
 
@@ -172,13 +204,83 @@ export class BrowserSession {
     return this.requirePage().url();
   }
 
+  wasVisited(rawUrl: string): boolean {
+    try {
+      return this.visitedUrls.has(canonicalEvidenceUrl(rawUrl));
+    } catch {
+      return false;
+    }
+  }
+
+  evidenceWasObserved(rawUrl: string, method: "DOM" | "VISION" | "HYBRID", value: string): boolean {
+    try {
+      const url = canonicalEvidenceUrl(rawUrl);
+      const hasDomText = normalizeObservedText(this.observedText.get(url) ?? "")
+        .includes(normalizeObservedText(value));
+      const hasScreenshot = this.screenshotUrls.has(url);
+      if (method === "DOM") return hasDomText;
+      if (method === "VISION") return hasScreenshot;
+      return hasDomText && hasScreenshot;
+    } catch {
+      return false;
+    }
+  }
+
   async close(): Promise<void> {
     this.handles.clear();
+    this.requestValidation.clear();
+    this.visitedUrls.clear();
+    this.observedText.clear();
+    this.screenshotUrls.clear();
     await this.context?.close().catch(() => undefined);
     await this.browser?.close().catch(() => undefined);
+    await this.networkProxy?.close().catch(() => undefined);
     this.page = null;
     this.context = null;
     this.browser = null;
+    this.networkProxy = null;
+    if (!this.options.preserveArtifacts) {
+      await rm(this.options.artifactDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private async assertRequestUrl(rawUrl: string, navigation: boolean): Promise<void> {
+    const url = new URL(rawUrl);
+    if (url.username || url.password) throw new Error("Browser navigation does not allow URL credentials");
+    if (!["http:", "https:"].includes(url.protocol)) {
+      if (["about:", "blob:", "data:"].includes(url.protocol)) return;
+      throw new Error(`Browser request protocol is blocked: ${url.protocol}`);
+    }
+    const policy = navigation
+      ? this.options.navigation
+      : { ...this.options.navigation, mode: "public-https" as const };
+    const cacheKey = `${navigation ? policy.mode : "public-resource"}:${url.origin.toLowerCase()}`;
+    let validation = this.requestValidation.get(cacheKey);
+    if (!validation) {
+      validation = assertNavigableUrl(url.href, policy).then(() => undefined);
+      this.requestValidation.set(cacheKey, validation);
+    }
+    try {
+      await validation;
+      if (navigation) this.visitedUrls.add(canonicalEvidenceUrl(rawUrl));
+    } catch (error) {
+      this.requestValidation.delete(cacheKey);
+      throw error;
+    }
+  }
+
+  private async assertTrustedInteraction(frameUrl: string): Promise<void> {
+    await assertNavigableUrl(frameUrl, this.options.navigation);
+  }
+
+  private recordObservedText(rawUrl: string, text: string): void {
+    try {
+      const url = canonicalEvidenceUrl(rawUrl);
+      const previous = this.observedText.get(url) ?? "";
+      this.observedText.set(url, `${previous}\n${text}`.slice(-100_000));
+    } catch {
+      // about:blank and other non-network frames cannot be evidence sources.
+    }
   }
 
   private requirePage(): Page {
@@ -191,6 +293,17 @@ export class BrowserSession {
     if (!handle) throw new Error(`Unknown or stale element reference: ${ref}. Take a new snapshot.`);
     return handle;
   }
+}
+
+function canonicalEvidenceUrl(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Evidence URL must be HTTP(S)");
+  url.hash = "";
+  return url.href;
+}
+
+function normalizeObservedText(value: string): string {
+  return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 async function bodyText(frame: Frame): Promise<string> {

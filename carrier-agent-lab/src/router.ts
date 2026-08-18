@@ -19,29 +19,37 @@ export function resolveCarrier(request: TrackingRequest): CarrierResolution {
       return ambiguous(referenceType, [], "其他船司必须提供船司名称，建议同时提供公开货踪网址。", "NONE");
     }
     const carrierName = request.carrierName?.trim() || "Other carrier";
-    const discovery = !request.customUrl;
+    if (!request.customUrl) {
+      return {
+        kind: "AMBIGUOUS",
+        carrier: "OTHER",
+        carrierName,
+        trackingUrl: null,
+        detectedBy: "NONE",
+        confidence: 0,
+        referenceType,
+        warnings: ["为防止票号被发送到错误站点，请先提供并确认该船司的官方公开货踪网址。"],
+        candidates: [],
+      };
+    }
     return {
       kind: "TRACK",
       carrier: "OTHER",
       carrierName,
-      trackingUrl: request.customUrl ?? discoveryUrl(carrierName),
-      detectedBy: discovery ? "AGENT_DISCOVERY" : "CUSTOM_URL",
-      confidence: discovery ? 0.5 : 1,
+      trackingUrl: request.customUrl,
+      detectedBy: "CUSTOM_URL",
+      confidence: 1,
       referenceType,
-      warnings: [discovery
-        ? "Agent 将从公开搜索结果识别官方货踪页；必须用官方域名和页面证据确认。"
-        : "自定义船司网址由调用方提供，结果必须依靠页面证据校验。"],
+      warnings: ["自定义船司网址由调用方提供；本次浏览会锁定到该主机，结果必须依靠页面证据校验。"],
       candidates: [],
     };
   }
 
   if (selection !== "AUTO") {
-    return fromExplicitCarrier(selection, referenceType);
+    return fromExplicitCarrier(selection, referenceType, reference);
   }
 
-  const candidates = (Object.keys(CARRIERS) as CarrierCode[]).filter((code) =>
-    CARRIERS[code].strongPrefixes.some((prefix) => reference.startsWith(prefix)),
-  );
+  const candidates = prefixCandidates(reference);
 
   if (candidates.length !== 1) {
     const reason = /^\d+$/.test(reference)
@@ -67,13 +75,13 @@ export function resolveCarrier(request: TrackingRequest): CarrierResolution {
   };
 }
 
-function discoveryUrl(carrierName: string): string {
-  const query = new URLSearchParams({ q: `${carrierName} official shipment tracking` });
-  return `https://www.bing.com/search?${query.toString()}`;
-}
-
-function fromExplicitCarrier(carrierCode: CarrierCode, referenceType: ReferenceType): CarrierResolution {
+function fromExplicitCarrier(
+  carrierCode: CarrierCode,
+  referenceType: ReferenceType,
+  reference: string,
+): CarrierResolution {
   const carrier = CARRIERS[carrierCode];
+  const conflicting = prefixCandidates(reference).filter((candidate) => candidate !== carrierCode);
   return {
     kind: carrier.mode === "EXISTING_SYSTEM" ? "DELEGATE_EXISTING" : "TRACK",
     carrier: carrier.code,
@@ -82,15 +90,23 @@ function fromExplicitCarrier(carrierCode: CarrierCode, referenceType: ReferenceT
     detectedBy: "EXPLICIT",
     confidence: 1,
     referenceType,
-    warnings: [],
+    warnings: conflicting.length === 1
+      ? [`票号前缀更像 ${CARRIERS[conflicting[0]!].name}，当前仍按人工选择的 ${carrier.name} 查询，请先核对船司。`]
+      : [],
     candidates: [carrier.code],
   };
+}
+
+function prefixCandidates(reference: string): CarrierCode[] {
+  return (Object.keys(CARRIERS) as CarrierCode[]).filter((code) =>
+    CARRIERS[code].strongPrefixes.some((prefix) => reference.startsWith(prefix)),
+  );
 }
 
 function inferReferenceType(selected: ReferenceType, reference: string): ReferenceType {
   if (selected !== "AUTO") return selected;
   if (CONTAINER_PATTERN.test(reference)) return "CONTAINER";
-  return "BOOKING";
+  return "AUTO";
 }
 
 function ambiguous(

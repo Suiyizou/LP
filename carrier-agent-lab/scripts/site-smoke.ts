@@ -10,6 +10,7 @@ const browser = new BrowserSession({
   timeoutMs: Math.min(config.browser.timeoutMs, 25_000),
   artifactDir: join(config.rootDir, "artifacts", "site-smoke"),
   navigation: { mode: "public-https" },
+  preserveArtifacts: true,
 });
 const results: Array<Record<string, unknown>> = [];
 try {

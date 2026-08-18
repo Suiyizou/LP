@@ -119,6 +119,18 @@ export class RunManager {
       current.state = "RUNNING";
       current.events.push({ at: current.updatedAt, message: "Agent 开始执行" });
     });
+    let timedOut = false;
+    const timeoutHandle = setTimeout(() => {
+      const current = this.runs.get(id);
+      if (!current || current.state !== "RUNNING") return;
+      timedOut = true;
+      controller.abort();
+      this.update(id, (timedOutRecord) => {
+        timedOutRecord.state = "FAILED";
+        timedOutRecord.error = `Agent run exceeded ${this.config.execution.runTimeoutMs}ms deadline`;
+        timedOutRecord.events.push({ at: timedOutRecord.updatedAt, message: "任务超过最长执行时间，正在安全关闭浏览器" });
+      });
+    }, this.config.execution.runTimeoutMs);
     try {
       const result = await this.executor({
         runId: id,
@@ -126,23 +138,25 @@ export class RunManager {
         config: this.config,
         signal: controller.signal,
         onEvent: (message) => this.update(id, (current) => {
-          current.events.push({ at: current.updatedAt, message });
+          if (current.state === "RUNNING") current.events.push({ at: current.updatedAt, message });
         }),
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || timedOut) return;
       this.update(id, (current) => {
         current.state = "COMPLETED";
         current.result = result;
         current.events.push({ at: current.updatedAt, message: `任务完成：${result.status}` });
       });
     } catch (error) {
-      if (controller.signal.aborted) return;
+      const current = this.runs.get(id);
+      if (current?.state === "CANCELLED" || timedOut) return;
       this.update(id, (current) => {
         current.state = "FAILED";
         current.error = error instanceof Error ? error.message : String(error);
         current.events.push({ at: current.updatedAt, message: `任务失败：${current.error}` });
       });
     } finally {
+      clearTimeout(timeoutHandle);
       this.abortControllers.delete(id);
     }
   }

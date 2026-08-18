@@ -20,6 +20,7 @@ carrier.addEventListener("change", () => {
   const custom = carrier.value === "OTHER";
   customUrlRow.hidden = !custom;
   carrierName.required = custom;
+  customUrl.required = custom;
 });
 
 form.addEventListener("submit", async (event) => {

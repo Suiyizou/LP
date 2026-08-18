@@ -42,6 +42,7 @@ class CarrierAgentProxyServiceTest {
   void setUp() throws Exception {
     upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     upstream.createContext("/api/health", this::handleHealth);
+    upstream.createContext("/api/carriers", this::handleCarriers);
     upstream.createContext("/api/runs", this::handleRuns);
     upstream.start();
     service = serviceWithReadTimeout(2_000);
@@ -63,6 +64,7 @@ class CarrierAgentProxyServiceTest {
         """);
 
     var health = service.health(business);
+    var carriers = service.carriers(business);
     var created = service.createRun(business, request);
     String runId = created.getBody().path("id").asText();
     var current = service.getRun(business, runId);
@@ -72,6 +74,8 @@ class CarrierAgentProxyServiceTest {
     assertThat(health.getBody().path("ok").asBoolean()).isTrue();
     assertThat(health.getBody().path("status").asText()).isEqualTo("UP");
     assertThat(health.getBody().path("service").asText()).isEqualTo("carrier-agent-lab");
+    assertThat(carriers.getBody().path("carriers").get(0).path("code").asText())
+        .isEqualTo("ONE");
     assertThat(created.getStatusCode().value()).isEqualTo(202);
     assertThat(OBJECT_MAPPER.readTree(postedBody.get())).isEqualTo(request);
     assertThat(current.getBody().path("state").asText()).isEqualTo("RUNNING");
@@ -130,6 +134,10 @@ class CarrierAgentProxyServiceTest {
 
     for (AuthenticatedUser actor : forbidden) {
       assertThatThrownBy(() -> service.health(actor))
+          .isInstanceOf(ApiException.class)
+          .satisfies(error -> assertThat(((ApiException) error).status())
+              .isEqualTo(HttpStatus.FORBIDDEN));
+      assertThatThrownBy(() -> service.carriers(actor))
           .isInstanceOf(ApiException.class)
           .satisfies(error -> assertThat(((ApiException) error).status())
               .isEqualTo(HttpStatus.FORBIDDEN));
@@ -200,6 +208,11 @@ class CarrierAgentProxyServiceTest {
         ? "{\"service\":\"carrier-agent-lab\"}"
         : "{\"error\":\"internal-upstream-detail\"}";
     respond(exchange, status, response);
+  }
+
+  private void handleCarriers(HttpExchange exchange) throws IOException {
+    upstreamRequests.incrementAndGet();
+    respond(exchange, 200, "{\"carriers\":[{\"code\":\"ONE\",\"name\":\"Ocean Network Express (ONE)\",\"mode\":\"BROWSER_AGENT\"}]}");
   }
 
   private void handleRuns(HttpExchange exchange) throws IOException {

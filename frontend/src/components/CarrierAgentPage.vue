@@ -10,7 +10,7 @@
       </RouterLink>
 
       <div class="agent-topbar-actions">
-        <span class="agent-runtime" :data-state="serviceState">
+        <span class="agent-runtime" :data-state="serviceState" role="status" aria-live="polite" aria-atomic="true">
           <i aria-hidden="true"></i>
           <span class="agent-runtime-label agent-runtime-label--checking">{{ t("carrierAgent.serviceChecking") }}</span>
           <span class="agent-runtime-label agent-runtime-label--online">{{ t("carrierAgent.serviceOnline") }}</span>
@@ -78,11 +78,13 @@
               <span>{{ t("carrierAgent.reference") }}</span>
               <input
                 v-model.trim="form.reference"
-                autocomplete="off"
-                minlength="4"
-                maxlength="80"
-                :placeholder="t('carrierAgent.referencePlaceholder')"
-                required
+                 autocomplete="off"
+                 minlength="4"
+                 maxlength="40"
+                 pattern="^[A-Za-z0-9][A-Za-z0-9._/-]{3,39}$"
+                 :placeholder="t('carrierAgent.referencePlaceholder')"
+                 :title="t('carrierAgent.referenceFormat')"
+                 required
               />
             </label>
             <template v-if="form.carrier === 'OTHER'">
@@ -92,7 +94,7 @@
               </label>
               <label>
                 <span>{{ t("carrierAgent.officialUrl") }}</span>
-                <input v-model.trim="form.customUrl" type="url" maxlength="2048" placeholder="https://carrier.example/track" />
+                <input v-model.trim="form.customUrl" type="url" maxlength="2048" placeholder="https://carrier.example/track" required />
               </label>
             </template>
 
@@ -109,10 +111,13 @@
               <button class="agent-primary" type="submit" :disabled="busy || form.reference.length < 4">
                 {{ busy ? t("carrierAgent.running") : t("carrierAgent.start") }}
               </button>
-              <button class="agent-secondary" type="button" :disabled="!busy" @click="cancelRun">
+              <button class="agent-secondary" type="button" :disabled="!activeRun || cancelling" @click="cancelRun">
                 {{ t("carrierAgent.cancel") }}
               </button>
-              <a href="/tracking/" target="_blank" rel="noopener noreferrer">{{ t("carrierAgent.openClassic") }}</a>
+              <button v-if="pollingPaused" class="agent-secondary" type="button" @click="retryPoll">
+                {{ t("carrierAgent.retryStatus") }}
+              </button>
+              <a :href="embeddedAgentWorkbenchUrl" target="_blank" rel="noopener noreferrer">{{ t("carrierAgent.openClassic") }}</a>
             </div>
           </form>
         </article>
@@ -120,7 +125,7 @@
         <article class="agent-panel agent-status-panel">
           <div class="agent-panel-heading">
             <span><small>02</small><strong>{{ t("carrierAgent.executionTitle") }}</strong></span>
-            <b class="agent-state-badge" :data-state="run?.state || 'IDLE'">{{ run?.state || "IDLE" }}</b>
+            <b class="agent-state-badge" :data-state="run?.state || 'IDLE'" role="status" aria-live="polite" aria-atomic="true">{{ run?.state || "IDLE" }}</b>
           </div>
           <ol v-if="run?.events?.length" class="agent-events">
             <li v-for="event in run.events" :key="`${event.at}-${event.message}`">
@@ -215,10 +220,12 @@ const props = defineProps({
 });
 const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 const { t } = useI18n();
+const POLL_RETRY_LIMIT = 4;
+const POLL_RETRY_BASE_MS = 1_500;
 
 const form = reactive({
   carrier: "AUTO",
-  referenceType: "BOOKING",
+  referenceType: "BILL_OF_LADING",
   reference: "",
   carrierName: "",
   customUrl: ""
@@ -226,7 +233,12 @@ const form = reactive({
 const serviceState = ref("checking");
 const run = ref(null);
 const errorMessage = ref("");
+const submitting = ref(false);
+const cancelling = ref(false);
+const pollingPaused = ref(false);
+const pollFailureCount = ref(0);
 let pollTimer = null;
+let runEpoch = 0;
 
 const carrierOptions = computed(() => [
   { value: "AUTO", label: t("carrierAgent.autoCarrier") },
@@ -236,14 +248,24 @@ const carrierOptions = computed(() => [
   { value: "COSCO", label: "COSCO" },
   { value: "HAPAG_LLOYD", label: "Hapag-Lloyd" },
   { value: "MSC", label: "MSC" },
+  { value: "MATSON", label: "Matson" },
+  { value: "ONE", label: "ONE" },
+  { value: "HMM", label: "HMM" },
+  { value: "EVERGREEN", label: "Evergreen" },
+  { value: "YANG_MING", label: "Yang Ming" },
+  { value: "WAN_HAI", label: "Wan Hai" },
+  { value: "ZIM", label: "ZIM" },
   { value: "OTHER", label: t("carrierAgent.otherCarrierOption") }
 ]);
-const busy = computed(() => ["QUEUED", "RUNNING"].includes(run.value?.state));
+const activeRun = computed(() => ["QUEUED", "RUNNING"].includes(run.value?.state));
+const busy = computed(() => submitting.value || cancelling.value || activeRun.value);
 const result = computed(() => run.value?.result || null);
 const rawResult = computed(() => JSON.stringify(result.value, null, 2));
 const displayName = computed(() => props.currentUser?.displayName || props.currentUser?.username || t("portal.operator"));
 const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase());
 const roleLabel = computed(() => props.currentUser?.role === "ADMIN" ? t("portal.roleAdmin") : t("portal.roleBusiness"));
+const trackingWorkbenchUrl = import.meta.env.VITE_TRACKING_WORKBENCH_URL || "/tracking/";
+const embeddedAgentWorkbenchUrl = computed(() => carrierAgentUrl(trackingWorkbenchUrl));
 const routeSummary = computed(() => {
   const shipment = result.value?.shipment;
   if (!shipment?.origin && !shipment?.destination) return "—";
@@ -255,7 +277,10 @@ const vesselVoyage = computed(() => {
 });
 
 onMounted(checkHealth);
-onUnmounted(() => window.clearTimeout(pollTimer));
+onUnmounted(() => {
+  runEpoch += 1;
+  window.clearTimeout(pollTimer);
+});
 
 async function checkHealth() {
   try {
@@ -268,8 +293,14 @@ async function checkHealth() {
 }
 
 async function startRun() {
+  if (busy.value) return;
   window.clearTimeout(pollTimer);
   errorMessage.value = "";
+  pollFailureCount.value = 0;
+  pollingPaused.value = false;
+  run.value = null;
+  submitting.value = true;
+  const epoch = ++runEpoch;
   const payload = {
     carrier: form.carrier,
     referenceType: form.referenceType,
@@ -277,43 +308,110 @@ async function startRun() {
   };
   if (form.carrier === "OTHER") {
     payload.carrierName = form.carrierName;
-    if (form.customUrl) payload.customUrl = form.customUrl;
+    if (!isHttpUrl(form.customUrl)) {
+      errorMessage.value = t("carrierAgent.customUrlRequired");
+      submitting.value = false;
+      return;
+    }
+    payload.customUrl = form.customUrl;
   }
   try {
-    run.value = await createCarrierAgentRun(payload);
+    const nextRun = await createCarrierAgentRun(payload);
+    if (epoch !== runEpoch) return;
+    run.value = nextRun;
     serviceState.value = "online";
-    schedulePoll();
+    if (activeRun.value) schedulePoll();
   } catch (error) {
+    if (epoch !== runEpoch) return;
     markApiErrorHandled(error);
     errorMessage.value = error?.message || t("carrierAgent.startFailed");
     if (error?.status >= 500) serviceState.value = "offline";
+  } finally {
+    if (epoch === runEpoch) submitting.value = false;
   }
 }
 
 async function pollRun() {
-  if (!run.value?.id) return;
+  const runId = run.value?.id;
+  if (!runId || !activeRun.value || pollingPaused.value) return;
+  const epoch = runEpoch;
   try {
-    run.value = await fetchCarrierAgentRun(run.value.id);
-    if (busy.value) schedulePoll();
+    const nextRun = await fetchCarrierAgentRun(runId);
+    if (epoch !== runEpoch || run.value?.id !== runId) return;
+    run.value = nextRun;
+    pollFailureCount.value = 0;
+    pollingPaused.value = false;
+    errorMessage.value = "";
+    if (activeRun.value) schedulePoll();
   } catch (error) {
+    if (epoch !== runEpoch || run.value?.id !== runId) return;
     markApiErrorHandled(error);
-    errorMessage.value = error?.message || t("carrierAgent.pollFailed");
+    pollFailureCount.value += 1;
+    if (pollFailureCount.value <= POLL_RETRY_LIMIT) {
+      const delay = Math.min(POLL_RETRY_BASE_MS * (2 ** (pollFailureCount.value - 1)), 12_000);
+      errorMessage.value = t("carrierAgent.pollRetrying", { seconds: Math.ceil(delay / 1000) });
+      schedulePoll(delay);
+    } else {
+      pollingPaused.value = true;
+      errorMessage.value = t("carrierAgent.pollPaused");
+    }
   }
 }
 
 function schedulePoll(delay = 1000) {
   window.clearTimeout(pollTimer);
+  if (!activeRun.value || pollingPaused.value) return;
   pollTimer = window.setTimeout(pollRun, delay);
 }
 
 async function cancelRun() {
-  if (!run.value?.id) return;
+  const runId = run.value?.id;
+  if (!runId || !activeRun.value || cancelling.value) return;
   window.clearTimeout(pollTimer);
+  const epoch = ++runEpoch;
+  cancelling.value = true;
+  pollingPaused.value = false;
   try {
-    run.value = await cancelCarrierAgentRun(run.value.id);
+    const nextRun = await cancelCarrierAgentRun(runId);
+    if (epoch !== runEpoch) return;
+    run.value = nextRun;
+    pollFailureCount.value = 0;
+    errorMessage.value = "";
   } catch (error) {
+    if (epoch !== runEpoch) return;
     markApiErrorHandled(error);
     errorMessage.value = error?.message || t("carrierAgent.cancelFailed");
+    pollFailureCount.value = 0;
+    if (activeRun.value) schedulePoll();
+  } finally {
+    if (epoch === runEpoch) cancelling.value = false;
+  }
+}
+
+function retryPoll() {
+  if (!activeRun.value) return;
+  pollFailureCount.value = 0;
+  pollingPaused.value = false;
+  errorMessage.value = "";
+  schedulePoll(0);
+}
+
+function carrierAgentUrl(baseUrl) {
+  try {
+    const url = new URL(baseUrl, window.location.origin);
+    url.hash = "carrier-agent";
+    return url.href;
+  } catch {
+    return "/tracking/#carrier-agent";
+  }
+}
+
+function isHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
   }
 }
 

@@ -19,19 +19,16 @@ Example:
   "shipment": {
     "bookingNumber": "EXAMPLE123",
     "billOfLading": null,
-    "status": "Loaded on vessel",
-    "origin": "Shanghai",
-    "destination": "Rotterdam",
-    "eta": "2026-09-01 08:00 UTC+2"
+    "status": "Loaded on vessel"
   },
-  "containers": [
-    {
-      "number": "ABCD1234567",
-      "latestEvent": "Loaded on vessel",
-      "events": []
-    }
-  ],
+  "containers": [],
   "evidence": [
+    {
+      "field": "shipment.bookingNumber",
+      "value": "Booking: EXAMPLE123",
+      "sourceUrl": "https://carrier.example/track/result",
+      "method": "DOM"
+    },
     {
       "field": "shipment.status",
       "value": "Loaded on vessel",

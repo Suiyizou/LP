@@ -7,6 +7,13 @@ export const CarrierCodeSchema = Type.Union([
   Type.Literal("COSCO"),
   Type.Literal("HAPAG_LLOYD"),
   Type.Literal("MSC"),
+  Type.Literal("MATSON"),
+  Type.Literal("ONE"),
+  Type.Literal("HMM"),
+  Type.Literal("EVERGREEN"),
+  Type.Literal("YANG_MING"),
+  Type.Literal("WAN_HAI"),
+  Type.Literal("ZIM"),
 ]);
 
 export type CarrierCode = Static<typeof CarrierCodeSchema>;
@@ -28,7 +35,11 @@ export type ReferenceType = Static<typeof ReferenceTypeSchema>;
 
 export const TrackingRequestSchema = Type.Object(
   {
-    reference: Type.String({ minLength: 4, maxLength: 80 }),
+    reference: Type.String({
+      minLength: 4,
+      maxLength: 40,
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._/-]{3,39}$",
+    }),
     carrier: Type.Optional(CarrierSelectionSchema),
     referenceType: Type.Optional(ReferenceTypeSchema),
     carrierName: Type.Optional(Type.String({ minLength: 2, maxLength: 160 })),

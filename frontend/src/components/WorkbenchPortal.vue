@@ -155,10 +155,10 @@
             </div>
           </a>
 
-          <RouterLink
+          <a
             v-if="['BUSINESS', 'ADMIN'].includes(currentUser?.role)"
             class="portal-workbench-card portal-workbench-card--agent"
-            to="/carrier-agent"
+            :href="embeddedAgentWorkbenchUrl"
           >
             <div class="portal-card-topline">
               <span>03 / AGENT TRACKING</span>
@@ -187,7 +187,7 @@
               <span>{{ t("portal.enterWorkbench") }}</span>
               <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11h13m-5-5 5 5-5 5" /></svg>
             </div>
-          </RouterLink>
+          </a>
 
           <RouterLink
             v-if="['BUSINESS', 'ADMIN', 'OVERSEA_AGENT'].includes(currentUser?.role)"
@@ -325,6 +325,7 @@ const passwordForm = reactive({
 const profileForm = reactive({ displayName: "" });
 
 const trackingWorkbenchUrl = import.meta.env.VITE_TRACKING_WORKBENCH_URL || "/tracking/";
+const embeddedAgentWorkbenchUrl = computed(() => carrierAgentUrl(trackingWorkbenchUrl));
 const displayName = computed(() => props.currentUser?.displayName || props.currentUser?.username || t("portal.operator"));
 const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase());
 const roleLabel = computed(() => t({
@@ -339,6 +340,16 @@ const todayText = computed(() => new Intl.DateTimeFormat(currentLocale.value ===
   day: "2-digit",
   weekday: "short"
 }).format(new Date()));
+
+function carrierAgentUrl(baseUrl) {
+  try {
+    const url = new URL(baseUrl, window.location.origin);
+    url.hash = "carrier-agent";
+    return url.href;
+  } catch {
+    return "/tracking/#carrier-agent";
+  }
+}
 
 function openPasswordDialog() {
   passwordForm.currentPassword = "";

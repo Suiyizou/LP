@@ -84,6 +84,7 @@ const agentManagementPageNext = document.querySelector("#agent-management-page-n
 const agentManagementPageInfo = document.querySelector("#agent-management-page-info");
 const agentManagementPageSizeSelect = document.querySelector("#agent-management-page-size");
 const trackingNavItem = document.querySelector("#tracking-nav-item");
+const carrierAgentNavItem = document.querySelector("#carrier-agent-nav-item");
 const journeyStage = document.querySelector("#journey-stage");
 const checkChannelsButton = document.querySelector("#check-channels-button");
 const channelCheckSummary = document.querySelector("#channel-check-summary");
@@ -352,6 +353,7 @@ const MESSAGES = {
     "nav.agentShipments": "Assigned shipments",
     "nav.agentShipmentDetail": "Shipment details",
     "nav.tracking": "Shipment tracking",
+    "nav.carrier-agent": "Carrier Agent preview",
     "nav.profile": "Personal information",
     "profile.kicker": "CUSTOMER PROFILE",
     "profile.title": "Personal information",
@@ -904,6 +906,7 @@ const MESSAGES = {
     "nav.agentShipments": "分配票单",
     "nav.agentShipmentDetail": "票单详情",
     "nav.tracking": "货物跟踪",
+    "nav.carrier-agent": "Agent 船司查询",
     "nav.profile": "个人信息",
     "profile.kicker": "客户资料",
     "profile.title": "个人信息",
@@ -2377,6 +2380,7 @@ function renderTrackingAccount(session = readFileSession()) {
     return;
   }
   const internalRole = String(session.user?.role ?? "").trim().toUpperCase();
+  if (carrierAgentNavItem) carrierAgentNavItem.hidden = !canUseCarrierAgent(session);
   const returnsToWorkbenches =
     session.kind === "INTERNAL" && ["ADMIN", "BUSINESS"].includes(internalRole);
   portalReturnLink.href = returnsToWorkbenches ? "/workbenches" : "/";
@@ -2517,6 +2521,12 @@ function logisticsPartyRoleLabel(value) {
 }
 
 function canManageFileVisibility(session = readFileSession()) {
+  if (session.kind !== "INTERNAL") return false;
+  const role = String(session.user?.role ?? "").trim().toUpperCase();
+  return role === "BUSINESS" || role === "ADMIN";
+}
+
+function canUseCarrierAgent(session = readFileSession()) {
   if (session.kind !== "INTERNAL") return false;
   const role = String(session.user?.role ?? "").trim().toUpperCase();
   return role === "BUSINESS" || role === "ADMIN";
@@ -8300,7 +8310,7 @@ function updateUrl(query, { push = false } = {}) {
 }
 
 function showView(name, { updateLocation = true, pushLocation = false } = {}) {
-  let nextView = ["overview", "shipments", "tracking", "profile"].includes(name)
+  let nextView = ["overview", "shipments", "tracking", "carrier-agent", "profile"].includes(name)
     ? name
     : "overview";
   if (nextView === "shipments" && !isOverseaAgentSession()) {
@@ -8313,6 +8323,9 @@ function showView(name, { updateLocation = true, pushLocation = false } = {}) {
     agentShipmentDetailOpen = false;
   }
   if (nextView === "profile" && readFileSession().kind !== "CUSTOMER") {
+    return showView("overview", { updateLocation, pushLocation });
+  }
+  if (nextView === "carrier-agent" && !canUseCarrierAgent()) {
     return showView("overview", { updateLocation, pushLocation });
   }
   const incoming = document.querySelector(`[data-view="${nextView}"]`);
@@ -9346,7 +9359,7 @@ function trackingQueryFromLocation() {
 
 function syncViewFromLocation() {
   const requestedView = window.location.hash.replace(/^#/, "");
-  const nextView = ["overview", "shipments", "tracking", "profile"].includes(requestedView)
+  const nextView = ["overview", "shipments", "tracking", "carrier-agent", "profile"].includes(requestedView)
     ? requestedView
     : "overview";
   if (nextView === "tracking") {
@@ -9413,7 +9426,7 @@ async function initializeTrackingPage() {
     }
     return;
   }
-  showView(["overview", "shipments", "tracking", "profile"].includes(window.location.hash.slice(1))
+  showView(["overview", "shipments", "tracking", "carrier-agent", "profile"].includes(window.location.hash.slice(1))
     ? window.location.hash.slice(1)
     : "overview", {
     updateLocation: false

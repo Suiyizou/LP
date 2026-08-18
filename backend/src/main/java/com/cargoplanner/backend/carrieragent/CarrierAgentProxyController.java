@@ -29,6 +29,13 @@ public class CarrierAgentProxyController {
     return service.health(actor);
   }
 
+  @GetMapping("/carriers")
+  public ResponseEntity<JsonNode> carriers(
+      @RequestAttribute(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE) AuthenticatedUser actor
+  ) {
+    return service.carriers(actor);
+  }
+
   @PostMapping("/runs")
   public ResponseEntity<JsonNode> createRun(
       @RequestBody JsonNode request,

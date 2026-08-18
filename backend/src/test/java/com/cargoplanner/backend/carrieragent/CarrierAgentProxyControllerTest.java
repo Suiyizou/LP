@@ -25,7 +25,7 @@ class CarrierAgentProxyControllerTest {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   @Test
-  void exposesTheFourBusinessPreviewEndpoints() throws Exception {
+  void exposesTheBusinessPreviewEndpoints() throws Exception {
     CarrierAgentProxyService service = mock(CarrierAgentProxyService.class);
     CarrierAgentProxyController controller = new CarrierAgentProxyController(service);
     MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
@@ -42,7 +42,9 @@ class CarrierAgentProxyControllerTest {
     JsonNode running = OBJECT_MAPPER.readTree("{\"id\":\"" + runId + "\",\"state\":\"RUNNING\"}");
     JsonNode cancelled = OBJECT_MAPPER.readTree("{\"id\":\"" + runId + "\",\"state\":\"CANCELLED\"}");
     JsonNode health = OBJECT_MAPPER.readTree("{\"ok\":true,\"status\":\"UP\"}");
+    JsonNode carriers = OBJECT_MAPPER.readTree("{\"carriers\":[{\"code\":\"ONE\"}]}");
     when(service.health(actor)).thenReturn(ResponseEntity.ok(health));
+    when(service.carriers(actor)).thenReturn(ResponseEntity.ok(carriers));
     when(service.createRun(eq(actor), any(JsonNode.class)))
         .thenReturn(ResponseEntity.accepted().body(queued));
     when(service.getRun(actor, runId)).thenReturn(ResponseEntity.ok(running));
@@ -52,6 +54,10 @@ class CarrierAgentProxyControllerTest {
             .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.ok").value(true));
+    mvc.perform(get("/api/business/carrier-agent/carriers")
+            .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.carriers[0].code").value("ONE"));
     mvc.perform(post("/api/business/carrier-agent/runs")
             .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor)
             .contentType(MediaType.APPLICATION_JSON)
@@ -68,6 +74,7 @@ class CarrierAgentProxyControllerTest {
         .andExpect(jsonPath("$.state").value("CANCELLED"));
 
     verify(service).health(actor);
+    verify(service).carriers(actor);
     verify(service).createRun(actor, request);
     verify(service).getRun(actor, runId);
     verify(service).cancelRun(actor, runId);

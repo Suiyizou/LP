@@ -62,6 +62,10 @@ public class CarrierAgentClient {
     return exchange(HttpMethod.GET, "/api/health", null);
   }
 
+  public ResponseEntity<JsonNode> carriers() {
+    return exchange(HttpMethod.GET, "/api/carriers", null);
+  }
+
   public ResponseEntity<JsonNode> createRun(JsonNode request) {
     return exchange(HttpMethod.POST, "/api/runs", request);
   }

@@ -1,11 +1,73 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
+import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { BrowserSession } from "../src/browser/browser-session.js";
 import { createBrowserTools } from "../src/agent/tools.js";
+import { assertNavigableUrl } from "../src/browser/navigation-policy.js";
+import { SafeNetworkProxy } from "../src/browser/safe-network-proxy.js";
+
+test("browser request guard blocks private subresources", async () => {
+  const browser = new BrowserSession({
+    headless: true,
+    channel: null,
+    timeoutMs: 5_000,
+    artifactDir: join(tmpdir(), "carrier-agent-request-policy"),
+    navigation: { mode: "public-https" },
+  });
+  const guard = (browser as unknown as {
+    assertRequestUrl: (url: string, navigation: boolean) => Promise<void>;
+  }).assertRequestUrl.bind(browser);
+  await assert.rejects(guard("https://127.0.0.1/private", false), /private hosts are blocked/);
+  await assert.rejects(guard("https://[::ffff:127.0.0.1]/private", false), /private hosts are blocked/);
+  await assert.rejects(guard("https://[::ffff:10.0.0.1]/private", false), /private hosts are blocked/);
+  await assert.rejects(guard("https://[::]/private", false), /private hosts are blocked/);
+  await assert.doesNotReject(guard("https://8.8.8.8/public", false));
+  await assert.rejects(guard("https://8.8.8.8:8443/private", false), /standard HTTPS port/);
+  await assert.rejects(guard("https://user:secret@8.8.8.8/private", false), /URL credentials/);
+  await assert.doesNotReject(guard("data:text/plain,safe", false));
+  await assert.rejects(
+    assertNavigableUrl("https://REFERENCE.attacker.invalid/", {
+      mode: "official-only",
+      allowedHosts: ["oocl.com"],
+    }),
+    /outside the official carrier allowlist/,
+  );
+});
+
+test("pinned browser proxy rejects private and non-standard CONNECT destinations", async (t) => {
+  const proxy = new SafeNetworkProxy({ mode: "public-https" });
+  const proxyUrl = await proxy.listen();
+  t.after(() => proxy.close());
+  assert.match(await connectThroughProxy(proxyUrl, "127.0.0.1:443"), /403 Forbidden/);
+  assert.match(await connectThroughProxy(proxyUrl, "8.8.8.8:8443"), /403 Forbidden/);
+});
+
+test("closing the pinned proxy destroys an active CONNECT tunnel", async (t) => {
+  const target = createNetServer(() => undefined);
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  t.after(() => new Promise<void>((resolve) => target.close(() => resolve())));
+  const targetAddress = target.address();
+  assert(targetAddress && typeof targetAddress === "object");
+  const proxy = new SafeNetworkProxy({ mode: "public-https", allowLocalhost: true });
+  const proxyUrl = new URL(await proxy.listen());
+  const client = connect({ host: proxyUrl.hostname, port: Number(proxyUrl.port) });
+  await once(client, "connect");
+  client.write(`CONNECT 127.0.0.1:${targetAddress.port} HTTP/1.1\r\nHost: 127.0.0.1:${targetAddress.port}\r\n\r\n`);
+  const [response] = await once(client, "data") as [Buffer];
+  assert.match(response.toString("utf8"), /200 Connection Established/);
+  const closed = once(client, "close");
+  await proxy.close();
+  await Promise.race([
+    closed,
+    new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("Proxy tunnel did not close")), 500)),
+  ]);
+});
 
 test("real browser adapter fills, clicks, reads DOM, and captures visual evidence", async (t) => {
   const server = createServer((request, response) => {
@@ -68,8 +130,46 @@ test("real browser adapter fills, clicks, reads DOM, and captures visual evidenc
     {} as never,
   );
   assert(visualResult.content.some((content) => content.type === "image" && content.data.length > 1000));
+  const submitTool = toolSet.tools.find((tool) => tool.name === "submit_tracking_result");
+  assert(submitTool);
+  const submission = {
+    status: "FOUND" as const,
+    shipment: { bookingNumber: "OOLU1234567890", billOfLading: null, status: "Loaded" },
+    containers: [],
+    evidence: [
+      { field: "shipment.bookingNumber", value: "Booking: OOLU1234567890", sourceUrl: screenshot.url, method: "DOM" as const },
+      { field: "shipment.status", value: "Status: Loaded", sourceUrl: screenshot.url, method: "DOM" as const },
+    ],
+    warnings: [],
+    note: null,
+  };
+  await assert.rejects(
+    submitTool.execute(
+      "invalid-source",
+      {
+        ...submission,
+        evidence: submission.evidence.map((evidence) => ({ ...evidence, sourceUrl: "https://attacker.invalid/fake" })),
+      },
+      undefined,
+      undefined,
+      {} as never,
+    ),
+    /Evidence source was not visited/,
+  );
+  await submitTool.execute("valid-result", submission, undefined, undefined, {} as never);
+  assert.equal(toolSet.getSubmission()?.shipment.status, "Loaded");
   await browser.open(`http://127.0.0.1:${address.port}/blocked`);
   const blocked = await browser.snapshot();
   assert.equal(blocked.challengeDetected, true);
   assert.equal(blocked.blockingReason, "ACCESS_DENIED");
 });
+
+async function connectThroughProxy(proxyUrl: string, authority: string): Promise<string> {
+  const proxy = new URL(proxyUrl);
+  const socket = connect({ host: proxy.hostname, port: Number(proxy.port) });
+  await once(socket, "connect");
+  socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
+  const [chunk] = await once(socket, "data") as [Buffer];
+  socket.destroy();
+  return chunk.toString("utf8");
+}

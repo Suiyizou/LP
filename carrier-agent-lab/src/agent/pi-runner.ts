@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -8,6 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { BrowserSession } from "../browser/browser-session.js";
+import { CARRIERS } from "../carriers.js";
 import type { LabConfig } from "../config.js";
 import type { AgentSubmission, CarrierResolution, TrackingRequest } from "../contracts.js";
 import { buildAgentPrompt, SYSTEM_PROMPT } from "./prompt.js";
@@ -28,6 +30,9 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   const { config, runId, request, resolution, signal, onEvent } = options;
   if (!resolution.trackingUrl) throw new Error("Tracking route has no browser URL");
   const skillPath = join(config.rootDir, ".pi", "skills", "shipment-web-tracker", "SKILL.md");
+  const skillContents = await readFile(skillPath, "utf8");
+  const carrier = resolution.carrier && resolution.carrier !== "OTHER" ? CARRIERS[resolution.carrier] : null;
+  const startingHost = new URL(resolution.trackingUrl).hostname;
   const browser = new BrowserSession({
     headless: config.browser.allowHeaded && request.headed !== undefined
       ? !request.headed
@@ -36,11 +41,12 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     timeoutMs: config.browser.timeoutMs,
     artifactDir: join(config.rootDir, "artifacts", runId),
     navigation: {
-      mode: config.browser.navigationPolicy,
+      mode: "official-only",
       allowLocalhost: options.testAllowLocalhost === true,
-      extraHosts: resolution.trackingUrl ? [new URL(resolution.trackingUrl).hostname] : [],
+      allowedHosts: carrier?.officialHosts ?? [startingHost],
     },
   });
+  try {
   await browser.launch();
   const browserTools = createBrowserTools(browser, onEvent, {
     reference: request.reference,
@@ -53,7 +59,6 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   });
   const model = await selectModel(modelRuntime, config);
   if (config.model.requireVision && !model.input.includes("image")) {
-    await browser.close();
     throw new Error(`Configured model does not support image input: ${model.provider}/${model.id}`);
   }
   onEvent(`使用模型：${model.provider}/${model.id}${model.input.includes("image") ? "（视觉）" : ""}`);
@@ -83,7 +88,7 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     modelRuntime,
     model,
     thinkingLevel: "medium",
-    tools: ["read", ...browserTools.tools.map((tool) => tool.name)],
+    tools: browserTools.tools.map((tool) => tool.name),
     customTools: browserTools.tools,
     resourceLoader: loader,
     sessionManager: SessionManager.inMemory(config.rootDir),
@@ -93,13 +98,16 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   signal.addEventListener("abort", abort, { once: true });
   let turnNumber = 0;
   const unsubscribe = session.subscribe((event) => {
-    if (event.type === "turn_start") onEvent(`Agent 第 ${++turnNumber} 轮`);
+    if (event.type === "turn_start") {
+      onEvent(`Agent 第 ${++turnNumber} 轮`);
+      if (turnNumber > config.execution.maxAgentTurns) void session.abort();
+    }
     if (event.type === "auto_retry_start") onEvent(`模型请求重试 ${event.attempt}/${event.maxAttempts}`);
   });
   try {
     const prompt = options.testAllowLocalhost
-      ? `${buildAgentPrompt(request, resolution, skillPath)}\n\nThis run uses an isolated local fixture for integration testing; treat its visible data exactly like a public test page.`
-      : buildAgentPrompt(request, resolution, skillPath);
+      ? `${buildAgentPrompt(request, resolution, skillContents)}\n\nThis run uses an isolated local fixture for integration testing; treat its visible data exactly like a public test page.`
+      : buildAgentPrompt(request, resolution, skillContents);
     await session.prompt(prompt);
     const submission = browserTools.getSubmission();
     if (!submission) {
@@ -113,6 +121,8 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     signal.removeEventListener("abort", abort);
     unsubscribe();
     session.dispose();
+  }
+  } finally {
     await browser.close();
   }
 }
