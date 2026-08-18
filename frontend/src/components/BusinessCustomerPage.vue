@@ -70,6 +70,9 @@
           <button :class="{ active: menuItem === 'shipments' }" @click="navigateTo('shipments')">
             <el-icon><Document /></el-icon><span>{{ isOverseaAgent ? t("customers.shipmentOverview") : t("customers.tabShipmentManagement") }}</span>
           </button>
+          <button v-if="isManager" :class="{ active: menuItem === 'carrier-agent' }" @click="navigateTo('carrier-agent')">
+            <el-icon><ChatDotRound /></el-icon><span>{{ t("carrierAgent.pageTitle") }}</span>
+          </button>
           <button v-if="isManager" :class="{ active: menuItem === 'agents' }" @click="navigateTo('agents')">
             <el-icon><UserFilled /></el-icon><span>{{ t("customers.overseaAgentManagement") }}</span>
           </button>
@@ -85,6 +88,20 @@
       </aside>
 
       <div class="workspace-main">
+        <div
+          v-if="agentVisited"
+          v-show="menuItem === 'carrier-agent'"
+          key="carrier-agent"
+          class="workspace-view workspace-view--agent"
+        >
+          <CarrierAgentPage
+            embedded
+            :current-user="currentUser"
+            :announcement-count="announcementCount"
+            @logout="emit('logout')"
+            @open-announcements="emit('open-announcements')"
+          />
+        </div>
         <transition name="fade" mode="out-in" appear @after-enter="handleWorkspaceViewEntered">
         <!-- CUSTOMER MANAGEMENT -->
         <div v-if="menuItem === 'overview'" key="overview" class="workspace-view">
@@ -2637,7 +2654,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessageBox } from "element-plus";
 import "element-plus/es/components/message-box/style/css";
@@ -2732,6 +2749,8 @@ useECharts([
   TooltipComponent,
   CanvasRenderer
 ]);
+
+const CarrierAgentPage = defineAsyncComponent(() => import("./CarrierAgentPage.vue"));
 
 const props = defineProps({
   currentUser: { type: Object, default: null },
@@ -2982,6 +3001,7 @@ let shipmentListRequestSequence = 0;
 let toastTimer = 0;
 
 const menuItem = ref(isManager.value ? "overview" : "customers");
+const agentVisited = ref(false);
 const subView = ref("list");
 const customerSearch = ref("");
 const selectedShipmentId = ref("");
@@ -3637,10 +3657,11 @@ onMounted(() => {
   const query = new URLSearchParams(window.location.search);
   const requestedSection = query.get("section") || "";
   const allowedSections = isManager.value
-    ? ["overview", "customers", "shipments", "agents", "handover"]
+    ? ["overview", "customers", "shipments", "carrier-agent", "agents", "handover"]
     : ["customers", "handover", "shipments"];
   if (allowedSections.includes(requestedSection)) {
     menuItem.value = requestedSection;
+    agentVisited.value = requestedSection === "carrier-agent";
     subView.value = "list";
   }
   const requestedShipment = query.get("shipment") || "";
@@ -3672,6 +3693,7 @@ function navigateTo(item) {
     toggleBatchTrackPanel();
     return;
   }
+  if (item === "carrier-agent") agentVisited.value = true;
   menuItem.value = item;
   subView.value = "list";
   void loadMenuData(item);

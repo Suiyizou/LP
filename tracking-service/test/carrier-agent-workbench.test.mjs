@@ -112,18 +112,26 @@ test("workbench guards asynchronous run state and keeps failed polling recoverab
   assert.doesNotMatch(pollBlock, /catch \(error\)[\s\S]*activeRunId = ""/);
 });
 
-test("Vue Agent entries derive the embedded hash from the configured tracking URL", async () => {
-  const [portal, agentPage] = await Promise.all([
+test("Vue Agent entry lives in the permission-gated business management panel", async () => {
+  const [portal, agentPage, businessPage] = await Promise.all([
     readFile(resolve(repositoryRoot, "frontend/src/components/WorkbenchPortal.vue"), "utf8"),
-    readFile(resolve(repositoryRoot, "frontend/src/components/CarrierAgentPage.vue"), "utf8")
+    readFile(resolve(repositoryRoot, "frontend/src/components/CarrierAgentPage.vue"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/components/BusinessCustomerPage.vue"), "utf8")
   ]);
 
-  for (const source of [portal, agentPage]) {
-    assert.match(source, /VITE_TRACKING_WORKBENCH_URL/);
-    assert.match(source, /new URL\(baseUrl, window\.location\.origin\)/);
-    assert.match(source, /url\.hash = "carrier-agent"/);
-    assert.doesNotMatch(source, /href="\/tracking\/#carrier-agent"/);
-  }
+  assert.match(portal, /to="\/customers\?section=carrier-agent"/);
+  assert.doesNotMatch(portal, /embeddedAgentWorkbenchUrl/);
+  assert.match(agentPage, /VITE_TRACKING_WORKBENCH_URL/);
+  assert.match(agentPage, /new URL\(baseUrl, window\.location\.origin\)/);
+  assert.match(agentPage, /url\.hash = "carrier-agent"/);
+  assert.doesNotMatch(agentPage, /href="\/tracking\/#carrier-agent"/);
+  assert.match(agentPage, /embedded:\s*\{ type: Boolean, default: false \}/);
+  assert.match(agentPage, /class="agent-workbench" :class="\{ 'is-embedded': embedded \}"/);
+
+  assert.match(businessPage, /v-if="isManager"[^>]*menuItem === 'carrier-agent'/);
+  assert.match(businessPage, /v-if="agentVisited"[\s\S]*v-show="menuItem === 'carrier-agent'"[\s\S]*<CarrierAgentPage[\s\S]*embedded/);
+  assert.match(businessPage, /if \(item === "carrier-agent"\) agentVisited\.value = true/);
+  assert.match(businessPage, /\["overview", "customers", "shipments", "carrier-agent", "agents", "handover"\]/);
   assert.match(agentPage, /const submitting = ref\(false\)/);
   assert.match(agentPage, /const pollingPaused = ref\(false\)/);
   assert.match(agentPage, /pollFailureCount\.value <= POLL_RETRY_LIMIT/);

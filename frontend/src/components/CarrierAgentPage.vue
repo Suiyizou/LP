@@ -1,6 +1,6 @@
 <template>
-  <main class="agent-workbench">
-    <header class="agent-topbar">
+  <main class="agent-workbench" :class="{ 'is-embedded': embedded }">
+    <header v-if="!embedded" class="agent-topbar">
       <RouterLink class="agent-brand" to="/workbenches" :aria-label="t('carrierAgent.back')">
         <span class="agent-brand-mark">AI</span>
         <span>
@@ -30,13 +30,13 @@
     </header>
 
     <section class="agent-shell">
-      <div class="agent-breadcrumbs">
+      <div v-if="!embedded" class="agent-breadcrumbs">
         <RouterLink to="/workbenches">{{ t("carrierAgent.workbenches") }}</RouterLink>
         <span>/</span>
         <strong>{{ t("carrierAgent.pageTitle") }}</strong>
       </div>
 
-      <section class="agent-hero">
+      <section v-if="!embedded" class="agent-hero">
         <div>
           <p>{{ t("carrierAgent.eyebrow") }}</p>
           <h1>{{ t("carrierAgent.title") }}</h1>
@@ -47,6 +47,20 @@
           <strong>{{ t("carrierAgent.previewTitle") }}</strong>
           <p>{{ t("carrierAgent.previewNote") }}</p>
         </aside>
+      </section>
+
+      <section v-else class="agent-embedded-header">
+        <div>
+          <p>{{ t("carrierAgent.eyebrow") }}</p>
+          <h1>{{ t("carrierAgent.title") }}</h1>
+          <span>{{ t("carrierAgent.description") }}</span>
+        </div>
+        <span class="agent-runtime agent-runtime--embedded" :data-state="serviceState" role="status" aria-live="polite" aria-atomic="true">
+          <i aria-hidden="true"></i>
+          <span class="agent-runtime-label agent-runtime-label--checking">{{ t("carrierAgent.serviceChecking") }}</span>
+          <span class="agent-runtime-label agent-runtime-label--online">{{ t("carrierAgent.serviceOnline") }}</span>
+          <span class="agent-runtime-label agent-runtime-label--offline">{{ t("carrierAgent.serviceOffline") }}</span>
+        </span>
       </section>
 
       <section class="agent-grid">
@@ -216,7 +230,8 @@ import {
 
 const props = defineProps({
   currentUser: { type: Object, default: null },
-  announcementCount: { type: Number, default: 0 }
+  announcementCount: { type: Number, default: 0 },
+  embedded: { type: Boolean, default: false }
 });
 const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 const { t } = useI18n();
@@ -440,6 +455,11 @@ function formatDateTime(value) {
   background: #f3f7fa;
 }
 
+.agent-workbench.is-embedded {
+  min-height: 0;
+  background: transparent;
+}
+
 .agent-topbar,
 .agent-brand,
 .agent-topbar-actions,
@@ -503,6 +523,7 @@ function formatDateTime(value) {
 .agent-user div { display: grid; }
 
 .agent-shell { width: min(1320px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 56px; }
+.is-embedded .agent-shell { width: 100%; padding: 0; }
 .agent-breadcrumbs { display: flex; gap: 9px; margin-bottom: 20px; color: var(--muted); font-size: 12px; }
 .agent-breadcrumbs a { color: var(--blue); text-decoration: none; }
 .agent-hero {
@@ -523,7 +544,39 @@ function formatDateTime(value) {
 .agent-hero aside strong { display: block; margin: 12px 0 8px; color: #edf8fb; font-size: 18px; }
 .agent-hero aside p { color: #9fb9ca; font: inherit; letter-spacing: 0; line-height: 1.65; }
 
+.agent-embedded-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+  padding: 24px 26px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(30, 66, 92, 0.045);
+}
+.agent-embedded-header p {
+  margin: 0 0 8px;
+  color: var(--cyan);
+  font: 750 10px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.agent-embedded-header h1 { margin: 0 0 8px; color: var(--navy); font-size: 25px; letter-spacing: -0.025em; }
+.agent-embedded-header > div > span { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.agent-runtime--embedded {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #f8fbfd;
+}
+
 .agent-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(330px, 0.75fr); gap: 18px; margin-top: 18px; }
+.is-embedded .agent-grid { margin-top: 0; }
 .agent-panel { border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(30, 66, 92, 0.055); }
 .agent-query-panel, .agent-status-panel, .agent-result-panel { padding: 24px; }
 .agent-panel-heading { justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid #e5edf3; }
@@ -595,6 +648,8 @@ function formatDateTime(value) {
   .agent-topbar { padding: 0 14px; }
   .agent-brand > span:last-child, .agent-logout { display: none; }
   .agent-shell { width: min(100% - 24px, 1320px); padding-top: 18px; }
+  .is-embedded .agent-shell { width: 100%; padding-top: 0; }
+  .agent-embedded-header { align-items: flex-start; flex-direction: column; padding: 20px; }
   .agent-hero { padding: 28px 22px; }
   .agent-query-panel, .agent-status-panel, .agent-result-panel { padding: 18px; }
   .agent-form { grid-template-columns: 1fr; }
