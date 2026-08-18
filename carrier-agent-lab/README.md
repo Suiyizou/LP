@@ -18,7 +18,7 @@ An internally deployable TypeScript preview for public carrier tracking with the
 - ZIM: <https://www.zim.com/tools/track-a-shipment>
 - COSCO: delegated to the existing application channel.
 
-The authenticated `/tracking/#carrier-agent` workbench calls the main backend proxy at `/api/business/carrier-agent/**`; browser clients never call port `4317` directly. Its chat composer turns one natural-language instruction into one structured lookup and shows a sanitized timeline of public model messages, browser tool calls, retries, and result validation. Private model reasoning, raw DOM, screenshots, filled values, credentials, and signed URL parameters are never included in that timeline. Results remain read-only preview data and are not persisted into shipment snapshots.
+The manager-only `/customers?section=carrier-agent` workbench calls the main backend proxy at `/api/business/carrier-agent/**`; browser clients never call port `4317` directly. Its query form starts one structured lookup and shows a sanitized timeline of decision summaries, browser tool calls, retries, duration/outcome metadata, and result validation. The retired `/tracking/#carrier-agent` page now falls back to the ordinary tracking overview. Private model reasoning, raw DOM, filled values, credentials, business references, signed URL state, base64 media, and server paths are never included in that timeline. Screenshots appear only as run-scoped attachment metadata and are fetched through the authenticated backend proxy. Results remain read-only preview data and are not persisted into shipment snapshots.
 
 ## Local development
 
@@ -64,7 +64,7 @@ The overlay:
 
 Override the capacity only after measuring browser/model resource use with `TRACKING_AGENT_MAX_CONCURRENCY` and `TRACKING_AGENT_QUEUE_LIMIT`.
 
-Unlisted carriers require a caller-confirmed official public tracking URL before the browser starts. This prevents a model or untrusted webpage from selecting an arbitrary site and receiving the shipment reference. Run screenshots are supplied to the vision model in memory and their temporary artifact directory is removed when the run closes.
+Unlisted carriers require a caller-confirmed official public tracking URL before the browser starts. This prevents a model or untrusted webpage from selecting an arbitrary site and receiving the shipment reference. Screenshot bytes are supplied to the vision model in memory and retained only as opaque run-scoped artifacts for authenticated review. Each run is limited to 12 JPEG screenshots, each screenshot and served artifact is capped at 5 MB, at most 100 run records are retained, truncated attachment events delete their bytes, and evicted runs delete their artifact directory (a maximum in-process retention envelope of 6,000 MB). On startup the service removes orphaned UUID run directories older than 24 hours; `TRACKING_ARTIFACT_TTL_HOURS` can set this from 1 through 168 hours and out-of-range values are clamped.
 
 ## HTTP contract
 
@@ -72,7 +72,10 @@ Unlisted carriers require a caller-confirmed official public tracking URL before
 - `GET /api/carriers` — configured carrier metadata.
 - `POST /api/runs` — enqueue a query; returns `429` with `code: "QUEUE_FULL"` when full.
 - `GET /api/runs/:id` — poll state and structured result.
+- `GET /api/runs/:id/artifacts/:artifactId` — read one screenshot declared by that run; the browser UI must access this only through the authenticated main-backend proxy.
 - `DELETE /api/runs/:id` — cancel a queued or running query.
+
+Public events keep the original `message`, `status`, and `data` fields for compatibility and can add `turn`, `decisionSummary`, `toolName`, `toolCallId`, `toolInput`, `toolOutput`, `durationMs`, `outcome`, and `attachments`. Screenshot attachments have exactly `{ type: "SCREENSHOT", artifactId, label, mimeType: "image/jpeg" }`; they never contain a URL, filesystem path, or image bytes.
 
 The preview page uses relative asset and API URLs, so it can sit behind a path prefix. Its back link returns to `/workbenches`.
 

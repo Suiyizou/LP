@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,6 +11,9 @@ import {
 } from "playwright";
 import { assertNavigableUrl, type NavigationPolicyOptions } from "./navigation-policy.js";
 import { SafeNetworkProxy } from "./safe-network-proxy.js";
+
+const MAX_SCREENSHOTS_PER_RUN = 12;
+const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 
 export interface BrowserSessionOptions {
   headless: boolean;
@@ -39,6 +43,15 @@ export interface PageSnapshot {
   blockingReason: "ACCESS_DENIED" | "SECURITY_CHECK" | "REQUEST_REJECTED" | "EMPTY_PAGE" | null;
 }
 
+export interface ScreenshotArtifact {
+  data: string;
+  mimeType: "image/jpeg";
+  artifactId: string;
+  label: string;
+  path: string;
+  url: string;
+}
+
 interface ElementHandle {
   locator: Locator;
   frameUrl: string;
@@ -55,6 +68,7 @@ export class BrowserSession {
   private readonly observedText = new Map<string, string>();
   private readonly screenshotUrls = new Set<string>();
   private readonly blockingReasons = new Map<string, NonNullable<PageSnapshot["blockingReason"]>>();
+  private screenshotCount = 0;
 
   constructor(private readonly options: BrowserSessionOptions) {}
 
@@ -203,14 +217,36 @@ export class BrowserSession {
     await this.requirePage().waitForTimeout(Math.max(0, Math.min(10_000, milliseconds)));
   }
 
-  async screenshot(label = "page"): Promise<{ data: string; mimeType: "image/jpeg"; path: string; url: string }> {
+  async screenshot(_label = "page"): Promise<ScreenshotArtifact> {
+    if (this.screenshotCount >= MAX_SCREENSHOTS_PER_RUN) {
+      throw new Error(`Screenshot limit reached (${MAX_SCREENSHOTS_PER_RUN} per run)`);
+    }
     const page = this.requirePage();
     await mkdir(this.options.artifactDir, { recursive: true });
-    const safeLabel = label.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60) || "page";
-    const path = join(this.options.artifactDir, `${Date.now()}-${safeLabel}.jpg`);
+    // Do not use a model-provided label in a filename. It can contain a booking
+    // reference and would then leak through the public artifact identifier.
+    const artifactId = `${randomUUID()}.jpg`;
+    const label = "浏览器页面截图";
+    const path = join(this.options.artifactDir, artifactId);
     const buffer = await page.screenshot({ path, type: "jpeg", quality: 82, fullPage: false });
+    if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {
+      await rm(path, { force: true }).catch(() => undefined);
+      throw new Error("Screenshot exceeds the 5 MB artifact limit");
+    }
+    this.screenshotCount += 1;
     this.screenshotUrls.add(canonicalEvidenceUrl(page.url()));
-    return { data: buffer.toString("base64"), mimeType: "image/jpeg", path, url: page.url() };
+    return {
+      data: buffer.toString("base64"),
+      mimeType: "image/jpeg",
+      artifactId,
+      label,
+      path,
+      url: page.url(),
+    };
+  }
+
+  hasScreenshots(): boolean {
+    return this.screenshotCount > 0;
   }
 
   currentUrl(): string {
@@ -253,6 +289,7 @@ export class BrowserSession {
     this.visitedUrls.clear();
     this.observedText.clear();
     this.screenshotUrls.clear();
+    this.screenshotCount = 0;
     this.blockingReasons.clear();
     await this.context?.close().catch(() => undefined);
     await this.browser?.close().catch(() => undefined);

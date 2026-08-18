@@ -1,4 +1,4 @@
-import { requestJson } from "./apiClient";
+import { fetchWithApiFallback, requestJson } from "./apiClient";
 
 const BASE_PATH = "/business/carrier-agent";
 
@@ -12,6 +12,13 @@ export function createCarrierAgentRun(payload) {
 
 export function fetchCarrierAgentRun(runId) {
   return requestJson(`${BASE_PATH}/runs/${encodeURIComponent(runId)}`);
+}
+
+export function fetchCarrierAgentArtifact(runId, artifactId) {
+  return fetchWithApiFallback(
+    `${BASE_PATH}/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}`,
+    { headers: { Accept: "image/*" } }
+  );
 }
 
 export function cancelCarrierAgentRun(runId) {

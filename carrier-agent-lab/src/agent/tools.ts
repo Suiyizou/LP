@@ -15,7 +15,7 @@ export interface BrowserToolSet {
 
 export function createBrowserTools(
   browser: BrowserSession,
-  onEvent: (message: string) => void,
+  _onEvent: (message: string) => void,
   expectedQuery: { reference: string; referenceType: ReferenceType },
 ): BrowserToolSet {
   let submission: AgentSubmission | null = null;
@@ -30,7 +30,6 @@ export function createBrowserTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
-        onEvent(`打开网页：${params.url}`);
         const page = await browser.open(params.url);
         return {
           content: [{ type: "text", text: JSON.stringify(page) }],
@@ -48,7 +47,6 @@ export function createBrowserTools(
       async execute(_toolCallId, _params, signal) {
         signal?.throwIfAborted();
         const snapshot = await browser.snapshot();
-        onEvent(`读取页面：${snapshot.title || snapshot.url}`);
         return {
           content: [{ type: "text", text: JSON.stringify(snapshot) }],
           details: {
@@ -70,13 +68,17 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         const shot = await browser.screenshot(params.label ?? "page");
-        onEvent("已获取视觉截图");
         return {
           content: [
             { type: "text", text: JSON.stringify({ url: shot.url }) },
             { type: "image", data: shot.data, mimeType: shot.mimeType },
           ],
-          details: { url: shot.url },
+          details: {
+            url: shot.url,
+            artifactId: shot.artifactId,
+            label: shot.label,
+            mimeType: shot.mimeType,
+          },
         };
       },
     }),
@@ -92,7 +94,6 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         await browser.fill(params.ref, params.value);
-        onEvent(`填写控件 ${params.ref}`);
         return { content: [{ type: "text", text: "Field filled" }], details: { ref: params.ref } };
       },
     }),
@@ -105,7 +106,6 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         await browser.click(params.ref);
-        onEvent(`点击控件 ${params.ref}`);
         return { content: [{ type: "text", text: "Element clicked" }], details: { ref: params.ref } };
       },
     }),
@@ -121,7 +121,6 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         await browser.selectOption(params.ref, params.value);
-        onEvent(`选择控件 ${params.ref}`);
         return { content: [{ type: "text", text: "Option selected" }], details: { ref: params.ref } };
       },
     }),
@@ -137,7 +136,6 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         await browser.press(params.key, params.ref);
-        onEvent(`按键 ${params.key}`);
         return { content: [{ type: "text", text: "Key pressed" }], details: { key: params.key, ref: params.ref } };
       },
     }),
@@ -192,11 +190,9 @@ export function createBrowserTools(
             (sourceUrl) => browser.blockingReasonFor(sourceUrl),
           );
         } catch (error) {
-          onEvent(`结构化提交被拒绝：${error instanceof Error ? error.message : String(error)}`);
           throw error;
         }
         submission = params;
-        onEvent(`结构化结果已提交：${params.status}`);
         return {
           content: [{ type: "text", text: `Tracking result accepted: ${params.status}` }],
           details: params,

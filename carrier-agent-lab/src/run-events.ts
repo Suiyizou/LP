@@ -12,11 +12,27 @@ export type SafeTraceValue = string | number | boolean | null | SafeTraceValue[]
   [key: string]: SafeTraceValue;
 };
 
+export type RunEventOutcome = "RUNNING" | "SUCCESS" | "ERROR";
+
+export interface RunEventAttachment {
+  type: "SCREENSHOT";
+  artifactId: string;
+  label: string;
+  mimeType: "image/jpeg";
+}
+
 export interface RunEventInput {
   message: string;
   type?: RunEventType;
+  turn?: number;
+  decisionSummary?: string;
   toolName?: string;
   toolCallId?: string;
+  toolInput?: SafeTraceValue;
+  toolOutput?: SafeTraceValue;
+  durationMs?: number;
+  outcome?: RunEventOutcome;
+  attachments?: RunEventAttachment[];
   status?: string;
   data?: SafeTraceValue;
 }
@@ -29,6 +45,7 @@ const RAW_PAGE_KEY = /^(?:content|data|image|html|dom|visibleText|elements|frame
 const BASE64_LIKE = /(?:data:image\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/]{96,}={0,2}/gi;
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+/-]{12,}/gi;
 const NAMED_SECRET = /\b(password|passwd|secret|token|authorization|cookie|credential|api[-_]?key)\s*[:=]\s*([^\s,;]+)/gi;
+const SAFE_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jpg$/i;
 
 export function sanitizeTraceText(value: unknown, maxLength = 800): string {
   let text = typeof value === "string" ? value : value instanceof Error ? value.message : String(value);
@@ -45,12 +62,22 @@ export function sanitizeTraceText(value: unknown, maxLength = 800): string {
 }
 
 export function sanitizeTraceData(value: unknown, depth = 0): SafeTraceValue {
+  return sanitizeTraceDataInternal(value, depth, []);
+}
+
+function sanitizeTraceDataInternal(
+  value: unknown,
+  depth: number,
+  sensitiveValues: readonly string[],
+): SafeTraceValue {
   if (depth > 4) return "[内容已截断]";
   if (value === null || typeof value === "boolean") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
-  if (typeof value === "string") return sanitizeTraceText(value, 500);
-  if (Array.isArray(value)) return value.slice(0, 20).map((entry) => sanitizeTraceData(entry, depth + 1));
-  if (typeof value !== "object") return sanitizeTraceText(value, 200);
+  if (typeof value === "string") return redactSensitiveText(value, sensitiveValues, 500);
+  if (Array.isArray(value)) {
+    return value.slice(0, 20).map((entry) => sanitizeTraceDataInternal(entry, depth + 1, sensitiveValues));
+  }
+  if (typeof value !== "object") return redactSensitiveText(value, sensitiveValues, 200);
   const output: Record<string, SafeTraceValue> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
     if (SECRET_KEY.test(key)) {
@@ -58,30 +85,28 @@ export function sanitizeTraceData(value: unknown, depth = 0): SafeTraceValue {
     } else if (RAW_PAGE_KEY.test(key)) {
       output[key] = "[页面/媒体原始内容已隐藏]";
     } else {
-      output[key] = sanitizeTraceData(entry, depth + 1);
+      output[key] = sanitizeTraceDataInternal(entry, depth + 1, sensitiveValues);
     }
   }
   return output;
 }
 
-export function publicAssistantText(message: unknown): string | null {
-  if (!message || typeof message !== "object") return null;
-  const candidate = message as { role?: unknown; content?: unknown };
-  if (candidate.role !== "assistant") return null;
-  if (typeof candidate.content === "string") {
-    const text = sanitizeTraceText(candidate.content, 1200).trim();
-    return text || null;
+export function sanitizeRunAttachment(value: unknown): RunEventAttachment | null {
+  const input = asRecord(value);
+  if (input.type !== "SCREENSHOT"
+    || typeof input.artifactId !== "string"
+    || !SAFE_ARTIFACT_ID.test(input.artifactId)
+    || input.mimeType !== "image/jpeg") {
+    return null;
   }
-  if (!Array.isArray(candidate.content)) return null;
-  const text = candidate.content
-    .filter((part): part is { type: "text"; text: string } => Boolean(part)
-      && typeof part === "object"
-      && (part as { type?: unknown }).type === "text"
-      && typeof (part as { text?: unknown }).text === "string")
-    .map((part) => part.text)
-    .join("\n")
-    .trim();
-  return text ? sanitizeTraceText(text, 1200) : null;
+  return {
+    type: "SCREENSHOT",
+    artifactId: input.artifactId,
+    // Labels are deliberately generic. Model-provided labels can contain a
+    // shipment reference and must never become public artifact metadata.
+    label: "浏览器页面截图",
+    mimeType: "image/jpeg",
+  };
 }
 
 export function summarizeToolCall(toolName: string, args: unknown): SafeTraceValue {
@@ -98,7 +123,7 @@ export function summarizeToolCall(toolName: string, args: unknown): SafeTraceVal
     case "browser_press":
       return { ref: safeRef(input.ref), key: sanitizeTraceText(input.key, 40) };
     case "browser_screenshot":
-      return { label: sanitizeTraceText(input.label ?? "page", 60), media: "[截图内容不写入轨迹]" };
+      return { capture: "当前浏览器可见区域", media: "[截图内容通过受保护附件提供]" };
     case "browser_scroll":
       return { deltaY: finiteNumber(input.deltaY) };
     case "browser_wait":
@@ -106,16 +131,23 @@ export function summarizeToolCall(toolName: string, args: unknown): SafeTraceVal
     case "submit_tracking_result":
       return submissionSummary(input);
     default:
-      return sanitizeTraceData(args);
+      // Unknown extensions do not get a permissive fallback: their argument
+      // schema has not been reviewed for identifiers or credentials.
+      return { parameters: "[未审核工具参数已隐藏]" };
   }
 }
 
-export function summarizeToolResult(toolName: string, result: unknown, isError: boolean): SafeTraceValue {
+export function summarizeToolResult(
+  toolName: string,
+  result: unknown,
+  isError: boolean,
+  sensitiveValues: readonly string[] = [],
+): SafeTraceValue {
   const resultRecord = asRecord(result);
   const details = asRecord(resultRecord.details);
   const base: Record<string, SafeTraceValue> = { success: !isError };
   if (isError) {
-    base.error = safeToolError(resultRecord);
+    base.error = redactSensitiveText(rawToolError(resultRecord), sensitiveValues, 300);
     return base;
   }
   switch (toolName) {
@@ -124,18 +156,49 @@ export function summarizeToolResult(toolName: string, result: unknown, isError: 
       return {
         ...base,
         url: safeUrl(details.url),
-        title: sanitizeTraceText(details.title ?? "", 160),
+        title: redactSensitiveText(details.title ?? "", sensitiveValues, 160),
         elementCount: finiteNumber(details.elementCount),
         challengeDetected: Boolean(details.challengeDetected),
         blockingReason: details.blockingReason == null ? null : sanitizeTraceText(details.blockingReason, 120),
       };
     case "browser_screenshot":
-      return { ...base, url: safeUrl(details.url), media: "[截图内容不写入轨迹]" };
+      return { ...base, captured: true, media: "[截图内容通过受保护附件提供]" };
     case "submit_tracking_result":
       return { ...base, ...submissionSummary(details) };
     default:
       return base;
   }
+}
+
+export function toolResultAttachments(toolName: string, result: unknown): RunEventAttachment[] {
+  if (toolName !== "browser_screenshot") return [];
+  const details = asRecord(asRecord(result).details);
+  const attachment = sanitizeRunAttachment({
+    type: "SCREENSHOT",
+    artifactId: details.artifactId,
+    label: details.label,
+    mimeType: details.mimeType,
+  });
+  return attachment ? [attachment] : [];
+}
+
+export function redactSensitiveText(value: unknown, sensitiveValues: readonly string[], maxLength = 800): string {
+  // Sanitize slightly beyond the public boundary so a sensitive value crossing
+  // the truncation edge is redacted as a whole instead of leaking a prefix.
+  let text = sanitizeTraceText(value, maxLength + 4096);
+  for (const candidate of sensitiveValues) {
+    const secret = candidate.trim();
+    if (secret.length < 4) continue;
+    text = text.replace(new RegExp(escapeRegExp(secret), "gi"), "[业务标识已隐藏]");
+  }
+  return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
+}
+
+export function sanitizeTraceDataWithRedactions(
+  value: unknown,
+  sensitiveValues: readonly string[],
+): SafeTraceValue {
+  return sanitizeTraceDataInternal(value, 0, sensitiveValues);
 }
 
 function submissionSummary(value: Record<string, unknown>): Record<string, SafeTraceValue> {
@@ -147,9 +210,8 @@ function submissionSummary(value: Record<string, unknown>): Record<string, SafeT
   };
 }
 
-function safeToolError(value: Record<string, unknown>): string {
-  const candidate = value.error ?? value.errorMessage ?? value.message ?? "工具执行失败";
-  return sanitizeTraceText(candidate, 300);
+function rawToolError(value: Record<string, unknown>): unknown {
+  return value.error ?? value.errorMessage ?? value.message ?? "工具执行失败";
 }
 
 function safeRef(value: unknown): string {
@@ -163,14 +225,17 @@ function safeUrl(value: unknown): string {
     const url = new URL(value);
     url.username = "";
     url.password = "";
-    // Query strings and fragments frequently carry booking references, session
-    // identifiers, or signed navigation state; none belong in the public trace.
-    url.search = "";
-    url.hash = "";
-    return sanitizeTraceText(url.toString(), 500);
+    // Paths, query strings and fragments can all carry booking references,
+    // session identifiers, or signed state. The origin is enough for an audit
+    // trail to identify which public carrier site was used.
+    return sanitizeTraceText(`${url.origin}/`, 500);
   } catch {
-    return sanitizeTraceText(value, 500);
+    return "[无效网址已隐藏]";
   }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function finiteNumber(value: unknown): number | null {

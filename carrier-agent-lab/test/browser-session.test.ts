@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { BrowserSession } from "../src/browser/browser-session.js";
@@ -156,6 +156,9 @@ test("real browser adapter fills, clicks, reads DOM, and captures visual evidenc
   const screenshot = await browser.screenshot("fixture-result");
   assert.equal(screenshot.mimeType, "image/jpeg");
   assert(screenshot.data.length > 1000);
+  assert.match(screenshot.artifactId, /^[0-9a-f-]{36}\.jpg$/);
+  assert.equal(basename(screenshot.path), screenshot.artifactId);
+  assert.doesNotMatch(screenshot.artifactId, /fixture-result/);
   const toolSet = createBrowserTools(browser, () => undefined, {
     reference: "OOLU1234567890",
     referenceType: "BOOKING",
@@ -170,6 +173,8 @@ test("real browser adapter fills, clicks, reads DOM, and captures visual evidenc
     {} as never,
   );
   assert(visualResult.content.some((content) => content.type === "image" && content.data.length > 1000));
+  for (let index = 0; index < 10; index += 1) await browser.screenshot(`bounded-${index}`);
+  await assert.rejects(browser.screenshot("over-limit"), /Screenshot limit reached \(12 per run\)/);
   const submitTool = toolSet.tools.find((tool) => tool.name === "submit_tracking_result");
   assert(submitTool);
   const submission = {

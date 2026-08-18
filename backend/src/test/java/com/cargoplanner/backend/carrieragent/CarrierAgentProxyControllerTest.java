@@ -48,6 +48,8 @@ class CarrierAgentProxyControllerTest {
     when(service.createRun(eq(actor), any(JsonNode.class)))
         .thenReturn(ResponseEntity.accepted().body(queued));
     when(service.getRun(actor, runId)).thenReturn(ResponseEntity.ok(running));
+    when(service.getArtifact(actor, runId, "trace.jpg"))
+        .thenReturn(ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body(new byte[] {1, 2, 3}));
     when(service.cancelRun(actor, runId)).thenReturn(ResponseEntity.ok(cancelled));
 
     mvc.perform(get("/api/business/carrier-agent/health")
@@ -68,6 +70,9 @@ class CarrierAgentProxyControllerTest {
             .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.state").value("RUNNING"));
+    mvc.perform(get("/api/business/carrier-agent/runs/{runId}/artifacts/{artifactId}", runId, "trace.jpg")
+            .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor))
+        .andExpect(status().isOk());
     mvc.perform(delete("/api/business/carrier-agent/runs/{runId}", runId)
             .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, actor))
         .andExpect(status().isOk())
@@ -77,6 +82,7 @@ class CarrierAgentProxyControllerTest {
     verify(service).carriers(actor);
     verify(service).createRun(actor, request);
     verify(service).getRun(actor, runId);
+    verify(service).getArtifact(actor, runId, "trace.jpg");
     verify(service).cancelRun(actor, runId);
   }
 }

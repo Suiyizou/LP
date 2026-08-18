@@ -23,6 +23,7 @@ import org.springframework.web.client.RestClientException;
 public class CarrierAgentClient {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
   private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+  private static final int MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
   private static final long DEFAULT_CONNECT_TIMEOUT_MS = 3_000;
   private static final long DEFAULT_READ_TIMEOUT_MS = 15_000;
 
@@ -78,6 +79,32 @@ public class CarrierAgentClient {
     return exchange(HttpMethod.DELETE, "/api/runs/{runId}", null, runId);
   }
 
+  public ResponseEntity<byte[]> getArtifact(String runId, String artifactId) {
+    try {
+      return restClient.get()
+          .uri("/api/runs/{runId}/artifacts/{artifactId}", runId, artifactId)
+          .exchange((outgoingRequest, response) -> {
+            byte[] body = readBytes(response.getBody(), MAX_ARTIFACT_BYTES);
+            MediaType contentType = response.getHeaders().getContentType();
+            if (response.getStatusCode().is2xxSuccessful() && !allowedArtifactType(contentType)) {
+              throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent returned an invalid artifact type");
+            }
+            ResponseEntity.BodyBuilder builder = ResponseEntity.status(response.getStatusCode());
+            if (contentType != null) builder.contentType(contentType);
+            return builder.body(body);
+          });
+    } catch (ApiException error) {
+      throw error;
+    } catch (ResourceAccessException error) {
+      if (hasCause(error, SocketTimeoutException.class)) {
+        throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "Carrier agent artifact request timed out");
+      }
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent is unavailable");
+    } catch (RestClientException error) {
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent returned an invalid artifact response");
+    }
+  }
+
   private ResponseEntity<JsonNode> exchange(
       HttpMethod method,
       String path,
@@ -106,10 +133,7 @@ public class CarrierAgentClient {
   }
 
   private JsonNode readJson(java.io.InputStream body) throws IOException {
-    byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
-    if (bytes.length > MAX_RESPONSE_BYTES) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent response is too large");
-    }
+    byte[] bytes = readBytes(body, MAX_RESPONSE_BYTES);
     if (bytes.length == 0) return NullNode.getInstance();
     try {
       JsonNode parsed = OBJECT_MAPPER.readTree(bytes);
@@ -117,6 +141,20 @@ public class CarrierAgentClient {
     } catch (IOException error) {
       throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent returned non-JSON content");
     }
+  }
+
+  private byte[] readBytes(java.io.InputStream body, int maximumBytes) throws IOException {
+    byte[] bytes = body.readNBytes(maximumBytes + 1);
+    if (bytes.length > maximumBytes) {
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Carrier agent response is too large");
+    }
+    return bytes;
+  }
+
+  private boolean allowedArtifactType(MediaType contentType) {
+    if (contentType == null || !"image".equalsIgnoreCase(contentType.getType())) return false;
+    String subtype = contentType.getSubtype().toLowerCase(java.util.Locale.ROOT);
+    return "jpeg".equals(subtype) || "png".equals(subtype) || "webp".equals(subtype);
   }
 
   private static String normalizeBaseUrl(String value) {

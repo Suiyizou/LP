@@ -52,6 +52,15 @@ public class CarrierAgentProxyController {
     return service.getRun(actor, runId);
   }
 
+  @GetMapping("/runs/{runId}/artifacts/{artifactId}")
+  public ResponseEntity<byte[]> getArtifact(
+      @PathVariable String runId,
+      @PathVariable String artifactId,
+      @RequestAttribute(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE) AuthenticatedUser actor
+  ) {
+    return service.getArtifact(actor, runId, artifactId);
+  }
+
   @DeleteMapping("/runs/{runId}")
   public ResponseEntity<JsonNode> cancelRun(
       @PathVariable String runId,

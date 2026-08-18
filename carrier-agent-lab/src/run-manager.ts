@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { LabConfig } from "./config.js";
 import type { TrackingRequest, TrackingResult } from "./contracts.js";
 import {
-  sanitizeTraceData,
+  sanitizeRunAttachment,
+  sanitizeTraceDataWithRedactions,
   sanitizeTraceText,
+  redactSensitiveText,
+  type RunEventAttachment,
   type RunEventInput,
+  type RunEventOutcome,
   type RunEventType,
   type RunEventUpdate,
   type SafeTraceValue,
@@ -18,8 +24,15 @@ export interface RunEvent {
   message: string;
   type: RunEventType;
   sequence: number;
+  turn?: number;
+  decisionSummary?: string;
   toolName?: string;
   toolCallId?: string;
+  toolInput?: SafeTraceValue;
+  toolOutput?: SafeTraceValue;
+  durationMs?: number;
+  outcome?: RunEventOutcome;
+  attachments?: RunEventAttachment[];
   status?: string;
   data?: SafeTraceValue;
 }
@@ -175,7 +188,7 @@ export class RunManager {
       if (current?.state === "CANCELLED" || timedOut) return;
       this.update(id, (current) => {
         current.state = "FAILED";
-        current.error = sanitizeTraceText(error, 1000);
+        current.error = redactSensitiveText(error, [current.request.reference], 1000);
         this.appendEvent(current, {
           type: "ERROR",
           message: `任务失败：${current.error}`,
@@ -193,21 +206,51 @@ export class RunManager {
     if (!record) return;
     record.updatedAt = new Date().toISOString();
     callback(record);
-    if (record.events.length > 100) record.events.splice(0, record.events.length - 100);
+    if (record.events.length > 100) {
+      const removed = record.events.splice(0, record.events.length - 100);
+      for (const attachment of removed.flatMap((event) => event.attachments ?? [])) {
+        void rm(join(this.config.rootDir, "artifacts", record.id, attachment.artifactId), { force: true })
+          .catch(() => undefined);
+      }
+    }
   }
 
   private appendEvent(record: RunRecord, update: RunEventUpdate): void {
     const input: RunEventInput = typeof update === "string" ? { message: update } : update;
+    const sensitiveValues = [record.request.reference];
     const event: RunEvent = {
       at: record.updatedAt,
-      message: sanitizeTraceText(input.message, 1200),
+      message: redactSensitiveText(input.message, sensitiveValues, 1200),
       type: input.type ?? "SYSTEM",
       sequence: (record.events.at(-1)?.sequence ?? 0) + 1,
     };
+    const turn = input.turn;
+    if (typeof turn === "number" && Number.isInteger(turn) && turn > 0) event.turn = turn;
+    if (input.decisionSummary) {
+      event.decisionSummary = redactSensitiveText(input.decisionSummary, sensitiveValues, 360);
+    }
     if (input.toolName) event.toolName = sanitizeTraceText(input.toolName, 100);
     if (input.toolCallId) event.toolCallId = sanitizeTraceText(input.toolCallId, 160);
+    if (input.toolInput !== undefined) {
+      event.toolInput = sanitizeTraceDataWithRedactions(input.toolInput, sensitiveValues);
+    }
+    if (input.toolOutput !== undefined) {
+      event.toolOutput = sanitizeTraceDataWithRedactions(input.toolOutput, sensitiveValues);
+    }
+    if (typeof input.durationMs === "number" && Number.isFinite(input.durationMs) && input.durationMs >= 0) {
+      event.durationMs = Math.min(Math.round(input.durationMs), 24 * 60 * 60 * 1000);
+    }
+    const outcome = input.outcome;
+    if (outcome === "RUNNING" || outcome === "SUCCESS" || outcome === "ERROR") event.outcome = outcome;
+    if (input.attachments) {
+      const attachments = input.attachments
+        .slice(0, 8)
+        .map((attachment) => sanitizeRunAttachment(attachment))
+        .filter((attachment): attachment is RunEventAttachment => attachment !== null);
+      if (attachments.length > 0) event.attachments = attachments;
+    }
     if (input.status) event.status = sanitizeTraceText(input.status, 80);
-    if (input.data !== undefined) event.data = sanitizeTraceData(input.data);
+    if (input.data !== undefined) event.data = sanitizeTraceDataWithRedactions(input.data, sensitiveValues);
     record.events.push(event);
   }
 
@@ -216,6 +259,10 @@ export class RunManager {
     const removable = [...this.runs.values()]
       .filter((record) => !["QUEUED", "RUNNING"].includes(record.state))
       .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
-    for (const record of removable.slice(0, this.runs.size - 100)) this.runs.delete(record.id);
+    for (const record of removable.slice(0, this.runs.size - 100)) {
+      this.runs.delete(record.id);
+      void rm(join(this.config.rootDir, "artifacts", record.id), { recursive: true, force: true })
+        .catch(() => undefined);
+    }
   }
 }

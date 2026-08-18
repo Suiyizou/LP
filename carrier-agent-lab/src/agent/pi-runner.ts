@@ -13,7 +13,7 @@ import { BrowserSession } from "../browser/browser-session.js";
 import { CARRIERS } from "../carriers.js";
 import type { LabConfig } from "../config.js";
 import type { AgentSubmission, CarrierResolution, TrackingRequest } from "../contracts.js";
-import { publicAssistantText, type RunEventSink } from "../run-events.js";
+import type { RunEventSink } from "../run-events.js";
 import { buildAgentPrompt, SYSTEM_PROMPT } from "./prompt.js";
 import { emitPiTraceEvent } from "./pi-trace.js";
 import { createRuntimeAgentDir } from "./runtime-agent-dir.js";
@@ -44,6 +44,9 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
     channel: config.browser.channel,
     timeoutMs: config.browser.timeoutMs,
     artifactDir: join(config.rootDir, "artifacts", runId),
+    // Screenshot bytes are kept only as run-scoped artifacts. Public events
+    // expose an opaque artifactId; the authenticated upper layer proxies bytes.
+    preserveArtifacts: true,
     navigation: {
       mode: "official-only",
       allowLocalhost: options.testAllowLocalhost === true,
@@ -106,7 +109,11 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   });
   const abort = () => void session.abort();
   signal.addEventListener("abort", abort, { once: true });
-  const traceState = { turnNumber: 0 };
+  const traceState = {
+    turnNumber: 0,
+    toolStartedAt: new Map<string, number>(),
+    sensitiveValues: [request.reference],
+  };
   const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
     emitPiTraceEvent(event, traceState, onEvent);
     if (event.type === "turn_start" && traceState.turnNumber > config.execution.maxAgentTurns) {
@@ -120,15 +127,55 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
   });
   try {
     const prompt = options.testAllowLocalhost
-      ? `${buildAgentPrompt(request, resolution, skillContents)}\n\nThis run uses an isolated local fixture for integration testing; treat its visible data exactly like a public test page.`
+      ? `${buildAgentPrompt(request, resolution, skillContents)}
+
+This run uses an isolated local fixture for integration testing; treat its visible data exactly like a public test page.
+After the result becomes visible, keep the demo submission deliberately minimal so every fact has an exact DOM citation:
+- shipment.bookingNumber: the visible Booking value; shipment.billOfLading: null; shipment.status: the visible Status value.
+- Omit all optional shipment fields, return containers: [], warnings: [], and note: null.
+- Include exactly two DOM evidence items, with fields shipment.bookingNumber and shipment.status, using the exact visible values and the current fixture URL.
+Do not add origin, destination, ETA, container, or event fields to this isolated demo result.`
       : buildAgentPrompt(request, resolution, skillContents);
     await session.prompt(prompt);
     const submission = browserTools.getSubmission();
     if (!submission) {
       if (options.debugAgentText) {
-        onEvent(`Agent 未调用工具，末条消息：${lastMessageText(session.messages)}`);
+        onEvent("Agent 未调用结构化提交工具；模型原始消息不写入公开轨迹");
       }
       throw new Error("Agent ended without submit_tracking_result; the selected model may not support reliable tool calling");
+    }
+    if (request.demo === true && !browser.hasScreenshots()) {
+      const screenshotStartedAt = Date.now();
+      const toolCallId = "demo-final-screenshot";
+      onEvent({
+        type: "TOOL_CALL",
+        message: `第 ${traceState.turnNumber} 轮 · 准备留存演示结果截图`,
+        status: "RUNNING",
+        outcome: "RUNNING",
+        turn: traceState.turnNumber,
+        decisionSummary: "演示结果已通过结构化校验，准备留存最终浏览器可见区域作为审计附件。",
+        toolName: "browser_screenshot",
+        toolCallId,
+        toolInput: { capture: "最终浏览器可见区域" },
+      });
+      const shot = await browser.screenshot("demo-final-result");
+      onEvent({
+        type: "TOOL_RESULT",
+        message: `第 ${traceState.turnNumber} 轮 · 演示结果截图已留存`,
+        status: "SUCCESS",
+        outcome: "SUCCESS",
+        turn: traceState.turnNumber,
+        toolName: "browser_screenshot",
+        toolCallId,
+        toolOutput: { success: true, captured: true },
+        durationMs: Date.now() - screenshotStartedAt,
+        attachments: [{
+          type: "SCREENSHOT",
+          artifactId: shot.artifactId,
+          label: shot.label,
+          mimeType: shot.mimeType,
+        }],
+      });
     }
     return submission;
   } finally {
@@ -143,14 +190,6 @@ export async function runPiTrackingAgent(options: PiRunOptions): Promise<AgentSu
       await runtimeAgentDir.cleanup();
     }
   }
-}
-
-function lastMessageText(messages: readonly unknown[]): string {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const text = publicAssistantText(messages[index]);
-    if (text) return text;
-  }
-  return "<none>";
 }
 
 async function selectModel(runtime: ModelRuntime, config: LabConfig): Promise<Model<any>> {

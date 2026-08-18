@@ -13,6 +13,9 @@ export interface LabConfig {
     runTimeoutMs: number;
     maxAgentTurns: number;
   };
+  artifacts: {
+    ttlMs: number;
+  };
   browser: {
     headless: boolean;
     allowHeaded: boolean;
@@ -63,6 +66,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
       runTimeoutMs: positiveInteger(env.TRACKING_RUN_TIMEOUT_MS, 300_000),
       maxAgentTurns: positiveInteger(env.TRACKING_MAX_AGENT_TURNS, 12),
     },
+    artifacts: {
+      ttlMs: boundedInteger(env.TRACKING_ARTIFACT_TTL_HOURS, 24, 1, 7 * 24) * 60 * 60 * 1000,
+    },
     browser: {
       headless: booleanValue(env.TRACKING_BROWSER_HEADLESS, false),
       allowHeaded: booleanValue(env.TRACKING_BROWSER_ALLOW_HEADED, true),
@@ -84,6 +90,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LabConfig {
 function positiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function boundedInteger(value: string | undefined, fallback: number, minimum: number, maximum: number): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) return fallback;
+  return Math.max(minimum, Math.min(maximum, parsed));
 }
 
 function booleanValue(value: string | undefined, fallback: boolean): boolean {

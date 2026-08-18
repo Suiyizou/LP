@@ -65,7 +65,7 @@ async function executeDemo(options: ExecuteOptions): Promise<TrackingResult> {
       type: "SYSTEM",
       message: `演示路由：${resolution.carrierName}`,
       status: "DEMO_READY",
-      data: { reference: request.reference, referenceType: request.referenceType ?? "BOOKING" },
+      data: { reference: "[演示业务标识已隐藏]", referenceType: request.referenceType ?? "BOOKING" },
     });
     const submission = await runPiTrackingAgent({
       ...options,

@@ -1,11 +1,11 @@
-# Test results — 2026-08-16
+# Test results — 2026-08-18
 
 ## Automated module tests
 
 - `npm run build`: passed.
-- `npm test`: 15/15 passed.
+- `npm test`: 46/46 passed.
 - Compiled production start plus `GET /api/health` and preview-page fetch: passed.
-- Covered deployment defaults, source/compiled root resolution, finite FIFO queue and `429` overflow, headed-mode rejection, carrier routing, numeric-booking ambiguity, COSCO delegation, schema validation, pi skill discovery, HTTP API, real Chromium DOM handles, form fill, click, blocked-page recognition, screenshot capture, and image tool content.
+- Covered deployment defaults, bounded artifact TTL configuration, startup cleanup across process restarts, source/compiled root resolution, finite FIFO queue and `429` overflow, headed-mode rejection, carrier routing, numeric-booking ambiguity, COSCO delegation, schema validation, pi skill discovery, HTTP API, real Chromium DOM handles, form fill, click, blocked-page recognition, screenshot capture/limits, image tool content, rich-event redaction, attachment ownership, traversal rejection, 5 MB serving limits, concurrent artifact deletion, and deletion of bytes when attachment events are truncated.
 
 ## Complete pi Agent fixture
 

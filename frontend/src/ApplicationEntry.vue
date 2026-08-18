@@ -12,7 +12,7 @@ import SystemWaitOverlay from "./components/SystemWaitOverlay.vue";
 import { t } from "./i18n";
 
 const route = useRoute();
-const operationsRoutes = new Set(["workbenches", "carrier-agent", "customers", "admin"]);
+const operationsRoutes = new Set(["workbenches", "customers", "admin"]);
 const loadingSurface = {
   name: "LoadingApplicationSurface",
   inheritAttrs: false,

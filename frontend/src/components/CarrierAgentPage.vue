@@ -131,7 +131,6 @@
               <button v-if="pollingPaused" class="agent-secondary" type="button" @click="retryPoll">
                 {{ t("carrierAgent.retryStatus") }}
               </button>
-              <a :href="embeddedAgentWorkbenchUrl" target="_blank" rel="noopener noreferrer">{{ t("carrierAgent.openClassic") }}</a>
             </div>
           </form>
         </article>
@@ -141,12 +140,113 @@
             <span><small>02</small><strong>{{ t("carrierAgent.executionTitle") }}</strong></span>
             <b class="agent-state-badge" :data-state="run?.state || 'IDLE'" role="status" aria-live="polite" aria-atomic="true">{{ run?.state || "IDLE" }}</b>
           </div>
-          <ol v-if="run?.events?.length" class="agent-events">
-            <li v-for="event in run.events" :key="`${event.at}-${event.message}`">
-              <time>{{ formatTime(event.at) }}</time>
-              <span>{{ event.message }}</span>
-            </li>
-          </ol>
+          <template v-if="auditEvents.length">
+            <div class="agent-audit-overview" :aria-label="t('carrierAgent.auditOverview')">
+              <dl>
+                <div v-for="item in auditStats" :key="item.label">
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+              <p>{{ t("carrierAgent.auditPublicOnly") }}</p>
+            </div>
+
+            <ol class="agent-events">
+              <li v-for="event in auditEvents" :key="event.key">
+                <div class="agent-event-rail">
+                  <time>{{ formatTime(event.at) }}</time>
+                  <i aria-hidden="true"></i>
+                </div>
+                <article class="agent-audit-card" :data-tone="event.tone">
+                  <header>
+                    <div class="agent-audit-title">
+                      <span>{{ event.kindLabel }}</span>
+                      <small v-if="event.turnLabel">{{ event.turnLabel }}</small>
+                      <strong>{{ event.title }}</strong>
+                    </div>
+                    <div class="agent-audit-meta">
+                      <b v-if="event.status" :data-tone="event.tone">{{ event.status }}</b>
+                      <time v-if="event.duration">{{ event.duration }}</time>
+                    </div>
+                  </header>
+
+                  <div v-if="event.summary" class="agent-audit-summary">
+                    <strong v-if="event.hasDecisionSummary">{{ t("carrierAgent.auditDecision") }}</strong>
+                    <p>{{ event.summary }}</p>
+                  </div>
+
+                  <dl v-if="event.tool || event.callId" class="agent-audit-tool">
+                    <div v-if="event.tool">
+                      <dt>{{ t("carrierAgent.auditTool") }}</dt>
+                      <dd><code>{{ event.tool }}</code></dd>
+                    </div>
+                    <div v-if="event.callId">
+                      <dt>{{ t("carrierAgent.auditCallId") }}</dt>
+                      <dd><code>{{ event.callId }}</code></dd>
+                    </div>
+                  </dl>
+
+                  <div v-if="event.inputDetails.length || event.outputDetails.length" class="agent-audit-details">
+                    <section v-if="event.inputDetails.length">
+                      <h3>{{ t("carrierAgent.auditInput") }}</h3>
+                      <dl>
+                        <div v-for="detail in event.inputDetails" :key="detail.id">
+                          <dt>{{ detail.key }}</dt>
+                          <dd>{{ detail.value }}</dd>
+                        </div>
+                      </dl>
+                    </section>
+                    <section v-if="event.outputDetails.length">
+                      <h3>{{ t("carrierAgent.auditOutput") }}</h3>
+                      <dl>
+                        <div v-for="detail in event.outputDetails" :key="detail.id">
+                          <dt>{{ detail.key }}</dt>
+                          <dd>{{ detail.value }}</dd>
+                        </div>
+                      </dl>
+                    </section>
+                  </div>
+
+                  <section v-if="event.attachments.length" class="agent-audit-attachments">
+                    <h3>{{ t("carrierAgent.auditAttachments") }}</h3>
+                    <ul>
+                      <li v-for="attachment in event.attachments" :key="attachment.key">
+                        <button
+                          v-if="attachment.previewable && attachment.url"
+                          type="button"
+                          @click="openAuditAttachment(attachment)"
+                        >
+                          <img
+                            :src="attachment.url"
+                            :alt="attachment.label"
+                            loading="lazy"
+                            referrerpolicy="no-referrer"
+                          />
+                          <span>{{ attachment.label }}</span>
+                          <small>{{ t("carrierAgent.auditEnlarge") }}</small>
+                        </button>
+                        <button
+                          v-else-if="attachment.previewable && attachment.state === 'failed'"
+                          class="agent-audit-attachment-state agent-audit-attachment-retry"
+                          data-state="failed"
+                          type="button"
+                          @click="retryAuditAttachment(attachment)"
+                        >
+                          <span>{{ attachment.label }}</span>
+                          <small>{{ attachment.stateLabel }}</small>
+                          <b>{{ t("carrierAgent.auditAttachmentRetry") }}</b>
+                        </button>
+                        <div v-else class="agent-audit-attachment-state" :data-state="attachment.state">
+                          <span>{{ attachment.label }}</span>
+                          <small>{{ attachment.stateLabel }}</small>
+                        </div>
+                      </li>
+                    </ul>
+                  </section>
+                </article>
+              </li>
+            </ol>
+          </template>
           <div v-else class="agent-empty">
             <span>↗</span>
             <strong>{{ t("carrierAgent.waitingTitle") }}</strong>
@@ -214,6 +314,30 @@
       </article>
     </section>
   </main>
+
+  <Teleport to="body">
+    <div
+      v-if="previewAttachment"
+      class="agent-audit-lightbox"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('carrierAgent.auditScreenshotPreview')"
+      @click.self="closeAuditAttachment"
+    >
+      <section>
+        <header>
+          <div>
+            <small>{{ t("carrierAgent.auditScreenshot") }}</small>
+            <strong>{{ previewAttachment.label }}</strong>
+          </div>
+          <button type="button" :aria-label="t('carrierAgent.auditClosePreview')" @click="closeAuditAttachment">
+            {{ t("carrierAgent.auditClose") }}
+          </button>
+        </header>
+        <img :src="previewAttachment.url" :alt="previewAttachment.label" referrerpolicy="no-referrer" />
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <script setup>
@@ -224,6 +348,7 @@ import { markApiErrorHandled } from "../services/apiClient";
 import {
   cancelCarrierAgentRun,
   createCarrierAgentRun,
+  fetchCarrierAgentArtifact,
   fetchCarrierAgentHealth,
   fetchCarrierAgentRun
 } from "../services/carrierAgentApi";
@@ -237,6 +362,13 @@ const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 const { t } = useI18n();
 const POLL_RETRY_LIMIT = 4;
 const POLL_RETRY_BASE_MS = 1_500;
+const PRIVATE_EVENT_PATTERN = /chain[\s_.-]*of[\s_.-]*thought|hidden[\s_.-]*reasoning|private[\s_.-]*reasoning|internal[\s_.-]*reasoning|thinking[\s_.-]*trace/i;
+const SENSITIVE_KEY_PATTERN = /password|passwd|passcode|secret|token|authorization|cookie|session|credential|api[\s_.-]*key|captcha|otp|email|phone|address/i;
+const REFERENCE_KEY_PATTERN = /reference|booking|bill[\s_.-]*of[\s_.-]*lading|container|(?:^|[_.-])b\/?l(?:$|[_.-])|tracking[\s_.-]*(?:number|no)/i;
+const BASE64_PAYLOAD_PATTERN = /[A-Za-z0-9+/]{240,}={0,2}/;
+const MAX_AUDIT_DETAILS = 8;
+const MAX_AUDIT_ATTACHMENTS = 6;
+const ARTIFACT_RETRY_DELAYS_MS = [1_500, 3_000, 6_000];
 
 const form = reactive({
   carrier: "AUTO",
@@ -252,8 +384,16 @@ const submitting = ref(false);
 const cancelling = ref(false);
 const pollingPaused = ref(false);
 const pollFailureCount = ref(0);
+const previewAttachment = ref(null);
+const artifactPreviewUrls = reactive({});
+const artifactFailures = reactive({});
+const artifactRetryPending = reactive({});
+const artifactLoadKeys = new Set();
+const artifactRetryCounts = new Map();
+const artifactRetryTimers = new Map();
 let pollTimer = null;
 let runEpoch = 0;
+let artifactEpoch = 0;
 
 const carrierOptions = computed(() => [
   { value: "AUTO", label: t("carrierAgent.autoCarrier") },
@@ -275,12 +415,12 @@ const carrierOptions = computed(() => [
 const activeRun = computed(() => ["QUEUED", "RUNNING"].includes(run.value?.state));
 const busy = computed(() => submitting.value || cancelling.value || activeRun.value);
 const result = computed(() => run.value?.result || null);
-const rawResult = computed(() => JSON.stringify(result.value, null, 2));
+const auditEvents = computed(() => normalizeAuditEvents(run.value?.events, run.value?.id));
+const auditStats = computed(() => buildAuditStats(auditEvents.value, run.value));
+const rawResult = computed(() => JSON.stringify(redactAuditTree(result.value), null, 2) || "{}");
 const displayName = computed(() => props.currentUser?.displayName || props.currentUser?.username || t("portal.operator"));
 const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase());
 const roleLabel = computed(() => props.currentUser?.role === "ADMIN" ? t("portal.roleAdmin") : t("portal.roleBusiness"));
-const trackingWorkbenchUrl = import.meta.env.VITE_TRACKING_WORKBENCH_URL || "/tracking/";
-const embeddedAgentWorkbenchUrl = computed(() => carrierAgentUrl(trackingWorkbenchUrl));
 const routeSummary = computed(() => {
   const shipment = result.value?.shipment;
   if (!shipment?.origin && !shipment?.destination) return "—";
@@ -291,10 +431,15 @@ const vesselVoyage = computed(() => {
   return [shipment?.vessel, shipment?.voyage].filter(Boolean).join(" / ") || "—";
 });
 
-onMounted(checkHealth);
+onMounted(() => {
+  checkHealth();
+  window.addEventListener("keydown", handleAuditKeydown);
+});
 onUnmounted(() => {
   runEpoch += 1;
   window.clearTimeout(pollTimer);
+  window.removeEventListener("keydown", handleAuditKeydown);
+  clearArtifactPreviews();
 });
 
 async function checkHealth() {
@@ -313,7 +458,7 @@ async function startRun() {
   errorMessage.value = "";
   pollFailureCount.value = 0;
   pollingPaused.value = false;
-  run.value = null;
+  replaceRun(null);
   submitting.value = true;
   const epoch = ++runEpoch;
   const payload = {
@@ -333,7 +478,7 @@ async function startRun() {
   try {
     const nextRun = await createCarrierAgentRun(payload);
     if (epoch !== runEpoch) return;
-    run.value = nextRun;
+    replaceRun(nextRun);
     serviceState.value = "online";
     if (activeRun.value) schedulePoll();
   } catch (error) {
@@ -353,7 +498,7 @@ async function pollRun() {
   try {
     const nextRun = await fetchCarrierAgentRun(runId);
     if (epoch !== runEpoch || run.value?.id !== runId) return;
-    run.value = nextRun;
+    replaceRun(nextRun);
     pollFailureCount.value = 0;
     pollingPaused.value = false;
     errorMessage.value = "";
@@ -389,7 +534,7 @@ async function cancelRun() {
   try {
     const nextRun = await cancelCarrierAgentRun(runId);
     if (epoch !== runEpoch) return;
-    run.value = nextRun;
+    replaceRun(nextRun);
     pollFailureCount.value = 0;
     errorMessage.value = "";
   } catch (error) {
@@ -411,14 +556,511 @@ function retryPoll() {
   schedulePoll(0);
 }
 
-function carrierAgentUrl(baseUrl) {
+function replaceRun(nextRun) {
+  const currentRunId = String(run.value?.id || "");
+  const nextRunId = String(nextRun?.id || "");
+  if (currentRunId && currentRunId !== nextRunId) clearArtifactPreviews();
+  run.value = nextRun;
+  if (nextRun) void hydrateArtifactPreviews(nextRun);
+}
+
+async function hydrateArtifactPreviews(runSnapshot) {
+  const runId = normalizeArtifactSegment(runSnapshot?.id);
+  if (!runId || !Array.isArray(runSnapshot?.events)) return;
+  const epoch = artifactEpoch;
+
+  for (const entry of runSnapshot.events) {
+    if (!entry || typeof entry !== "object" || isPrivateAuditEvent(entry)) continue;
+    const attachments = Array.isArray(entry.attachments) ? entry.attachments : [];
+    for (const attachment of attachments.slice(0, MAX_AUDIT_ATTACHMENTS)) {
+      if (!isPreviewableAttachment(attachment)) continue;
+      const artifactId = normalizeArtifactSegment(attachment?.artifactId)
+        || artifactIdFromAuditUrl(attachment?.url, runId);
+      if (!artifactId) continue;
+      const key = artifactCacheKey(runId, artifactId);
+      if (artifactPreviewUrls[key] || artifactFailures[key] || artifactLoadKeys.has(key) || artifactRetryTimers.has(key)) continue;
+      beginArtifactLoad(runId, artifactId, key, epoch);
+    }
+  }
+}
+
+function beginArtifactLoad(runId, artifactId, key, epoch) {
+  if (epoch !== artifactEpoch || String(run.value?.id || "") !== runId) return;
+  if (artifactPreviewUrls[key] || artifactLoadKeys.has(key) || artifactRetryTimers.has(key)) return;
+  artifactLoadKeys.add(key);
+  void loadArtifactPreview(runId, artifactId, key, epoch);
+}
+
+async function loadArtifactPreview(runId, artifactId, key, epoch) {
   try {
-    const url = new URL(baseUrl, window.location.origin);
-    url.hash = "carrier-agent";
+    const response = await fetchCarrierAgentArtifact(runId, artifactId);
+    const contentType = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+    if (!new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]).has(contentType)) {
+      throw new Error("INVALID_AUDIT_ARTIFACT");
+    }
+    const blob = await response.blob();
+    const objectUrl = window.URL.createObjectURL(blob);
+    if (epoch !== artifactEpoch || String(run.value?.id || "") !== runId) {
+      window.URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    artifactPreviewUrls[key] = objectUrl;
+    delete artifactFailures[key];
+    delete artifactRetryPending[key];
+    artifactRetryCounts.delete(key);
+  } catch (error) {
+    markApiErrorHandled(error);
+    if (epoch === artifactEpoch && String(run.value?.id || "") === runId) {
+      const retryScheduled = scheduleArtifactRetry(runId, artifactId, key, epoch);
+      if (!retryScheduled) artifactFailures[key] = true;
+    }
+  } finally {
+    artifactLoadKeys.delete(key);
+  }
+}
+
+function scheduleArtifactRetry(runId, artifactId, key, epoch) {
+  const usedRetries = artifactRetryCounts.get(key) || 0;
+  if (artifactRetryTimers.has(key)) return true;
+  if (usedRetries >= ARTIFACT_RETRY_DELAYS_MS.length) return false;
+  const retryNumber = usedRetries + 1;
+  artifactRetryCounts.set(key, retryNumber);
+  artifactRetryPending[key] = retryNumber;
+  const timer = window.setTimeout(() => {
+    artifactRetryTimers.delete(key);
+    delete artifactRetryPending[key];
+    if (epoch !== artifactEpoch || String(run.value?.id || "") !== runId) return;
+    beginArtifactLoad(runId, artifactId, key, epoch);
+  }, ARTIFACT_RETRY_DELAYS_MS[usedRetries]);
+  artifactRetryTimers.set(key, timer);
+  return true;
+}
+
+function retryAuditAttachment(attachment) {
+  const runId = normalizeArtifactSegment(run.value?.id);
+  const artifactId = normalizeArtifactSegment(attachment?.artifactId);
+  if (!runId || !artifactId || !attachment?.previewable) return;
+  const key = artifactCacheKey(runId, artifactId);
+  cancelArtifactRetry(key);
+  delete artifactFailures[key];
+  artifactRetryCounts.delete(key);
+  beginArtifactLoad(runId, artifactId, key, artifactEpoch);
+}
+
+function cancelArtifactRetry(key) {
+  const timer = artifactRetryTimers.get(key);
+  if (timer !== undefined) window.clearTimeout(timer);
+  artifactRetryTimers.delete(key);
+  delete artifactRetryPending[key];
+}
+
+function clearArtifactPreviews() {
+  artifactEpoch += 1;
+  previewAttachment.value = null;
+  for (const timer of artifactRetryTimers.values()) window.clearTimeout(timer);
+  artifactRetryTimers.clear();
+  for (const url of Object.values(artifactPreviewUrls)) {
+    if (typeof url === "string" && url.startsWith("blob:")) window.URL.revokeObjectURL(url);
+  }
+  for (const key of Object.keys(artifactPreviewUrls)) delete artifactPreviewUrls[key];
+  for (const key of Object.keys(artifactFailures)) delete artifactFailures[key];
+  for (const key of Object.keys(artifactRetryPending)) delete artifactRetryPending[key];
+  artifactLoadKeys.clear();
+  artifactRetryCounts.clear();
+}
+
+function normalizeAuditEvents(entries, runIdValue) {
+  if (!Array.isArray(entries)) return [];
+  const normalizedRunId = normalizeArtifactSegment(runIdValue);
+  let inferredTurn = 0;
+
+  return entries.map((entry, index) => {
+    const source = typeof entry === "string" ? { message: entry } : entry;
+    if (!source || typeof source !== "object" || isPrivateAuditEvent(source)) return null;
+
+    const kind = normalizeAuditKind(source);
+    const explicitTurn = normalizePositiveInteger(source.turn ?? source.round ?? source.iteration);
+    if (explicitTurn) inferredTurn = Math.max(inferredTurn, explicitTurn);
+    if (!explicitTurn && isTurnKind(kind)) inferredTurn += 1;
+    const turn = explicitTurn || (isTurnKind(kind) ? inferredTurn : null);
+    const rawTool = source.toolName ?? (typeof source.tool === "object" ? source.tool?.name : source.tool);
+    const tool = safeToolName(rawTool);
+    const status = normalizeAuditStatus(source.outcome ?? source.status);
+    const kindLabel = auditKindLabel(kind);
+    const title = safePublicText(source.title, "", 140) || tool || kindLabel;
+    const summary = safePublicText(
+      source.decisionSummary ?? source.summary ?? source.message,
+      "",
+      640
+    );
+    const durationMs = normalizeDuration(source.durationMs ?? source.elapsedMs);
+    const input = source.toolInput ?? source.input ?? source.arguments ?? source.params;
+    const output = source.toolOutput ?? source.output ?? source.result ?? source.data;
+
+    return {
+      key: `${safePublicText(source.id ?? source.eventId, "event", 80)}-${index}`,
+      kind,
+      kindLabel,
+      turn,
+      turnLabel: turn ? t("carrierAgent.auditTurnNumber", { number: turn }) : "",
+      title,
+      summary,
+      hasDecisionSummary: source.decisionSummary !== undefined && source.decisionSummary !== null,
+      tool,
+      callId: safePublicText(source.toolCallId ?? source.callId, "", 96),
+      status,
+      tone: auditTone(status, kind),
+      at: source.at ?? source.timestamp ?? source.createdAt,
+      durationMs,
+      duration: durationMs === null ? "" : formatAuditDuration(durationMs),
+      inputDetails: buildAuditDetailRows(input, "input"),
+      outputDetails: buildAuditDetailRows(output, "output"),
+      attachments: normalizeAuditAttachments(source.attachments, normalizedRunId, index)
+    };
+  }).filter(Boolean);
+}
+
+function normalizeAuditKind(source) {
+  const supplied = safeCode(source.kind ?? source.type ?? source.category);
+  if (supplied) return supplied;
+  if (source.decisionSummary) return "DECISION";
+  if (source.toolName || source.tool) return source.toolOutput !== undefined || source.output !== undefined ? "TOOL_RESULT" : "TOOL_CALL";
+  if (source.status === "ERROR" || source.outcome === "ERROR") return "ERROR";
+  return "LEGACY";
+}
+
+function auditKindLabel(kind) {
+  if (kind.includes("DECISION")) return t("carrierAgent.auditDecision");
+  if (isTurnKind(kind)) return t("carrierAgent.auditTurn");
+  if (kind.includes("TOOL") && (kind.includes("RESULT") || kind.includes("OUTPUT"))) return t("carrierAgent.auditToolResult");
+  if (kind.includes("TOOL")) return t("carrierAgent.auditToolCall");
+  if (kind.includes("SCREENSHOT") || kind.includes("ATTACHMENT")) return t("carrierAgent.auditScreenshot");
+  if (kind.includes("ERROR") || kind.includes("FAIL")) return t("carrierAgent.auditFailure");
+  if (kind.includes("RESULT") || kind.includes("FINAL")) return t("carrierAgent.auditResult");
+  return t("carrierAgent.auditProgress");
+}
+
+function buildAuditStats(events, runValue) {
+  const turns = events.reduce((maximum, event) => Math.max(maximum, event.turn || 0), 0);
+  const toolCalls = events.filter((event) => event.kind.includes("TOOL_CALL") || (event.tool && !event.kind.includes("RESULT"))).length;
+  const screenshots = events.reduce(
+    (count, event) => count + event.attachments.filter((attachment) => attachment.previewable).length,
+    0
+  );
+  const explicitDuration = normalizeDuration(runValue?.durationMs ?? runValue?.elapsedMs);
+  const eventDuration = events.reduce((total, event) => total + (event.durationMs || 0), 0);
+  const elapsed = explicitDuration ?? (eventDuration > 0 ? eventDuration : null);
+  return [
+    { label: t("carrierAgent.auditRecords"), value: String(events.length) },
+    { label: t("carrierAgent.auditTurns"), value: String(turns) },
+    { label: t("carrierAgent.auditTools"), value: String(toolCalls) },
+    { label: t("carrierAgent.auditScreenshots"), value: String(screenshots) },
+    { label: t("carrierAgent.auditElapsed"), value: elapsed === null ? "—" : formatAuditDuration(elapsed) }
+  ];
+}
+
+function buildAuditDetailRows(value, direction) {
+  if (value === undefined || value === null || value === "") return [];
+  if (!isPlainObject(value)) {
+    return [{
+      id: `${direction}-value`,
+      key: t("carrierAgent.auditValue"),
+      value: sanitizeAuditValue(value, direction)
+    }];
+  }
+
+  const entries = Object.entries(value);
+  const rows = entries.slice(0, MAX_AUDIT_DETAILS).map(([key, detail], index) => ({
+    id: `${direction}-${index}-${String(key).slice(0, 40)}`,
+    key: isSensitiveKey(key) || isRawContentKey(key)
+      ? t("carrierAgent.auditProtectedField")
+      : cleanAuditText(key, t("carrierAgent.auditValue"), 80),
+    value: sanitizeAuditValue(detail, key)
+  }));
+  if (entries.length > MAX_AUDIT_DETAILS) {
+    rows.push({
+      id: `${direction}-remaining`,
+      key: t("carrierAgent.auditAdditionalFields"),
+      value: t("carrierAgent.auditAdditionalFieldCount", { count: entries.length - MAX_AUDIT_DETAILS })
+    });
+  }
+  return rows;
+}
+
+function sanitizeAuditValue(value, key = "", depth = 0) {
+  if (isSensitiveKey(key)) return t("carrierAgent.auditRedacted");
+  if (isRawContentKey(key)) return t("carrierAgent.auditOmitted");
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
+  if (typeof value === "string") {
+    if (isUrlKey(key)) return safeDisplayUrl(value) || t("carrierAgent.auditBlockedUrl");
+    if (looksLikeForbiddenPayload(value)) return t("carrierAgent.auditOmitted");
+    const cleaned = cleanAuditText(value, "—", 420);
+    return REFERENCE_KEY_PATTERN.test(key) || looksLikeTrackingReference(cleaned)
+      ? maskAuditReference(cleaned)
+      : cleaned;
+  }
+  if (depth >= 3) return t("carrierAgent.auditNestedValue");
+  const sanitized = redactAuditTree(value, key, depth + 1, 10);
+  return cleanAuditText(JSON.stringify(sanitized), t("carrierAgent.auditNestedValue"), 520);
+}
+
+function redactAuditTree(value, key = "", depth = 0, maxEntries = 40) {
+  if (isSensitiveKey(key)) return t("carrierAgent.auditRedacted");
+  if (isRawContentKey(key)) return t("carrierAgent.auditOmitted");
+  if (value === null || value === undefined) return value ?? null;
+  if (typeof value === "string") {
+    if (isUrlKey(key)) return safeDisplayUrl(value) || t("carrierAgent.auditBlockedUrl");
+    if (looksLikeForbiddenPayload(value)) return t("carrierAgent.auditOmitted");
+    const cleaned = cleanAuditText(value, "", 900);
+    return REFERENCE_KEY_PATTERN.test(key) ? maskAuditReference(cleaned) : cleaned;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (depth >= 6) return t("carrierAgent.auditNestedValue");
+  if (Array.isArray(value)) {
+    const items = value.slice(0, 24).map((item) => redactAuditTree(item, key, depth + 1, maxEntries));
+    if (value.length > 24) items.push(t("carrierAgent.auditAdditionalFieldCount", { count: value.length - 24 }));
+    return items;
+  }
+  if (!isPlainObject(value)) return cleanAuditText(String(value), "", 160);
+  return Object.fromEntries(
+    Object.entries(value)
+      .slice(0, maxEntries)
+      .map(([childKey, childValue]) => [
+        childKey,
+        redactAuditTree(childValue, childKey, depth + 1, maxEntries)
+      ])
+  );
+}
+
+function normalizeAuditAttachments(value, runId, eventIndex) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_AUDIT_ATTACHMENTS).map((entry, attachmentIndex) => {
+    const attachment = typeof entry === "string" ? { url: entry } : (entry || {});
+    const artifactId = normalizeArtifactSegment(attachment.artifactId)
+      || artifactIdFromAuditUrl(attachment.url, runId);
+    const cacheKey = runId && artifactId ? artifactCacheKey(runId, artifactId) : "";
+    const managedUrl = cacheKey ? artifactPreviewUrls[cacheKey] || "" : "";
+    const url = managedUrl;
+    const previewable = isPreviewableAttachment(attachment);
+    const failed = Boolean(cacheKey && artifactFailures[cacheKey]);
+    const retryNumber = cacheKey ? Number(artifactRetryPending[cacheKey] || 0) : 0;
+    const state = url
+      ? "ready"
+      : failed
+        ? "failed"
+        : retryNumber
+          ? "retrying"
+          : artifactId && previewable
+            ? "loading"
+            : "unavailable";
+    const fallbackLabel = previewable
+      ? t("carrierAgent.auditScreenshotNumber", { number: attachmentIndex + 1 })
+      : t("carrierAgent.auditAttachmentNumber", { number: attachmentIndex + 1 });
+    return {
+      key: `${eventIndex}-${artifactId || attachmentIndex}`,
+      label: safePublicText(attachment.label, fallbackLabel, 120),
+      type: safeCode(attachment.type ?? attachment.mimeType),
+      artifactId,
+      url,
+      previewable,
+      state,
+      stateLabel: state === "retrying"
+        ? t("carrierAgent.auditAttachmentRetrying", { attempt: retryNumber, total: ARTIFACT_RETRY_DELAYS_MS.length })
+        : state === "loading"
+        ? t("carrierAgent.auditAttachmentLoading")
+        : state === "failed"
+          ? t("carrierAgent.auditAttachmentFailed")
+          : t("carrierAgent.auditAttachmentUnavailable")
+    };
+  });
+}
+
+function isPrivateAuditEvent(entry) {
+  if (entry.public === false || entry.hidden === true) return true;
+  if (["PRIVATE", "INTERNAL", "HIDDEN"].includes(String(entry.visibility || "").toUpperCase())) return true;
+  const classifier = [entry.kind, entry.type, entry.category, entry.title].filter(Boolean).join(" ");
+  return PRIVATE_EVENT_PATTERN.test(classifier);
+}
+
+function isPreviewableAttachment(attachment) {
+  if (!attachment || typeof attachment !== "object") return false;
+  const type = String(attachment.type || "").toLowerCase();
+  const mimeType = String(attachment.mimeType || "").toLowerCase();
+  const url = String(attachment.url || "");
+  return /screenshot|image/.test(type) || mimeType.startsWith("image/") || /\.(?:png|jpe?g|webp|gif)(?:[?#]|$)/i.test(url);
+}
+
+function safeAuditUrl(value, runId) {
+  if (typeof value !== "string" || !value.trim() || value.length > 4096 || typeof window === "undefined") return "";
+  try {
+    const origin = window.location.origin;
+    const url = new URL(value, origin);
+    if (!new Set(["http:", "https:"]).has(url.protocol)) return "";
+    if (url.username || url.password) return "";
+    if (url.origin !== origin) return "";
+    const expectedPrefix = `/api/business/carrier-agent/runs/${encodeURIComponent(runId)}/artifacts/`;
+    if (!runId || !url.pathname.startsWith(expectedPrefix)) return "";
     return url.href;
   } catch {
-    return "/tracking/#carrier-agent";
+    return "";
   }
+}
+
+function safeDisplayUrl(value) {
+  const safeUrl = safeHttpDisplayUrl(value);
+  if (!safeUrl) return "";
+  const url = new URL(safeUrl);
+  return `${url.origin}${url.pathname}${url.search ? "?…" : ""}`;
+}
+
+function safeHttpDisplayUrl(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > 4096 || typeof window === "undefined") return "";
+  try {
+    const url = new URL(value, window.location.origin);
+    if (!new Set(["http:", "https:"]).has(url.protocol) || url.username || url.password) return "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function artifactIdFromAuditUrl(value, runId) {
+  const safeUrl = safeAuditUrl(value, runId);
+  if (!safeUrl) return "";
+  try {
+    const artifactId = decodeURIComponent(new URL(safeUrl).pathname.split("/").pop() || "");
+    return normalizeArtifactSegment(artifactId);
+  } catch {
+    return "";
+  }
+}
+
+function openAuditAttachment(attachment) {
+  if (!attachment?.previewable || !attachment.url) return;
+  const managed = Object.values(artifactPreviewUrls).includes(attachment.url);
+  if (!managed) return;
+  previewAttachment.value = { label: attachment.label, url: attachment.url };
+}
+
+function closeAuditAttachment() {
+  previewAttachment.value = null;
+}
+
+function handleAuditKeydown(event) {
+  if (event.key === "Escape" && previewAttachment.value) closeAuditAttachment();
+}
+
+function auditTone(status, kind) {
+  if (/ERROR|FAILED|FAILURE|NOT_FOUND/.test(status) || /ERROR|FAIL/.test(kind)) return "failed";
+  if (/HUMAN_REQUIRED|CANCELLED|WARNING|BLOCKED/.test(status)) return "warning";
+  if (/SUCCESS|SUCCEEDED|COMPLETED|FOUND|OK/.test(status)) return "success";
+  if (/RUNNING|PENDING|QUEUED|STARTED/.test(status)) return "running";
+  if (kind.includes("DECISION")) return "decision";
+  return "neutral";
+}
+
+function normalizeAuditStatus(value) {
+  return safeCode(value).slice(0, 48);
+}
+
+function normalizeDuration(value) {
+  const duration = Number(value);
+  return Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : null;
+}
+
+function formatAuditDuration(value) {
+  if (value < 1_000) return t("carrierAgent.auditDurationMs", { value });
+  if (value < 60_000) {
+    return t("carrierAgent.auditDurationSeconds", { value: new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value / 1_000) });
+  }
+  return t("carrierAgent.auditDurationMinutes", { value: new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value / 60_000) });
+}
+
+function safePublicText(value, fallback = "", maxLength = 320) {
+  if (value === undefined || value === null || typeof value === "object") return fallback;
+  const text = String(value);
+  if (looksLikeForbiddenPayload(text)) return t("carrierAgent.auditOmitted");
+  return cleanAuditText(text, fallback, maxLength);
+}
+
+function cleanAuditText(value, fallback = "", maxLength = 320) {
+  const cleaned = String(value ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength)}…` : cleaned;
+}
+
+function looksLikeForbiddenPayload(value) {
+  const text = String(value || "");
+  if (PRIVATE_EVENT_PATTERN.test(text) || /^data:/i.test(text) || BASE64_PAYLOAD_PATTERN.test(text)) return true;
+  const htmlTags = text.match(/<\/?[a-z][^>]*>/gi);
+  return Boolean(htmlTags && htmlTags.length >= 2);
+}
+
+function isSensitiveKey(value) {
+  return SENSITIVE_KEY_PATTERN.test(String(value || ""));
+}
+
+function isRawContentKey(value) {
+  const compact = String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if ([
+    "rawdom", "dom", "html", "markup", "base64", "imagedata", "screenshotdata", "rawoutput",
+    "pagecontent", "reasoning", "hiddenreasoning", "privatereasoning", "chainofthought", "prompt",
+    "systemprompt", "messages"
+  ].includes(compact)) return true;
+  return /(?:rawdom|domsnapshot|htmlsource|pagehtml|base64|imagedata|screenshotdata|pagecontent|rawoutput|reasoning|chainofthought|systemprompt)/.test(compact);
+}
+
+function isUrlKey(value) {
+  const compact = String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return ["url", "uri", "href", "src"].some((suffix) => compact === suffix || compact.endsWith(suffix));
+}
+
+function looksLikeTrackingReference(value) {
+  return /^(?:[A-Z]{3,5}[A-Z0-9]{6,}|\d{9,})$/i.test(String(value || ""));
+}
+
+function maskAuditReference(value) {
+  const text = String(value || "");
+  if (text.length <= 8) return t("carrierAgent.auditRedacted");
+  return `${text.slice(0, 4)}••••${text.slice(-4)}`;
+}
+
+function safeToolName(value) {
+  return String(value || "").replace(/[^A-Za-z0-9_.:/-]/g, "").slice(0, 120);
+}
+
+function safeCode(value) {
+  return String(value || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_.-]/g, "_")
+    .replace(/_+/g, "_")
+    .toUpperCase();
+}
+
+function normalizePositiveInteger(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function isTurnKind(kind) {
+  return kind === "TURN" || kind.includes("MODEL_TURN") || kind.includes("AGENT_TURN");
+}
+
+function normalizeArtifactSegment(value) {
+  const segment = String(value || "");
+  return /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/.test(segment) ? segment : "";
+}
+
+function artifactCacheKey(runId, artifactId) {
+  return `${runId}:${artifactId}`;
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function isHttpUrl(value) {
@@ -432,7 +1074,9 @@ function isHttpUrl(value) {
 
 function formatTime(value) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(value));
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(date);
 }
 
 function formatDateTime(value) {
@@ -576,7 +1220,10 @@ function formatDateTime(value) {
 }
 
 .agent-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(330px, 0.75fr); gap: 18px; margin-top: 18px; }
-.is-embedded .agent-grid { margin-top: 0; }
+.is-embedded .agent-grid {
+  grid-template-columns: minmax(500px, 0.92fr) minmax(580px, 1.08fr);
+  margin-top: 0;
+}
 .agent-panel { border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(30, 66, 92, 0.055); }
 .agent-query-panel, .agent-status-panel, .agent-result-panel { padding: 24px; }
 .agent-panel-heading { justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid #e5edf3; }
@@ -599,15 +1246,86 @@ function formatDateTime(value) {
 .agent-primary { border: 1px solid var(--blue); color: #fff; background: var(--blue); }
 .agent-secondary { border: 1px solid var(--line); color: var(--navy); background: #fff; }
 .agent-form-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
-.agent-form-actions a { margin-left: auto; color: var(--blue); font-size: 12px; text-decoration: none; }
 
 .agent-state-badge { padding: 5px 8px; border-radius: 3px; background: #eef3f7; }
 .agent-state-badge[data-state="RUNNING"] { color: #0c7d78; background: #e8f8f6; }
 .agent-state-badge[data-state="FAILED"] { color: #ad4545; background: #fff0f0; }
-.agent-events { display: grid; gap: 0; margin: 20px 0 0; padding: 0; list-style: none; }
-.agent-events li { display: grid; grid-template-columns: 74px 1fr; gap: 11px; padding: 13px 0; border-bottom: 1px solid #edf2f6; }
-.agent-events time { color: #7890a5; font: 11px/1.5 ui-monospace, monospace; }
-.agent-events span { color: #344f67; font-size: 13px; line-height: 1.55; }
+.agent-audit-overview { margin-top: 18px; padding: 14px; border: 1px solid #dbe6ed; border-radius: 5px; background: #f7fafc; }
+.agent-audit-overview > dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; margin: 0; overflow: hidden; border: 1px solid #e2eaf0; background: #e2eaf0; }
+.agent-audit-overview > dl div { min-width: 0; padding: 10px; background: #fff; }
+.agent-audit-overview dt { color: #7890a5; font-size: 9px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.agent-audit-overview dd { margin: 5px 0 0; color: #173a56; font: 800 13px/1.2 ui-monospace, monospace; overflow-wrap: anywhere; }
+.agent-audit-overview > p { margin: 10px 0 0; color: #637b90; font-size: 11px; line-height: 1.5; }
+
+.agent-events { display: grid; gap: 12px; margin: 18px 0 0; padding: 0; list-style: none; }
+.agent-events > li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; position: relative; }
+.agent-event-rail { display: grid; align-content: start; justify-items: end; gap: 7px; padding-top: 15px; }
+.agent-event-rail time { color: #7890a5; font: 10px/1.4 ui-monospace, monospace; }
+.agent-event-rail i { width: 10px; height: 10px; margin-right: -17px; border: 2px solid #fff; border-radius: 50%; background: #7b91a5; box-shadow: 0 0 0 1px #c7d6e1; }
+.agent-events > li:not(:last-child) .agent-event-rail::after { position: absolute; top: 36px; bottom: -13px; right: calc(100% - 84px); width: 1px; content: ""; background: #d9e5ed; }
+
+.agent-audit-card { min-width: 0; padding: 15px 16px; border: 1px solid #dce7ee; border-left: 4px solid #8298aa; border-radius: 5px; background: #fff; box-shadow: 0 5px 16px rgba(33, 67, 91, 0.045); }
+.agent-audit-card[data-tone="decision"] { border-left-color: #3b7eb2; background: #f8fbff; }
+.agent-audit-card[data-tone="running"] { border-left-color: #179891; }
+.agent-audit-card[data-tone="success"] { border-left-color: #1c9b6c; }
+.agent-audit-card[data-tone="warning"] { border-left-color: #d19738; background: #fffdf8; }
+.agent-audit-card[data-tone="failed"] { border-left-color: #d35757; background: #fffafa; }
+.agent-audit-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.agent-audit-title { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.agent-audit-title > span { padding: 3px 6px; color: #0c706d; border-radius: 3px; background: #e9f6f5; font: 800 9px/1.2 ui-monospace, monospace; letter-spacing: 0.05em; text-transform: uppercase; }
+.agent-audit-title > small { padding: 3px 6px; color: #315f85; border-radius: 3px; background: #edf5fb; font-size: 9px; font-weight: 800; }
+.agent-audit-title > strong { color: #163a56; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.agent-audit-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+.agent-audit-meta b { padding: 4px 6px; color: #62798d; border-radius: 3px; background: #edf2f6; font: 800 9px/1 ui-monospace, monospace; }
+.agent-audit-meta b[data-tone="success"] { color: #11724d; background: #e7f6ef; }
+.agent-audit-meta b[data-tone="running"] { color: #0c7772; background: #e6f7f5; }
+.agent-audit-meta b[data-tone="warning"] { color: #96651b; background: #fff3d9; }
+.agent-audit-meta b[data-tone="failed"] { color: #a83f3f; background: #ffecec; }
+.agent-audit-meta time { color: #71879a; font: 10px/1.3 ui-monospace, monospace; }
+.agent-audit-summary { display: grid; gap: 4px; margin: 11px 0 0; }
+.agent-audit-summary > strong { color: #3b7eb2; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; }
+.agent-audit-summary > p { margin: 0; color: #425f75; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.agent-audit-tool { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 0; padding: 9px 11px; border: 1px solid #e2eaf0; border-radius: 4px; background: #f8fafc; }
+.agent-audit-tool div { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.agent-audit-tool dt { color: #7890a5; font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.agent-audit-tool dd { min-width: 0; margin: 0; }
+.agent-audit-tool code { color: #154c71; font-size: 10px; overflow-wrap: anywhere; }
+
+.agent-audit-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.agent-audit-details > section { min-width: 0; padding: 11px; border: 1px solid #e2eaf0; border-radius: 4px; }
+.agent-audit-details h3, .agent-audit-attachments h3 { margin: 0 0 8px; color: #5d758a; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; }
+.agent-audit-details dl { display: grid; gap: 6px; margin: 0; }
+.agent-audit-details dl div { display: grid; grid-template-columns: minmax(70px, 0.42fr) minmax(0, 1fr); gap: 8px; }
+.agent-audit-details dt { color: #7890a5; font: 9px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+.agent-audit-details dd { margin: 0; color: #344f67; font: 10px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.agent-audit-attachments { margin-top: 12px; }
+.agent-audit-attachments ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 9px; margin: 0; padding: 0; list-style: none; }
+.agent-audit-attachments button, .agent-audit-attachment-state { display: grid; width: 100%; min-height: 92px; padding: 7px; align-content: start; gap: 5px; border: 1px solid #d9e5ed; border-radius: 4px; color: #234b68; background: #f7fafc; text-align: left; }
+.agent-audit-attachments button { cursor: zoom-in; }
+.agent-audit-attachments button:hover, .agent-audit-attachments button:focus-visible { border-color: #64a5c2; outline: 2px solid rgba(56, 151, 186, 0.16); }
+.agent-audit-attachments img { width: 100%; height: 74px; border-radius: 3px; object-fit: cover; background: #e8eef3; }
+.agent-audit-attachments span { font-size: 10px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.agent-audit-attachments small { color: #7890a5; font-size: 9px; }
+.agent-audit-attachment-state { place-content: center; text-align: center; }
+.agent-audit-attachment-state[data-state="loading"], .agent-audit-attachment-state[data-state="retrying"] { background: linear-gradient(100deg, #f3f7fa 20%, #e7eff4 40%, #f3f7fa 60%); background-size: 220% 100%; animation: agent-audit-loading 1.5s linear infinite; }
+.agent-audit-attachment-state[data-state="failed"] { color: #a04444; border-color: #efcdcd; background: #fff7f7; }
+.agent-audit-attachment-retry { cursor: pointer !important; }
+.agent-audit-attachment-retry b { color: #9b3838; font-size: 9px; letter-spacing: 0.02em; }
+
+.agent-audit-lightbox { position: fixed; z-index: 4000; inset: 0; display: grid; padding: 28px; place-items: center; background: rgba(5, 20, 32, 0.82); backdrop-filter: blur(7px); }
+.agent-audit-lightbox > section { display: grid; width: min(1120px, 94vw); max-height: 92vh; overflow: hidden; border: 1px solid rgba(206, 228, 239, 0.28); border-radius: 6px; background: #071827; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42); }
+.agent-audit-lightbox header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; color: #e9f5fb; background: #0b2538; }
+.agent-audit-lightbox header div { display: grid; gap: 4px; }
+.agent-audit-lightbox header small { color: #6fd3d6; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; }
+.agent-audit-lightbox header strong { font-size: 13px; overflow-wrap: anywhere; }
+.agent-audit-lightbox button { min-height: 34px; padding: 0 12px; border: 1px solid rgba(190, 219, 232, 0.34); border-radius: 4px; color: #e9f5fb; background: rgba(255, 255, 255, 0.06); cursor: pointer; }
+.agent-audit-lightbox > section > img { display: block; max-width: 100%; max-height: calc(92vh - 64px); margin: auto; object-fit: contain; }
+
+@keyframes agent-audit-loading {
+  to { background-position-x: -220%; }
+}
 .agent-empty { display: grid; min-height: 230px; place-content: center; justify-items: center; color: var(--muted); text-align: center; }
 .agent-empty > span { display: grid; width: 52px; height: 52px; margin-bottom: 14px; place-items: center; border: 1px solid #c9dce7; border-radius: 50%; color: var(--blue); background: #eff8fc; }
 .agent-empty p { max-width: 300px; margin: 7px 0 0; font-size: 12px; line-height: 1.6; }
@@ -638,10 +1356,15 @@ function formatDateTime(value) {
 .agent-result-content pre { max-height: 520px; margin: 0; padding: 18px; overflow: auto; color: #cde6f3; background: #071827; font: 12px/1.65 ui-monospace, monospace; }
 .agent-result-empty { min-height: 280px; }
 
+@media (max-width: 1280px) {
+  .is-embedded .agent-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 980px) {
   .agent-runtime, .agent-user, .agent-message-button { display: none; }
-  .agent-hero, .agent-grid, .agent-result-summary, .agent-detail-grid { grid-template-columns: 1fr; }
+  .agent-hero, .agent-grid, .is-embedded .agent-grid, .agent-result-summary, .agent-detail-grid { grid-template-columns: 1fr; }
   .agent-result-summary > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-audit-overview > dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
@@ -655,7 +1378,19 @@ function formatDateTime(value) {
   .agent-form { grid-template-columns: 1fr; }
   .agent-field-wide { grid-column: auto; }
   .agent-form-actions { align-items: stretch; flex-direction: column; }
-  .agent-form-actions a { margin: 4px 0 0; }
   .agent-result-summary > dl, .agent-detail-list { grid-template-columns: 1fr; }
+  .agent-audit-overview > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-events > li { grid-template-columns: 1fr; gap: 6px; }
+  .agent-event-rail { display: flex; align-items: center; justify-content: flex-start; padding-top: 0; }
+  .agent-event-rail i { order: -1; margin: 0; }
+  .agent-events > li:not(:last-child) .agent-event-rail::after { display: none; }
+  .agent-audit-card > header { align-items: stretch; flex-direction: column; }
+  .agent-audit-meta { justify-content: flex-start; }
+  .agent-audit-details { grid-template-columns: 1fr; }
+  .agent-audit-lightbox { padding: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-audit-attachment-state[data-state="loading"], .agent-audit-attachment-state[data-state="retrying"] { animation: none; }
 }
 </style>

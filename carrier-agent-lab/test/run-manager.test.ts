@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { loadConfig } from "../src/config.js";
 import type { TrackingResult } from "../src/contracts.js";
@@ -53,6 +56,84 @@ test("run manager marks a deadline and releases its slot only after executor cle
   assert.equal(manager.stats().active, 0);
 });
 
+test("event retention removes screenshot bytes whose declaring event was truncated", async (t) => {
+  const rootDir = await mkdtemp(join(tmpdir(), "carrier-agent-retention-"));
+  t.after(() => rm(rootDir, { recursive: true, force: true }));
+  const config = { ...loadConfig(), rootDir };
+  let artifactPath = "";
+  const manager = new RunManager(config, async ({ runId, request, onEvent }) => {
+    const artifactId = "ebc1cf8a-46bc-4e03-b361-12a8e80fc188.jpg";
+    artifactPath = join(rootDir, "artifacts", runId, artifactId);
+    await mkdir(join(rootDir, "artifacts", runId), { recursive: true });
+    await writeFile(artifactPath, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    onEvent({
+      type: "TOOL_RESULT",
+      message: "截图完成",
+      attachments: [{ type: "SCREENSHOT", artifactId, label: "page", mimeType: "image/jpeg" }],
+    });
+    for (let index = 0; index < 105; index += 1) onEvent({ type: "SYSTEM", message: `event-${index}` });
+    return resultFor(runId, request.reference);
+  });
+  const run = manager.create({
+    carrier: "OOCL",
+    referenceType: "BOOKING",
+    reference: "OOLU1234567890",
+  });
+  await waitUntil(() => manager.get(run.id)?.state === "COMPLETED");
+  assert.equal(manager.get(run.id)?.events.length, 100);
+  assert.equal(manager.get(run.id)?.events.some((event) => event.attachments?.length), false);
+  await waitUntilAsync(async () => {
+    try {
+      await access(artifactPath);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+});
+
+test("run manager stores only the sanitized rich public event contract", async () => {
+  const reference = "OOLU1234567890";
+  const manager = new RunManager(loadConfig(), async ({ runId, request, onEvent }) => {
+    onEvent({
+      type: "TOOL_RESULT",
+      message: `Processed ${reference}`,
+      turn: 4,
+      decisionSummary: `Validate ${reference} before submission`,
+      toolName: "browser_screenshot",
+      toolCallId: "call-4",
+      toolInput: { reference, password: "hunter2" },
+      toolOutput: { message: `Found ${reference}`, rawDom: "<html>secret</html>" },
+      durationMs: Number.MAX_SAFE_INTEGER,
+      outcome: "SUCCESS",
+      attachments: [
+        {
+          type: "SCREENSHOT",
+          artifactId: "ebc1cf8a-46bc-4e03-b361-12a8e80fc188.jpg",
+          label: reference,
+          mimeType: "image/jpeg",
+        },
+        { type: "SCREENSHOT", artifactId: "../escape.jpg", label: "bad", mimeType: "image/jpeg" },
+      ],
+    });
+    return resultFor(runId, request.reference);
+  });
+  const run = manager.create({ carrier: "OOCL", referenceType: "BOOKING", reference });
+  await waitUntil(() => manager.get(run.id)?.state === "COMPLETED");
+  const event = manager.get(run.id)?.events.find((candidate) => candidate.toolCallId === "call-4");
+  assert(event);
+  assert.equal(event.turn, 4);
+  assert.equal(event.durationMs, 24 * 60 * 60 * 1000);
+  assert.equal(event.outcome, "SUCCESS");
+  assert.deepEqual(event.attachments, [{
+    type: "SCREENSHOT",
+    artifactId: "ebc1cf8a-46bc-4e03-b361-12a8e80fc188.jpg",
+    label: "浏览器页面截图",
+    mimeType: "image/jpeg",
+  }]);
+  assert.doesNotMatch(JSON.stringify(event), /OOLU1234567890|hunter2|<html>|\.\.\//);
+});
+
 function resultFor(runId: string, reference: string): TrackingResult {
   return {
     schemaVersion: "1.0",
@@ -75,4 +156,12 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error("Timed out waiting for run state");
+}
+
+async function waitUntilAsync(predicate: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("Timed out waiting for asynchronous state");
 }

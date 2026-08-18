@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.env.MockEnvironment;
 
 class CarrierAgentProxyServiceTest {
@@ -87,7 +88,7 @@ class CarrierAgentProxyServiceTest {
   }
 
   @Test
-  void releasesOwnershipAfterReturningATerminalRun() throws Exception {
+  void retainsOwnershipAfterReturningATerminalRunSoEvidenceRemainsReviewable() throws Exception {
     JsonNode request = OBJECT_MAPPER.readTree("{\"carrier\":\"HAPAG_LLOYD\"}");
     String runId = service.createRun(business, request).getBody().path("id").asText();
     returnedRunState.set("COMPLETED");
@@ -96,10 +97,29 @@ class CarrierAgentProxyServiceTest {
 
     assertThat(completed.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(completed.getBody().path("state").asText()).isEqualTo("COMPLETED");
-    assertThatThrownBy(() -> service.getRun(business, runId))
+    assertThat(service.getRun(business, runId).getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void proxiesRunArtifactsOnlyToTheOwningUserWithNoStoreHeaders() throws Exception {
+    JsonNode request = OBJECT_MAPPER.readTree("{\"carrier\":\"ONE\"}");
+    String runId = service.createRun(business, request).getBody().path("id").asText();
+
+    var artifact = service.getArtifact(business, runId, "1700000000000-result.jpg");
+
+    assertThat(artifact.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(artifact.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+    assertThat(artifact.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(artifact.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    assertThat(artifact.getBody()).isEqualTo("safe-image".getBytes(StandardCharsets.UTF_8));
+    assertThatThrownBy(() -> service.getArtifact(otherBusiness, runId, "1700000000000-result.jpg"))
         .isInstanceOf(ApiException.class)
         .satisfies(error -> assertThat(((ApiException) error).status())
             .isEqualTo(HttpStatus.NOT_FOUND));
+    assertThatThrownBy(() -> service.getArtifact(business, runId, "..%2Fauth.json"))
+        .isInstanceOf(ApiException.class)
+        .satisfies(error -> assertThat(((ApiException) error).status())
+            .isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   @Test
@@ -225,6 +245,17 @@ class CarrierAgentProxyServiceTest {
           "{\"id\":\"00000000-0000-4000-8000-%012d\",\"state\":\"QUEUED\"}",
           sequence
       ));
+      return;
+    }
+    if ("GET".equals(exchange.getRequestMethod()) && path.contains("/artifacts/")) {
+      byte[] body = "safe-image".getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "image/jpeg");
+      try {
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      } finally {
+        exchange.close();
+      }
       return;
     }
     String runId = path.substring("/api/runs/".length());

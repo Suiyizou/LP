@@ -7,25 +7,23 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(root, "..");
 
-test("tracking platform embeds a permission-gated native Carrier Agent view", async () => {
+test("tracking platform no longer exposes the standalone Carrier Agent view", async () => {
   const [html, app, workbench] = await Promise.all([
     readFile(resolve(root, "public/index.html"), "utf8"),
     readFile(resolve(root, "public/app.js"), "utf8"),
     readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8")
   ]);
 
-  assert.match(html, /id="carrier-agent-nav-item"[\s\S]*data-view-target="carrier-agent"[\s\S]*hidden/);
-  assert.match(html, /id="carrier-agent-view"[\s\S]*data-view="carrier-agent"/);
-  assert.match(html, /src="\.\/carrier-agent-workbench\.js"/);
-  assert.match(html, /id="carrier-agent-service-state"[\s\S]*role="status"[\s\S]*aria-live="polite"/);
-  assert.match(html, /id="carrier-agent-run-state"[^>]*role="status"[^>]*aria-live="polite"/);
-  assert.match(html, /id="carrier-agent-retry"[\s\S]*hidden/);
-  assert.match(html, /id="carrier-agent-reference"[\s\S]*maxlength="40"[\s\S]*pattern="\^\[A-Za-z0-9\]\[A-Za-z0-9\._\/-\]\{3,39\}\$"/);
+  assert.doesNotMatch(html, /id="carrier-agent-nav-item"|data-view-target="carrier-agent"/);
+  assert.doesNotMatch(html, /id="carrier-agent-view"|data-view="carrier-agent"/);
+  assert.doesNotMatch(html, /src="\.\/carrier-agent-workbench\.js"/);
+  assert.doesNotMatch(html, /href="\.\/carrier-agent-chat\.css"/);
+  assert.doesNotMatch(html, /carrier-agent-(?:chat-shell|form|result-pane)/);
   assert.doesNotMatch(html, /<iframe[^>]+carrier-agent/i);
 
-  assert.match(app, /function canUseCarrierAgent\([\s\S]*role === "BUSINESS" \|\| role === "ADMIN"/);
-  assert.match(app, /\["overview", "shipments", "tracking", "carrier-agent", "profile"\]/);
-  assert.match(app, /nextView === "carrier-agent" && !canUseCarrierAgent\(\)/);
+  assert.doesNotMatch(app, /function canUseCarrierAgent\(/);
+  assert.doesNotMatch(app, /\["overview", "shipments", "tracking", "carrier-agent", "profile"\]/);
+  assert.match(app, /requestedView && requestedView !== nextView[\s\S]*showView\(nextView, \{ updateLocation: true \}\)/);
 
   assert.match(workbench, /const API_ROOT = "\/api\/business\/carrier-agent"/);
   assert.match(workbench, /"X-Auth-Token": requestToken/);
@@ -36,25 +34,11 @@ test("tracking platform embeds a permission-gated native Carrier Agent view", as
   assert.doesNotMatch(workbench, /127\.0\.0\.1:4317|localhost:4317/);
 });
 
-test("embedded workbench uses a chat-first business layout with accessible controls", async () => {
-  const [html, styles, workbench] = await Promise.all([
-    readFile(resolve(root, "public/index.html"), "utf8"),
+test("retired standalone workbench assets remain inert and preserve their safe API contract", async () => {
+  const [styles, workbench] = await Promise.all([
     readFile(resolve(root, "public/carrier-agent-chat.css"), "utf8"),
     readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8")
   ]);
-
-  assert.match(html, /href="\.\/carrier-agent-chat\.css"/);
-  assert.match(html, /class="carrier-agent-chat-shell"/);
-  assert.match(html, /id="carrier-agent-new-conversation"/);
-  assert.match(html, /id="carrier-agent-command"[\s\S]*<\/textarea>/);
-  assert.match(html, /id="carrier-agent-demo"/);
-  assert.match(html, /id="carrier-agent-trace"[\s\S]*id="carrier-agent-events"/);
-  assert.match(html, /class="carrier-agent-result-pane"/);
-  assert.match(html, /class="carrier-agent-form-group carrier-agent-field-wide"/);
-  assert.match(html, /<legend data-agent-i18n="referenceGroup">/);
-  assert.match(html, /data-agent-i18n="normalizedRecord"/);
-  assert.doesNotMatch(html, />DOM<|>VISION<|SCHEMA V1\.0|CARRIER BROWSER AGENT/);
-  assert.doesNotMatch(html, /chain[ -]of[ -]thought|hidden reasoning|private reasoning/i);
 
   assert.match(styles, /\.carrier-agent-chat-shell[\s\S]*grid-template-columns:/);
   assert.match(styles, /\.carrier-agent-session-rail[\s\S]*background: #132b40/);
@@ -113,18 +97,19 @@ test("workbench guards asynchronous run state and keeps failed polling recoverab
 });
 
 test("Vue Agent entry lives in the permission-gated business management panel", async () => {
-  const [portal, agentPage, businessPage] = await Promise.all([
+  const [portal, agentPage, businessPage, router, operationsEntry, applicationEntry] = await Promise.all([
     readFile(resolve(repositoryRoot, "frontend/src/components/WorkbenchPortal.vue"), "utf8"),
     readFile(resolve(repositoryRoot, "frontend/src/components/CarrierAgentPage.vue"), "utf8"),
-    readFile(resolve(repositoryRoot, "frontend/src/components/BusinessCustomerPage.vue"), "utf8")
+    readFile(resolve(repositoryRoot, "frontend/src/components/BusinessCustomerPage.vue"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/router.js"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/OperationsEntry.vue"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/ApplicationEntry.vue"), "utf8")
   ]);
 
   assert.match(portal, /to="\/customers\?section=carrier-agent"/);
   assert.doesNotMatch(portal, /embeddedAgentWorkbenchUrl/);
-  assert.match(agentPage, /VITE_TRACKING_WORKBENCH_URL/);
-  assert.match(agentPage, /new URL\(baseUrl, window\.location\.origin\)/);
-  assert.match(agentPage, /url\.hash = "carrier-agent"/);
-  assert.doesNotMatch(agentPage, /href="\/tracking\/#carrier-agent"/);
+  assert.doesNotMatch(agentPage, /VITE_TRACKING_WORKBENCH_URL|embeddedAgentWorkbenchUrl|carrierAgentUrl\(/);
+  assert.doesNotMatch(agentPage, /\/tracking\/#carrier-agent|openClassic/);
   assert.match(agentPage, /embedded:\s*\{ type: Boolean, default: false \}/);
   assert.match(agentPage, /class="agent-workbench" :class="\{ 'is-embedded': embedded \}"/);
 
@@ -132,6 +117,9 @@ test("Vue Agent entry lives in the permission-gated business management panel", 
   assert.match(businessPage, /v-if="agentVisited"[\s\S]*v-show="menuItem === 'carrier-agent'"[\s\S]*<CarrierAgentPage[\s\S]*embedded/);
   assert.match(businessPage, /if \(item === "carrier-agent"\) agentVisited\.value = true/);
   assert.match(businessPage, /\["overview", "customers", "shipments", "carrier-agent", "agents", "handover"\]/);
+  assert.match(router, /path: "\/carrier-agent", redirect: "\/customers\?section=carrier-agent"/);
+  assert.doesNotMatch(operationsEntry, /activePage === ['"]carrier-agent['"]|loadCarrierAgentPage|const CarrierAgentPage/);
+  assert.doesNotMatch(applicationEntry, /operationsRoutes = new Set\([^\n]*carrier-agent/);
   assert.match(agentPage, /const submitting = ref\(false\)/);
   assert.match(agentPage, /const pollingPaused = ref\(false\)/);
   assert.match(agentPage, /pollFailureCount\.value <= POLL_RETRY_LIMIT/);
@@ -143,9 +131,64 @@ test("Vue Agent entry lives in the permission-gated business management panel", 
   assert.match(agentPage, /payload\.customUrl = form\.customUrl/);
 });
 
+test("Vue Agent execution area renders a redacted public audit trail with protected screenshots", async () => {
+  const [agentPage, api, apiClient, authSession, messages] = await Promise.all([
+    readFile(resolve(repositoryRoot, "frontend/src/components/CarrierAgentPage.vue"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/services/carrierAgentApi.js"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/services/apiClient.js"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/services/authSession.js"), "utf8"),
+    readFile(resolve(repositoryRoot, "frontend/src/i18n/messages.js"), "utf8")
+  ]);
+
+  assert.match(agentPage, /class="agent-audit-card"/);
+  for (const field of [
+    "decisionSummary", "toolName", "toolCallId", "toolInput", "toolOutput",
+    "durationMs", "outcome", "attachments", "artifactId"
+  ]) {
+    assert.match(agentPage, new RegExp(`\\b${field}\\b`));
+  }
+  assert.match(agentPage, /source\.decisionSummary \?\? source\.summary \?\? source\.message/);
+  assert.match(agentPage, /source\.toolOutput \?\? source\.output \?\? source\.result \?\? source\.data/);
+  assert.match(agentPage, /PRIVATE_EVENT_PATTERN/);
+  assert.match(agentPage, /BASE64_PAYLOAD_PATTERN/);
+  assert.match(agentPage, /isRawContentKey/);
+  assert.match(agentPage, /fetchCarrierAgentArtifact\(runId, artifactId\)/);
+  assert.match(agentPage, /response\.blob\(\)/);
+  assert.match(agentPage, /URL\.createObjectURL\(blob\)/);
+  assert.match(agentPage, /URL\.revokeObjectURL\(url\)/);
+  assert.match(agentPage, /ARTIFACT_RETRY_DELAYS_MS = \[1_500, 3_000, 6_000\]/);
+  assert.match(agentPage, /function scheduleArtifactRetry\(/);
+  assert.match(agentPage, /artifactRetryTimers\.has\(key\)/);
+  assert.match(agentPage, /for \(const timer of artifactRetryTimers\.values\(\)\) window\.clearTimeout\(timer\)/);
+  assert.match(agentPage, /@click="retryAuditAttachment\(attachment\)"/);
+  assert.match(agentPage, /artifactIdFromAuditUrl/);
+  assert.match(agentPage, /url\.origin !== origin/);
+  assert.match(agentPage, /\/api\/business\/carrier-agent\/runs\/\$\{encodeURIComponent\(runId\)\}\/artifacts\//);
+  assert.match(agentPage, /const url = managedUrl/);
+  assert.match(agentPage, /hasDecisionSummary[^\n]*source\.decisionSummary/);
+  assert.doesNotMatch(agentPage, /v-html|innerHTML/);
+  assert.doesNotMatch(agentPage, /VITE_TRACKING_WORKBENCH_URL|\/tracking\/#carrier-agent/);
+
+  assert.match(api, /fetchWithApiFallback/);
+  assert.match(api, /runs\/\$\{encodeURIComponent\(runId\)\}\/artifacts\/\$\{encodeURIComponent\(artifactId\)\}/);
+  assert.match(apiClient, /headers:\s*\{ \.\.\.authHeaders\(\), \.\.\.\(options\.headers \|\| \{\}\) \}/);
+  assert.match(authSession, /"X-Auth-Token": token/);
+  assert.match(messages, /auditDecision:\s*"决策摘要"/);
+  assert.match(messages, /auditRedacted:/);
+  assert.match(messages, /auditAttachmentFailed:/);
+  assert.match(messages, /auditAttachmentRetrying:/);
+  assert.match(messages, /auditAttachmentRetry:/);
+
+  const retryBlock = agentPage.slice(
+    agentPage.indexOf("function retryAuditAttachment("),
+    agentPage.indexOf("function cancelArtifactRetry(")
+  );
+  assert.match(retryBlock, /beginArtifactLoad\(runId, artifactId, key, artifactEpoch\)/);
+  assert.doesNotMatch(retryBlock, /hydrateArtifactPreviews|startRun|createCarrierAgentRun/);
+});
+
 test("workbench prepares all thirteen carriers without presetting a business reference", async () => {
-  const [html, workbench, agentPage] = await Promise.all([
-    readFile(resolve(root, "public/index.html"), "utf8"),
+  const [workbench, agentPage] = await Promise.all([
     readFile(resolve(root, "public/carrier-agent-workbench.js"), "utf8"),
     readFile(resolve(repositoryRoot, "frontend/src/components/CarrierAgentPage.vue"), "utf8")
   ]);
@@ -155,9 +198,6 @@ test("workbench prepares all thirteen carriers without presetting a business ref
   ]) {
     assert.match(workbench, new RegExp(`code: "${code}"`));
   }
-  const embeddedReferenceInput = html.match(/<input\b[^>]*\bid="carrier-agent-reference"[^>]*>/)?.[0] || "";
-  assert.ok(embeddedReferenceInput);
-  assert.doesNotMatch(embeddedReferenceInput, /\svalue\s*=/i);
   assert.doesNotMatch(workbench, /elements\.reference\.value\s*=\s*["'][^"']/);
   assert.match(agentPage, /reference:\s*""/);
 });

@@ -5,24 +5,26 @@ import com.cargoplanner.backend.common.ApiException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.regex.Pattern;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 @Service
 public class CarrierAgentProxyService {
   private static final int MAX_OWNED_RUNS = 1_000;
-  private static final Set<String> TERMINAL_STATES = Set.of("COMPLETED", "FAILED", "CANCELLED");
   private static final Pattern RUN_ID = Pattern.compile(
       "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
       Pattern.CASE_INSENSITIVE
   );
+  private static final Pattern ARTIFACT_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
 
   private final CarrierAgentClient client;
   private final Map<String, Long> runOwners = new ConcurrentHashMap<>();
@@ -86,11 +88,35 @@ public class CarrierAgentProxyService {
   public ResponseEntity<JsonNode> getRun(AuthenticatedUser actor, String runId) {
     requireOwnedRun(actor, runId);
     ResponseEntity<JsonNode> response = client.getRun(runId);
-    if (response.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
-        || (response.getStatusCode().is2xxSuccessful() && isTerminal(response.getBody()))) {
+    if (response.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
       releaseOwnership(runId, actor.id());
     }
     return response;
+  }
+
+  public ResponseEntity<byte[]> getArtifact(
+      AuthenticatedUser actor,
+      String runId,
+      String artifactId
+  ) {
+    requireOwnedRun(actor, runId);
+    if (artifactId == null || !ARTIFACT_ID.matcher(artifactId).matches()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Carrier agent artifact id is invalid");
+    }
+    ResponseEntity<byte[]> response = client.getArtifact(runId, artifactId);
+    if (!response.getStatusCode().is2xxSuccessful()) {
+      return ResponseEntity.status(response.getStatusCode()).build();
+    }
+    MediaType contentType = response.getHeaders().getContentType();
+    return ResponseEntity.status(response.getStatusCode())
+        .contentType(contentType == null ? MediaType.IMAGE_JPEG : contentType)
+        .cacheControl(CacheControl.noStore())
+        .header("X-Content-Type-Options", "nosniff")
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.inline().filename(artifactId).build().toString()
+        )
+        .body(response.getBody());
   }
 
   public ResponseEntity<JsonNode> cancelRun(AuthenticatedUser actor, String runId) {
@@ -100,11 +126,6 @@ public class CarrierAgentProxyService {
       releaseOwnership(runId, actor.id());
     }
     return response;
-  }
-
-  private boolean isTerminal(JsonNode body) {
-    String state = body == null ? "" : body.path("state").asText("").trim().toUpperCase(Locale.ROOT);
-    return TERMINAL_STATES.contains(state);
   }
 
   private void trimOwners() {
