@@ -21,6 +21,13 @@ class TrackingTerminalStateTest {
   }
 
   @Test
+  void emptyReturnIsNotBusinessCompletion() {
+    assertThat(TrackingTerminalState.isBusinessCompletedStatus("Empty Returned")).isFalse();
+    assertThat(TrackingTerminalState.isBusinessCompletedStatus("Business completed")).isTrue();
+    assertThat(TrackingTerminalState.isBusinessCompletedStatus("业务结束")).isTrue();
+  }
+
+  @Test
   void acceptsSummaryTerminalStateWhenContainersDoNotReportCurrentStates() throws Exception {
     JsonNode snapshot = objectMapper.readTree("""
         {"summary":{"latestEvent":{"name":"Empty Returned"}},"containers":[]}

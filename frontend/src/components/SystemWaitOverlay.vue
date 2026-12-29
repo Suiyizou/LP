@@ -12,7 +12,7 @@
         <div class="system-wait-mark" aria-hidden="true">
           <i></i><i></i><i></i>
         </div>
-        <strong>DrewesLogistics</strong>
+        <strong>LogisticsPlus</strong>
         <span>{{ message }}</span>
         <b aria-hidden="true"><i></i></b>
       </div>

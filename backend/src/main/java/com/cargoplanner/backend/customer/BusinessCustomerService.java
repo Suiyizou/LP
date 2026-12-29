@@ -7,6 +7,7 @@ import com.cargoplanner.backend.common.ApiException;
 import com.cargoplanner.backend.common.ClientInfo;
 import com.cargoplanner.backend.customer.CustomerTokenCodec.GeneratedCustomerCode;
 import com.cargoplanner.backend.shipment.ShipmentBatchItemRequest;
+import com.cargoplanner.backend.shipment.InlandTrackingLink;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1778,19 +1779,8 @@ public class BusinessCustomerService {
   private String terminalShipmentSql(String shipmentAlias) {
     String status = "UPPER(REPLACE(REPLACE(COALESCE(" + shipmentAlias
         + ".tracking_status, ''), '_', ' '), '-', ' '))";
-    String emptyEquipment = "(" + status + " LIKE '%EMPTY%' OR "
-        + status + " LIKE '%MTY%')";
-    return "(" + status + " IN ('EMPTY RETURN', 'MTY RETURN')"
-        + " OR " + status + " LIKE '%RETURN OF EMPTY%'"
-        + " OR " + status + " LIKE '%EMPTY DROP OFF%'"
-        + " OR (" + emptyEquipment + " AND ("
-        + status + " LIKE '%RETURNED%'"
-        + " OR " + status + " LIKE '%RETURN COMPLETE%'"
-        + " OR " + status + " LIKE '%RETURN CONFIRMED%'"
-        + " OR " + status + " LIKE '%RECEIVED AT DEPOT%'"
-        + " OR " + status + " LIKE '%RECEIVED IN DEPOT%'"
-        + " OR " + status + " LIKE '%IN DEPOT%'"
-        + " OR " + status + " LIKE '%AT DEPOT%')))";
+    return status + " IN ('COMPLETED', 'BUSINESS COMPLETED', 'BUSINESS CLOSED', 'CLOSED', "
+        + "'业务结束', '业务完成', '已结束', '已完成')";
   }
 
   private String normalizeEtaSort(String requestedEtaSort) {
@@ -1880,8 +1870,8 @@ public class BusinessCustomerService {
    * Builds a refresh queue from shipments the current user owns or participates in. The shipment's
    * durable reference is always used; stale snapshot query identities must never
    * steer a refresh back to an obsolete or empty query.
-   * Shipments whose empty equipment has already been returned are terminal and are deliberately
-   * excluded.
+   * Only explicitly completed business shipments are excluded. Empty-equipment return is still
+   * an active logistics state and remains refreshable on its slower cadence.
    */
   public List<ShipmentBatchItemRequest> listUnfinishedTrackingItems(AuthenticatedUser actor) {
     requireManager(actor);
@@ -1901,9 +1891,8 @@ public class BusinessCustomerService {
           LIMIT 1
         )
         WHERE s.carrier_code IN ('COSCO', 'CMA')
-          AND REPLACE(UPPER(COALESCE(s.tracking_status, '')), '_', ' ')
-                NOT LIKE '%EMPTY RETURNED%'
-        """;
+          AND NOT (%s)
+        """.formatted(terminalShipmentSql("s"));
     List<RefreshableShipment> candidates = actor.isAdmin()
         ? jdbcTemplate.query(
             baseSql + " ORDER BY COALESCE(t.fetched_at, s.updated_at) DESC, s.id DESC",
@@ -2201,6 +2190,7 @@ public class BusinessCustomerService {
                s.last_refresh_attempts, s.last_refresh_proxy_attempts,
                s.last_refresh_at, s.last_tracked_at,
                s.created_at AS shipment_created_at, s.updated_at,
+               inland.links_json AS inland_tracking_links_json,
                CASE
                  WHEN %s
                    THEN 'COMPLETED'
@@ -2220,6 +2210,7 @@ public class BusinessCustomerService {
                    THEN TRUE ELSE FALSE
                END AS has_valid_tracking
         FROM cp_shipments s
+        LEFT JOIN cp_shipment_inland_tracking_links inland ON inland.shipment_id = s.id
         LEFT JOIN cp_tracking_snapshots t
           ON t.id = s.current_snapshot_id AND t.invalidated_at IS NULL
         LEFT JOIN cp_shipment_references r ON r.id = (
@@ -2273,12 +2264,15 @@ public class BusinessCustomerService {
     putRefreshOutcome(value, rs);
     value.put("dataAvailable", false);
     value.put("snapshot", null);
+    JsonNode inlandTrackingLinks = readInlandTrackingLinks(rs.getString("inland_tracking_links_json"));
+    value.put("inlandTrackingLinks", inlandTrackingLinks);
 
     if (snapshotJson != null && !snapshotJson.isBlank()) {
       try {
         JsonNode parsedSnapshot = objectMapper.readTree(snapshotJson);
         if (parsedSnapshot == null || !parsedSnapshot.isObject()) return value;
         ObjectNode snap = (ObjectNode) parsedSnapshot;
+        snap.set("inlandTrackingLinks", inlandTrackingLinks);
         value.put("dataAvailable", true);
         JsonNode summary = snap.path("summary");
         JsonNode keyTimes = snap.path("keyTimes");
@@ -3385,6 +3379,39 @@ public class BusinessCustomerService {
   }
 
   @Transactional
+  public Map<String, Object> updateInlandTrackingLinks(
+      String shipmentPublicId,
+      ShipmentInlandTrackingLinksRequest request,
+      AuthenticatedUser actor,
+      String ipAddress
+  ) {
+    requireManager(actor);
+    ShipmentRecord shipment = requireShipment(shipmentPublicId);
+    requireShipmentAssignmentAuthority(shipment, actor);
+    List<InlandTrackingLink> links = InlandTrackingLink.validate(request == null ? null : request.links());
+    String linksJson;
+    try {
+      linksJson = objectMapper.writeValueAsString(links);
+    } catch (JsonProcessingException error) {
+      throw new IllegalStateException("Could not serialize inland tracking links", error);
+    }
+    // Serialize whole-list replacements for this shipment, including first-time writes.
+    lockShipment(shipment.id());
+    requireShipmentAssignmentAuthority(requireShipment(shipmentPublicId), actor);
+    jdbcTemplate.update(
+        """
+        INSERT INTO cp_shipment_inland_tracking_links (shipment_id, links_json) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE links_json = VALUES(links_json)
+        """,
+        shipment.id(), linksJson
+    );
+    jdbcTemplate.update("UPDATE cp_shipments SET updated_at = ? WHERE id = ?", Timestamp.from(Instant.now()), shipment.id());
+    auditShipment(actor, "UPDATE_INLAND_TRACKING_LINKS", shipment.id(),
+        "Saved " + links.size() + " inland tracking links", ipAddress);
+    return getShipmentSnapshot(actor, shipment.publicId());
+  }
+
+  @Transactional
   public Map<String, Object> updateManualSnapshot(
       String shipmentPublicId,
       CreateBusinessShipmentRequest request,
@@ -4144,7 +4171,7 @@ public class BusinessCustomerService {
                s.last_refresh_error, s.last_refresh_attempts,
                s.last_refresh_proxy_attempts, s.last_refresh_at,
                 s.last_tracked_at, s.created_at, s.updated_at,
-               r.reference_type, r.reference_no_raw,
+               r.reference_type, r.reference_no_raw, inland.links_json AS inland_tracking_links_json,
                (SELECT COUNT(*) FROM cp_customer_shipment_access a WHERE a.shipment_id = s.id) AS customer_count,
                (SELECT COUNT(*) FROM cp_customer_shipment_access a WHERE a.shipment_id = s.id AND a.relationship_role = 'SHIPPER') AS shipper_count,
                (SELECT COUNT(*) FROM cp_customer_shipment_access a WHERE a.shipment_id = s.id AND a.relationship_role = 'CONSIGNEE') AS consignee_count,
@@ -4152,6 +4179,7 @@ public class BusinessCustomerService {
                 WHERE a.shipment_id = s.id
                   AND UPPER(a.relationship_role) IN ('AGENT', 'OVERSEA_AGENT')) AS agent_count
         FROM cp_shipments s
+        LEFT JOIN cp_shipment_inland_tracking_links inland ON inland.shipment_id = s.id
         LEFT JOIN cp_shipment_references r ON r.id = (
           SELECT r2.id FROM cp_shipment_references r2
           WHERE r2.shipment_id = s.id
@@ -4239,6 +4267,7 @@ public class BusinessCustomerService {
   }
   private Map<String, Object> mapAvailableShipment(ResultSet rs, int rowNumber) throws SQLException {
     Map<String, Object> value = new LinkedHashMap<>();
+    value.put("inlandTrackingLinks", readInlandTrackingLinks(rs.getString("inland_tracking_links_json")));
     value.put("shipmentId", rs.getString("shipment_public_id"));
     value.put("carrier", rs.getString("carrier_code"));
     value.put("referenceType", rs.getString("reference_type"));
@@ -4256,6 +4285,15 @@ public class BusinessCustomerService {
     if (rs.getLong("agent_count") > 0) boundRoles.add("OVERSEA_AGENT");
     value.put("boundRoles", boundRoles);
     return value;
+  }
+
+  private JsonNode readInlandTrackingLinks(String json) {
+    if (json == null) return objectMapper.createArrayNode();
+    try {
+      return objectMapper.readTree(json);
+    } catch (JsonProcessingException error) {
+      throw new IllegalStateException("Could not read inland tracking links", error);
+    }
   }
 
   private void putRefreshOutcome(Map<String, Object> value, ResultSet rs) throws SQLException {

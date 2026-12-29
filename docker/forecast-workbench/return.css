@@ -1,0 +1,11 @@
+.workspace-return {
+  display: block;
+  width: fit-content;
+  padding: 9px 0;
+  margin-left: max(3.5%, calc((100% - 1420px) / 2));
+  color: #385776;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.workspace-return:focus-visible { outline: 2px solid #115fde; }

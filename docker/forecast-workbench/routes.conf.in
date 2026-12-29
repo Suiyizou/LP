@@ -1,0 +1,56 @@
+# Only install in the site's HTTPS server. Do not expose the upstream port.
+location = /forecast { return 302 /forecast/$is_args$args; }
+location = /forecast/_session {
+    internal;
+    proxy_pass http://127.0.0.1:__AUTH_PORT__/api/auth/me;
+    proxy_method GET;
+    proxy_pass_request_body off;
+    proxy_pass_request_headers off;
+    proxy_set_header Host $host;
+    proxy_set_header Accept application/json;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Auth-Token $http_x_auth_token;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_cache off;
+}
+location = /forecast/session.js {
+    alias __ROOT__/session.js;
+    default_type application/javascript;
+    expires -1;
+}
+location = /forecast/return.css {
+    alias __ROOT__/return.css;
+    default_type text/css;
+    expires -1;
+}
+location ^~ /forecast/ {
+    # Keep the public route list closed if the forecast binary grows new APIs.
+    location ~ ^/forecast/(?:api/(?:market|rates|research)|health)$ {
+        limit_except GET { deny all; }
+        auth_request /forecast/_session;
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_pass http://127.0.0.1:__FORECAST_PORT__;
+        proxy_cache off;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Set-Cookie;
+        add_header Cache-Control "private, no-store" always;
+        add_header X-Content-Type-Options nosniff always;
+        __SITE_HEADERS__
+    }
+    location ~ ^/forecast/(?:container|bulk|exports|app\.js|style\.css|favicon\.svg|fleet\.webp)?$ {
+        limit_except GET { deny all; }
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_pass http://127.0.0.1:__FORECAST_PORT__;
+        proxy_hide_header Set-Cookie;
+        sub_filter '<script src="/forecast/app.js" defer>' '<script src="/forecast/session.js" defer>';
+        sub_filter '</head>' '<link rel="stylesheet" href="/forecast/return.css"></head>';
+        expires -1;
+    }
+    return 404;
+}

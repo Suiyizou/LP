@@ -16,6 +16,59 @@ test("NOT_FOUND accepts explicit DOM business-negative evidence", async () => {
     method: "DOM",
   });
   assert.equal(result.status, "NOT_FOUND");
+  assert.equal((await submitNotFound({
+    value: "未找到对应的提单记录。",
+    method: "DOM",
+  })).status, "NOT_FOUND");
+});
+
+test("NOT_FOUND discards an unobserved structured sentinel while retaining exact business evidence", async () => {
+  const negativeText = "No results found";
+  const browser = {
+    wasVisited: (sourceUrl: string) => sourceUrl === SOURCE_URL,
+    evidenceWasObserved: (
+      sourceUrl: string,
+      method: "DOM" | "VISION" | "HYBRID",
+      value: string,
+    ) => sourceUrl === SOURCE_URL && method === "DOM" && value === negativeText,
+    blockingReasonFor: () => null,
+  } as unknown as BrowserSession;
+  const toolSet = createBrowserTools(browser, () => undefined, {
+    reference: "SYNTHETIC123",
+    referenceType: "BILL_OF_LADING",
+  });
+  const submitTool = toolSet.tools.find((tool) => tool.name === "submit_tracking_result");
+  assert(submitTool);
+  await submitTool.execute("not-found-normalization", {
+    status: "NOT_FOUND",
+    shipment: { bookingNumber: null, billOfLading: null, status: "NOT_FOUND" },
+    containers: [{ number: "INVENTED123", status: "NOT_FOUND" }],
+    evidence: [
+      {
+        field: "shipment.status",
+        value: "NOT_FOUND",
+        sourceUrl: SOURCE_URL,
+        method: "DOM",
+      },
+      {
+        field: "notFoundNotice",
+        value: negativeText,
+        sourceUrl: SOURCE_URL,
+        method: "DOM",
+      },
+    ],
+    warnings: [],
+    note: null,
+  }, undefined, undefined, {} as never);
+  const accepted = toolSet.getSubmission();
+  assert(accepted);
+  assert.deepEqual(accepted.shipment, {
+    bookingNumber: null,
+    billOfLading: null,
+    status: null,
+  });
+  assert.deepEqual(accepted.containers, []);
+  assert.deepEqual(accepted.evidence.map((item) => item.field), ["notFoundNotice"]);
 });
 
 test("NOT_FOUND rejects visual-only or ambiguous evidence", async () => {
@@ -45,6 +98,11 @@ test("NOT_FOUND rejects a blocked page even when a business-negative phrase can 
 
 test("browser incident page records a blocker that prevents cherry-picked NOT_FOUND evidence", async (t) => {
   const server = createServer((request, response) => {
+    if (request.url === "/missing-zh") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end("<!doctype html><html><title>页面不存在</title><body>未找到您访问的页面</body></html>");
+      return;
+    }
     if (request.url === "/missing") {
       response.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
       response.end("<!doctype html><html><title>404 Not Found</title><body>404 Not Found</body></html>");
@@ -129,6 +187,31 @@ test("browser incident page records a blocker that prevents cherry-picked NOT_FO
     ),
     /blocked or failed page \(REQUEST_REJECTED\)/,
   );
+
+  const missingChinese = await browser.open(`http://127.0.0.1:${address.port}/missing-zh`);
+  assert.equal(missingChinese.blockingReason, "REQUEST_REJECTED");
+  await assert.rejects(
+    submitTool.execute(
+      "chinese-page-missing",
+      {
+        status: "NOT_FOUND",
+        shipment: { bookingNumber: null, billOfLading: null, status: null },
+        containers: [],
+        evidence: [{
+          field: "query.result",
+          value: "未找到您访问的页面",
+          sourceUrl: missingChinese.url,
+          method: "DOM",
+        }],
+        warnings: [],
+        note: null,
+      },
+      undefined,
+      undefined,
+      {} as never,
+    ),
+    /blocked or failed page \(REQUEST_REJECTED\)/,
+  );
 });
 
 test("NOT_FOUND rejects operational failure text instead of treating it as a shipment result", async () => {
@@ -142,6 +225,68 @@ test("NOT_FOUND rejects operational failure text instead of treating it as a shi
       /page\/request failure/,
     );
   }
+});
+
+test("NOT_FOUND rejects Chinese page-missing text instead of treating it as a shipment result", async () => {
+  for (const value of [
+    "未找到您访问的页面",
+    "找不到页面，请检查网址",
+    "您访问的网页不存在",
+  ]) {
+    await assert.rejects(
+      submitNotFound({ value, method: "DOM" }),
+      /page\/request failure/,
+    );
+  }
+});
+
+test("HUMAN_REQUIRED accepts observed human-verification DOM evidence", async () => {
+  const result = await submitHumanRequired({
+    value: "Please complete the CAPTCHA to continue tracking.",
+    method: "DOM",
+  });
+  assert.equal(result.status, "HUMAN_REQUIRED");
+});
+
+test("HUMAN_REQUIRED accepts screenshot evidence only when BrowserSession recorded SECURITY_CHECK", async () => {
+  const result = await submitHumanRequired(
+    { value: "Visual challenge shown", method: "VISION" },
+    "SECURITY_CHECK",
+  );
+  assert.equal(result.status, "HUMAN_REQUIRED");
+
+  await assert.rejects(
+    submitHumanRequired({ value: "Invented CAPTCHA", method: "VISION" }),
+    /requires explicit DOM or HYBRID human-intervention blocker evidence or a recorded SECURITY_CHECK/,
+  );
+});
+
+test("HUMAN_REQUIRED accepts observed access blockers but rejects unrelated evidence and populated data", async () => {
+  assert.equal((await submitHumanRequired({
+    value: "Access Denied",
+    method: "DOM",
+  })).status, "HUMAN_REQUIRED");
+  await assert.rejects(
+    submitHumanRequired({ value: "Search completed", method: "DOM" }),
+    /requires explicit DOM or HYBRID human-intervention blocker evidence or a recorded SECURITY_CHECK/,
+  );
+  await assert.rejects(
+    submitHumanRequired(
+      { value: "CAPTCHA verification required", method: "DOM" },
+      null,
+      { bookingNumber: "SYNTHETIC123", billOfLading: null, status: null },
+    ),
+    /must keep shipment fields null and containers empty/,
+  );
+  await assert.rejects(
+    submitHumanRequired(
+      { value: "CAPTCHA verification required", method: "DOM" },
+      null,
+      { bookingNumber: null, billOfLading: null, status: null },
+      [{ number: "MSKU1234567" }],
+    ),
+    /must keep shipment fields null and containers empty/,
+  );
 });
 
 async function submitNotFound(
@@ -177,6 +322,55 @@ async function submitNotFound(
     note: null,
   };
   await submitTool.execute("not-found-test", submission, undefined, undefined, {} as never);
+  const accepted = toolSet.getSubmission();
+  assert(accepted);
+  return accepted;
+}
+
+async function submitHumanRequired(
+  evidence: { value: string; method: "DOM" | "VISION" | "HYBRID" },
+  blockingReason: PageSnapshot["blockingReason"] = null,
+  shipment: AgentSubmission["shipment"] = {
+    bookingNumber: null,
+    billOfLading: null,
+    status: null,
+  },
+  containers: AgentSubmission["containers"] = [],
+): Promise<AgentSubmission> {
+  const browser = {
+    wasVisited: (sourceUrl: string) => sourceUrl === SOURCE_URL,
+    evidenceWasObserved: (
+      sourceUrl: string,
+      method: "DOM" | "VISION" | "HYBRID",
+      value: string,
+    ) => sourceUrl === SOURCE_URL && method === evidence.method && value === evidence.value,
+    blockingReasonFor: (sourceUrl: string) => sourceUrl === SOURCE_URL ? blockingReason : null,
+  } as unknown as BrowserSession;
+  const toolSet = createBrowserTools(browser, () => undefined, {
+    reference: "SYNTHETIC123",
+    referenceType: "BILL_OF_LADING",
+  });
+  const submitTool = toolSet.tools.find((tool) => tool.name === "submit_tracking_result");
+  assert(submitTool);
+  await submitTool.execute(
+    "human-required-test",
+    {
+      status: "HUMAN_REQUIRED",
+      shipment,
+      containers,
+      evidence: [{
+        field: "blockingNotice",
+        value: evidence.value,
+        sourceUrl: SOURCE_URL,
+        method: evidence.method,
+      }],
+      warnings: [],
+      note: null,
+    },
+    undefined,
+    undefined,
+    {} as never,
+  );
   const accepted = toolSet.getSubmission();
   assert(accepted);
   return accepted;

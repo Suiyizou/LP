@@ -187,6 +187,15 @@ export function createCoscoProxyPool(config, options = {}) {
     });
   }
 
+  function earliestRetryAfterMs(status) {
+    const currentTime = now();
+    const recoveryTimes = status.candidates
+      .map((name) => blockedUntil.get(name) ?? 0)
+      .filter((until) => until > currentTime);
+    if (recoveryTimes.length === 0) return config.nodeCooldownMs;
+    return Math.max(1, Math.min(...recoveryTimes) - currentTime);
+  }
+
   async function selectNode(name) {
     await controllerRequest(`/proxies/${encodeURIComponent(config.group)}`, {
       method: "PUT",
@@ -223,12 +232,11 @@ export function createCoscoProxyPool(config, options = {}) {
     let current = status.current;
     let previous = null;
     let rotated = false;
-    let budgetDeferred = false;
 
-    if (current) isCoolingDown(current);
+    const currentCoolingDown = current ? isCoolingDown(current) : false;
     const currentCount = current ? (requestsByNode.get(current) ?? 0) : 0;
-    if (current && currentCount >= config.maxRequestsPerNode) {
-      coolDown(current);
+    if (current && (currentCoolingDown || currentCount >= config.maxRequestsPerNode)) {
+      if (!currentCoolingDown) coolDown(current);
       const target = availableCandidates(status)[0];
       if (target) {
         previous = current;
@@ -236,7 +244,18 @@ export function createCoscoProxyPool(config, options = {}) {
         current = target;
         rotated = true;
       } else {
-        budgetDeferred = true;
+        return Object.freeze({
+          rotated: false,
+          reason: currentCoolingDown ? "NODE_COOLDOWN" : "REQUEST_BUDGET_EXHAUSTED",
+          previous: null,
+          current: safeProxyNodeAlias(current),
+          requestCount: currentCount,
+          requestBudget: config.maxRequestsPerNode,
+          budgetDeferred: false,
+          budgetExhausted: true,
+          retryAfterMs: earliestRetryAfterMs(status),
+          candidateCount: status.candidates.length
+        });
       }
     }
 
@@ -249,7 +268,7 @@ export function createCoscoProxyPool(config, options = {}) {
       current: safeProxyNodeAlias(current),
       requestCount,
       requestBudget: config.maxRequestsPerNode,
-      budgetDeferred,
+      budgetDeferred: false,
       candidateCount: status.candidates.length
     });
   }

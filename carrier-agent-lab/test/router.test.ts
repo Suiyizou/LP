@@ -15,14 +15,16 @@ test("explicit carrier selection always has precedence", () => {
   assert.equal(resolution.confidence, 1);
 });
 
-test("explicit carrier selection warns when the reference prefix points elsewhere", () => {
+test("an explicit browser carrier cannot override a COSCO existing-channel prefix", () => {
   const resolution = resolveCarrier({
     carrier: "MAERSK",
     referenceType: "BILL_OF_LADING",
     reference: "COSUTEST00000001",
   });
-  assert.equal(resolution.carrier, "MAERSK");
-  assert.match(resolution.warnings[0]!, /COSCO SHIPPING Lines/);
+  assert.equal(resolution.kind, "DELEGATE_EXISTING");
+  assert.equal(resolution.carrier, "COSCO");
+  assert.equal(resolution.detectedBy, "PREFIX");
+  assert.match(resolution.warnings[0]!, /与人工选择的 Maersk 冲突/);
 });
 
 test("numeric booking numbers remain ambiguous instead of being guessed", () => {

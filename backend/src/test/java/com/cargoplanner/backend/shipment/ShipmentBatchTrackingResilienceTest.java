@@ -185,7 +185,7 @@ class ShipmentBatchTrackingResilienceTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void threeConsecutiveSupplementalUpstreamFailuresOpenTheBatchCircuit()
+  void supplementalFailuresDoNotOpenTheMainTrackingCircuit()
       throws Exception {
     ShipmentTrackingService trackingService = mock(ShipmentTrackingService.class);
     AtomicInteger shipmentSequence = new AtomicInteger();
@@ -217,23 +217,21 @@ class ShipmentBatchTrackingResilienceTest {
     );
     String taskId = taskId(service.startRefreshAll(items, user, "AUTO"));
 
-    Map<String, Object> paused = awaitTerminal(taskId, user, 2_000);
+    Map<String, Object> completed = awaitTerminal(taskId, user, 2_000);
     List<Map<String, Object>> results =
-        (List<Map<String, Object>>) paused.get("items");
-    assertEquals("PAUSED", paused.get("status"));
-    assertEquals("CIRCUIT_BREAKER", paused.get("stopReason"));
-    assertEquals("COSCO_PROXY_NOT_CONFIGURED", paused.get("circuitErrorCode"));
-    assertEquals(3, paused.get("circuitFailureCount"));
-    assertEquals(ShipmentBatchTrackingService.BATCH_CIRCUIT_FAILURE_THRESHOLD,
-        paused.get("circuitFailureThreshold"));
-    assertEquals(3, paused.get("partial"));
-    assertEquals(2, paused.get("pending"));
+        (List<Map<String, Object>>) completed.get("items");
+    assertEquals("COMPLETED", completed.get("status"));
+    assertEquals(null, completed.get("stopReason"));
+    assertEquals(null, completed.get("circuitErrorCode"));
+    assertEquals(0, completed.get("circuitFailureCount"));
+    assertEquals(5, completed.get("partial"));
+    assertEquals(0, completed.get("pending"));
     assertEquals(
-        List.of("PARTIAL", "PARTIAL", "PARTIAL", "PENDING", "PENDING"),
+        List.of("PARTIAL", "PARTIAL", "PARTIAL", "PARTIAL", "PARTIAL"),
         results.stream().map(result -> String.valueOf(result.get("status"))).toList()
     );
-    verify(trackingService, times(3)).track(any(), any());
-    verify(trackingService, times(3)).loadSupplementalDetails(any(), any(), any());
+    verify(trackingService, times(5)).track(any(), any());
+    verify(trackingService, times(5)).loadSupplementalDetails(any(), any(), any());
   }
 
   @Test

@@ -14,6 +14,36 @@ export type SafeTraceValue = string | number | boolean | null | SafeTraceValue[]
 
 export type RunEventOutcome = "RUNNING" | "SUCCESS" | "ERROR";
 
+export type PublicToolErrorCategory =
+  | "TIMEOUT"
+  | "STALE_ELEMENT"
+  | "NAVIGATION_BLOCKED"
+  | "VALIDATION"
+  | "SCREENSHOT_LIMIT"
+  | "BROWSER";
+
+export type RunEventStage =
+  | "QUEUE"
+  | "ROUTING"
+  | "MODEL_SETUP"
+  | "MODEL_ANALYSIS"
+  | "NAVIGATION"
+  | "PAGE_INSPECTION"
+  | "VISUAL_INSPECTION"
+  | "FORM_INTERACTION"
+  | "RESULT_VALIDATION"
+  | "RETRY"
+  | "COMPLETION"
+  | "ERROR";
+
+export interface RunEventRetry {
+  willRetry: boolean;
+  mode: "NONE" | "AGENT_REASSESS" | "AUTOMATIC";
+  attempt?: number;
+  maxAttempts?: number;
+  reason?: string;
+}
+
 export interface RunEventAttachment {
   type: "SCREENSHOT";
   artifactId: string;
@@ -32,6 +62,12 @@ export interface RunEventInput {
   toolOutput?: SafeTraceValue;
   durationMs?: number;
   outcome?: RunEventOutcome;
+  stage?: RunEventStage;
+  rationale?: string;
+  action?: string;
+  observation?: string;
+  nextStep?: string;
+  retry?: RunEventRetry;
   attachments?: RunEventAttachment[];
   status?: string;
   data?: SafeTraceValue;
@@ -41,7 +77,7 @@ export type RunEventUpdate = string | RunEventInput;
 export type RunEventSink = (event: RunEventUpdate) => void;
 
 const SECRET_KEY = /(?:password|passwd|secret|token|authorization|cookie|credential|api[-_]?key)/i;
-const RAW_PAGE_KEY = /^(?:content|data|image|html|dom|visibleText|elements|frames|snapshot)$/i;
+const RAW_PAGE_KEY = /^(?:content|data|image|html|innerHTML|outerHTML|rawDOM|dom|visibleText|elements|frames|snapshot)$/i;
 const BASE64_LIKE = /(?:data:image\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/]{96,}={0,2}/gi;
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+/-]{12,}/gi;
 const NAMED_SECRET = /\b(password|passwd|secret|token|authorization|cookie|credential|api[-_]?key)\s*[:=]\s*([^\s,;]+)/gi;
@@ -49,7 +85,7 @@ const SAFE_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-
 
 export function sanitizeTraceText(value: unknown, maxLength = 800): string {
   let text = typeof value === "string" ? value : value instanceof Error ? value.message : String(value);
-  if (/<!doctype\s+html|<html\b|"visibleText"\s*:|"elements"\s*:/i.test(text)) {
+  if (/<!doctype\s+html|<html\b|<\/?[a-z][^>]*>|"visibleText"\s*:|"elements"\s*:/i.test(text)) {
     return "[页面原始内容已隐藏]";
   }
   text = text
@@ -147,8 +183,21 @@ export function summarizeToolResult(
   const details = asRecord(resultRecord.details);
   const base: Record<string, SafeTraceValue> = { success: !isError };
   if (isError) {
-    base.error = redactSensitiveText(rawToolError(resultRecord), sensitiveValues, 300);
-    return base;
+    // A rejected terminal submission is a contract-validation failure even
+    // when the SDK wraps the exception in an opaque tool-result envelope. Do
+    // not let that stable category degrade to the generic BROWSER fallback.
+    const errorCategory = toolName === "submit_tracking_result"
+      ? "VALIDATION"
+      : classifyToolError(resultRecord);
+    const validationIssue = toolName === "submit_tracking_result"
+      ? publicSubmissionValidationIssue(resultRecord)
+      : {};
+    return {
+      ...base,
+      errorCategory,
+      errorSummary: publicToolErrorSummary(errorCategory),
+      ...validationIssue,
+    };
   }
   switch (toolName) {
     case "browser_open":
@@ -168,6 +217,39 @@ export function summarizeToolResult(
     default:
       return base;
   }
+}
+
+function publicSubmissionValidationIssue(value: Record<string, unknown>): Record<string, SafeTraceValue> {
+  let text = "";
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    return {};
+  }
+  const rules: Array<[RegExp, string]> = [
+    [/Evidence source was not visited/i, "EVIDENCE_SOURCE_NOT_VISITED"],
+    [/Evidence value was not observed/i, "EVIDENCE_VALUE_NOT_OBSERVED"],
+    [/must echo the queried/i, "IDENTITY_ECHO_MISMATCH"],
+    [/must visibly contain the queried reference|approved carrier-entered suffix/i, "QUERY_IDENTITY_EVIDENCE_MISSING"],
+    [/field requires matching evidence/i, "FIELD_EVIDENCE_MISSING"],
+    [/actual flag requires matching/i, "EVENT_ACTUAL_EVIDENCE_MISSING"],
+    [/NOT_FOUND requires explicit/i, "NOT_FOUND_BUSINESS_EVIDENCE_MISSING"],
+    [/NOT_FOUND cannot be concluded|page\/request failure/i, "NOT_FOUND_FROM_FAILED_PAGE"],
+  ];
+  const matched = rules.find(([pattern]) => pattern.test(text));
+  if (!matched) return {};
+  const output: Record<string, SafeTraceValue> = { validationCode: matched[1] };
+  const field = text.match(/(?:declared method|matching evidence|actual flag requires matching[^:]*):\s*((?:shipment|containers)\.[A-Za-z0-9_.-]+)/i)?.[1];
+  if (field) output.validationField = publicValidationField(field);
+  return output;
+}
+
+function publicValidationField(field: string): string {
+  const withoutContainerIdentity = field.replace(
+    /^containers\.[^.]+(?=\.|$)/i,
+    "containers.[箱号已隐藏]",
+  );
+  return sanitizeTraceText(withoutContainerIdentity, 120);
 }
 
 export function toolResultAttachments(toolName: string, result: unknown): RunEventAttachment[] {
@@ -210,8 +292,35 @@ function submissionSummary(value: Record<string, unknown>): Record<string, SafeT
   };
 }
 
-function rawToolError(value: Record<string, unknown>): unknown {
-  return value.error ?? value.errorMessage ?? value.message ?? "工具执行失败";
+function classifyToolError(value: Record<string, unknown>): PublicToolErrorCategory {
+  // Raw exception text is inspected only to choose one allowlisted category.
+  // It must never cross the public trace boundary, even after redaction: an
+  // exception can contain an otherwise unlabelled credential or DOM value.
+  const candidate = value.error ?? value.errorMessage ?? value.message;
+  const text = typeof candidate === "string"
+    ? candidate.toLowerCase()
+    : candidate instanceof Error
+      ? candidate.message.toLowerCase()
+      : "";
+  if (/screenshot limit|artifact limit|5\s*mb|截图.*上限/.test(text)) return "SCREENSHOT_LIMIT";
+  if (/timeout|timed out|deadline|超时/.test(text)) return "TIMEOUT";
+  if (/unknown or stale|stale element|stale.*reference|过期.*控件/.test(text)) return "STALE_ELEMENT";
+  if (/blocked|forbidden|access denied|captcha|security check|navigation|private host|阻断|拒绝|验证码/.test(text)) {
+    return "NAVIGATION_BLOCKED";
+  }
+  if (/evidence|submission|schema|must |validate|validation|结构化|证据|校验/.test(text)) return "VALIDATION";
+  return "BROWSER";
+}
+
+function publicToolErrorSummary(category: PublicToolErrorCategory): string {
+  return ({
+    TIMEOUT: "工具执行超时",
+    STALE_ELEMENT: "页面控件引用已失效",
+    NAVIGATION_BLOCKED: "页面访问被安全策略或站点验证阻断",
+    VALIDATION: "结构化结果校验失败",
+    SCREENSHOT_LIMIT: "截图资源达到安全上限",
+    BROWSER: "浏览器工具执行失败",
+  } as Record<PublicToolErrorCategory, string>)[category];
 }
 
 function safeRef(value: unknown): string {

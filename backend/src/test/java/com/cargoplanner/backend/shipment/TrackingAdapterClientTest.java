@@ -15,6 +15,28 @@ import org.junit.jupiter.api.Test;
 class TrackingAdapterClientTest {
 
   @Test
+  void reportsStructuredDiagnosticsWhenTheAdapterCannotBeReached() throws Exception {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.start();
+    int unusedPort = server.getAddress().getPort();
+    server.stop(0);
+    ShipmentTrackingProperties properties = new ShipmentTrackingProperties();
+    properties.setAdapterBaseUrl("http://127.0.0.1:" + unusedPort);
+    properties.setConnectTimeout(Duration.ofMillis(200));
+    properties.setReadTimeout(Duration.ofMillis(200));
+    TrackingAdapterClient client = new TrackingAdapterClient(properties);
+
+    assertThatThrownBy(() -> client.track(
+        new NormalizedTrackRequest("COSCO", "AUTO", "BOOKING", "6505740970")
+    )).isInstanceOfSatisfying(ApiException.class, error -> {
+      org.assertj.core.api.Assertions.assertThat(error.code()).isEqualTo("ADAPTER_UNAVAILABLE");
+      org.assertj.core.api.Assertions.assertThat(error.details())
+          .containsEntry("operation", "running the main tracking query")
+          .containsKey("cause");
+    });
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   void preservesBoundedPerSourceWarningsFromSupplementalHttpFailure() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

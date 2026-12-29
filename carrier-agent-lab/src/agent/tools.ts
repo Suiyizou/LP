@@ -13,10 +13,16 @@ export interface BrowserToolSet {
   getSubmission(): AgentSubmission | null;
 }
 
+interface ExpectedQuery {
+  reference: string;
+  referenceType: ReferenceType;
+  evidenceReferenceCandidates?: string[];
+}
+
 export function createBrowserTools(
   browser: BrowserSession,
   _onEvent: (message: string) => void,
-  expectedQuery: { reference: string; referenceType: ReferenceType },
+  expectedQuery: ExpectedQuery,
 ): BrowserToolSet {
   let submission: AgentSubmission | null = null;
 
@@ -67,7 +73,7 @@ export function createBrowserTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
-        const shot = await browser.screenshot(params.label ?? "page");
+        const shot = await browser.screenshotForAgent(params.label ?? "page");
         return {
           content: [
             { type: "text", text: JSON.stringify({ url: shot.url }) },
@@ -171,8 +177,12 @@ export function createBrowserTools(
       promptGuidelines: [
         "Call submit_tracking_result exactly once as the final action.",
         "Never infer a shipment fact without visible DOM or screenshot evidence.",
+        "Declare DOM only for text returned by browser_snapshot. Declare screenshot-read facts as VISION and use the exact URL returned by browser_screenshot.",
         "For a blocked page, submit immediately with field blockingNotice and the exact visible blocker text (for example Access Denied or 403 Forbidden) as DOM evidence; never use the URL as the evidence value.",
         "For each non-empty shipment field, use the exact evidence field name such as shipment.status, shipment.eta, shipment.origin, shipment.destination, shipment.vessel, or shipment.voyage.",
+        "For NOT_FOUND, keep every shipment field null and containers empty. Cite the exact visible business-negative sentence as DOM or HYBRID evidence (for example field notFoundNotice); never use the literal NOT_FOUND as an evidence value.",
+        "If the trusted carrier rule removes a prefix, keep the full original identifier in shipment, but use the exact visible suffix (not a constructed full value) in the matching identity evidence item.",
+        "Prefer a minimal fully cited result. Omit optional fields and event arrays unless every returned value is exact visible text with matching field evidence.",
         "For container facts, use evidence fields like containers.<NUMBER>.number, containers.<NUMBER>.status, and containers.<NUMBER>.currentLocation.",
         "For container event facts, use containers.<NUMBER>.events.<INDEX>.<FIELD>, with zero-based event indexes.",
       ],
@@ -181,9 +191,24 @@ export function createBrowserTools(
       async execute(_toolCallId, params, signal) {
         signal?.throwIfAborted();
         if (submission) throw new Error("A tracking result was already submitted");
+        const candidate = structuredClone(params) as AgentSubmission;
+        for (const evidence of candidate.evidence) {
+          const resolvedSource = browser.resolveObservedEvidenceSource?.(
+            evidence.sourceUrl,
+            evidence.method,
+            evidence.value,
+          );
+          if (resolvedSource) evidence.sourceUrl = resolvedSource;
+          normalizeConfiguredPrefixEvidence(evidence, expectedQuery, browser);
+        }
+        if (candidate.status === "NOT_FOUND") normalizeNotFoundCandidate(candidate, browser);
+        if (candidate.status === "FOUND") {
+          normalizeStructuredIdentity(candidate, expectedQuery);
+          pruneUnobservedOptionalFoundEvidence(candidate, browser);
+        }
         try {
           validateSubmissionForQuery(
-            params,
+            candidate,
             expectedQuery,
             (sourceUrl) => browser.wasVisited(sourceUrl),
             (sourceUrl, method, value) => browser.evidenceWasObserved(sourceUrl, method, value),
@@ -192,10 +217,10 @@ export function createBrowserTools(
         } catch (error) {
           throw error;
         }
-        submission = params;
+        submission = candidate;
         return {
-          content: [{ type: "text", text: `Tracking result accepted: ${params.status}` }],
-          details: params,
+          content: [{ type: "text", text: `Tracking result accepted: ${candidate.status}` }],
+          details: candidate,
           terminate: true,
         };
       },
@@ -205,9 +230,144 @@ export function createBrowserTools(
   return { tools, getSubmission: () => submission };
 }
 
+const OPTIONAL_SHIPMENT_FIELDS = new Set([
+  "shipment.status",
+  "shipment.origin",
+  "shipment.destination",
+  "shipment.etd",
+  "shipment.eta",
+  "shipment.actualdeparture",
+  "shipment.actualarrival",
+  "shipment.vessel",
+  "shipment.voyage",
+]);
+
+function pruneUnobservedOptionalFoundEvidence(
+  submission: AgentSubmission,
+  browser: BrowserSession,
+): void {
+  const rejectedFields = new Set<string>();
+  submission.evidence = submission.evidence.filter((evidence) => {
+    const field = evidence.field.toLowerCase();
+    if (!OPTIONAL_SHIPMENT_FIELDS.has(field)) return true;
+    const observed = browser.wasVisited(evidence.sourceUrl)
+      && browser.evidenceWasObserved(evidence.sourceUrl, evidence.method, evidence.value);
+    if (!observed) rejectedFields.add(field);
+    return observed;
+  });
+  if (rejectedFields.size === 0) return;
+
+  const fieldToProperty: Record<string, keyof AgentSubmission["shipment"]> = {
+    "shipment.status": "status",
+    "shipment.origin": "origin",
+    "shipment.destination": "destination",
+    "shipment.etd": "etd",
+    "shipment.eta": "eta",
+    "shipment.actualdeparture": "actualDeparture",
+    "shipment.actualarrival": "actualArrival",
+    "shipment.vessel": "vessel",
+    "shipment.voyage": "voyage",
+  };
+  for (const field of rejectedFields) {
+    const stillSupported = submission.evidence.some((evidence) => evidence.field.toLowerCase() === field);
+    if (!stillSupported) submission.shipment[fieldToProperty[field]!] = null;
+  }
+  submission.warnings.push(
+    "Optional shipment fields with evidence unobserved by the declared method were omitted.",
+  );
+}
+
+function normalizeNotFoundCandidate(
+  submission: AgentSubmission,
+  browser: BrowserSession,
+): void {
+  // A business-negative result contains no shipment facts. Models sometimes
+  // mirror the enum value into shipment.status and cite it even though the
+  // page actually says "No results found". Remove only unobserved structured
+  // evidence, then let the strict DOM/HYBRID business-negative validator below
+  // prove the NOT_FOUND conclusion from the remaining exact page text.
+  submission.shipment = {
+    bookingNumber: null,
+    billOfLading: null,
+    status: null,
+  };
+  submission.containers = [];
+  submission.evidence = submission.evidence.filter((evidence) => {
+    const field = evidence.field.toLowerCase();
+    const structuredField = field.startsWith("shipment.") || field.startsWith("containers.");
+    if (!structuredField) return true;
+    return browser.wasVisited(evidence.sourceUrl)
+      && browser.evidenceWasObserved(evidence.sourceUrl, evidence.method, evidence.value);
+  });
+}
+
+function normalizeStructuredIdentity(
+  submission: AgentSubmission,
+  query: ExpectedQuery,
+): void {
+  if (query.referenceType !== "BOOKING" && query.referenceType !== "BILL_OF_LADING") return;
+  const expected = normalizeReference(query.reference);
+  const identityCandidates = normalizedEvidenceReferenceCandidates(query);
+  const canonicalField = query.referenceType === "BOOKING"
+    ? "shipment.bookingNumber"
+    : "shipment.billOfLading";
+  if (query.referenceType === "BOOKING") {
+    submission.shipment.bookingNumber = expected;
+    submission.shipment.billOfLading = null;
+  } else {
+    submission.shipment.bookingNumber = null;
+    submission.shipment.billOfLading = expected;
+  }
+  for (const evidence of submission.evidence) {
+    const field = evidence.field.toLowerCase();
+    const identityField = field === "shipment.bookingnumber" || field === "shipment.billoflading";
+    if (identityField && evidenceContainsReferenceCandidate(evidence.value, identityCandidates)) {
+      evidence.field = canonicalField;
+    }
+  }
+}
+
+function normalizeConfiguredPrefixEvidence(
+  evidence: AgentSubmission["evidence"][number],
+  query: ExpectedQuery,
+  browser: BrowserSession,
+): void {
+  const expected = normalizeReference(query.reference);
+  const field = evidence.field.toLowerCase();
+  const matchesIdentityField = query.referenceType !== "CONTAINER"
+    && (field === "shipment.bookingnumber" || field === "shipment.billoflading");
+  if (!matchesIdentityField) return;
+
+  const suffixes = [...new Set((query.evidenceReferenceCandidates ?? [])
+    .map((value) => normalizeReference(value))
+    .filter((value) => value && value !== expected))];
+  if (!evidenceContainsReferenceCandidate(evidence.value, [expected, ...suffixes])) return;
+  for (const suffix of suffixes) {
+    const methods = [...new Set([evidence.method, "DOM", "VISION"] as const)];
+    for (const method of methods) {
+      const sourceUrl = browser.resolveObservedEvidenceSource?.(evidence.sourceUrl, method, suffix)
+        ?? evidence.sourceUrl;
+      if (!browser.wasVisited(sourceUrl)
+        || !browser.evidenceWasObserved(sourceUrl, method, suffix)) continue;
+      evidence.value = suffix;
+      evidence.sourceUrl = sourceUrl;
+      evidence.method = method;
+      return;
+    }
+  }
+  if (browser.wasVisited(evidence.sourceUrl)
+    && browser.evidenceWasObserved(evidence.sourceUrl, evidence.method, evidence.value)) {
+    return;
+  }
+}
+
 function validateSubmissionForQuery(
   submission: AgentSubmission,
-  query: { reference: string; referenceType: ReferenceType },
+  query: {
+    reference: string;
+    referenceType: ReferenceType;
+    evidenceReferenceCandidates?: string[];
+  },
   sourceWasVisited: (sourceUrl: string) => boolean,
   evidenceWasObserved: (sourceUrl: string, method: "DOM" | "VISION" | "HYBRID", value: string) => boolean,
   blockingReasonFor: (sourceUrl: string) => string | null,
@@ -223,8 +383,12 @@ function validateSubmissionForQuery(
   if (submission.status === "NOT_FOUND") {
     validateNotFoundSubmission(submission, blockingReasonFor);
   }
+  if (submission.status === "HUMAN_REQUIRED") {
+    validateHumanRequiredSubmission(submission, blockingReasonFor);
+  }
   if (submission.status !== "FOUND") return;
   const expected = normalizeReference(query.reference);
+  const evidenceReferenceCandidates = normalizedEvidenceReferenceCandidates(query);
   if (query.referenceType === "BOOKING"
     && normalizeReference(submission.shipment.bookingNumber ?? "") !== expected) {
     throw new Error(`FOUND bookingNumber must echo the queried booking reference: ${expected}`);
@@ -245,8 +409,10 @@ function validateSubmissionForQuery(
       throw new Error(`FOUND result must echo the AUTO query in bookingNumber, billOfLading, or containers: ${expected}`);
     }
   }
-  if (!submission.evidence.some((evidence) => normalizeReference(evidence.value).includes(expected))) {
-    throw new Error(`FOUND evidence must visibly contain the queried reference: ${expected}`);
+  if (!submission.evidence.some((evidence) => evidenceReferenceCandidates.some(
+    (candidate) => normalizeReference(evidence.value).includes(candidate),
+  ))) {
+    throw new Error(`FOUND evidence must visibly contain the queried reference or an approved carrier-entered suffix: ${expected}`);
   }
   const shipmentFields: Array<[string, string | null | undefined]> = [
     ["shipment.bookingNumber", submission.shipment.bookingNumber],
@@ -261,7 +427,13 @@ function validateSubmissionForQuery(
     ["shipment.vessel", submission.shipment.vessel],
     ["shipment.voyage", submission.shipment.voyage],
   ];
-  for (const [field, value] of shipmentFields) requireFieldEvidence(submission, field, value);
+  for (const [field, value] of shipmentFields) {
+    const identityAlternates = (field === "shipment.bookingNumber" || field === "shipment.billOfLading")
+      && normalizeReference(value ?? "") === expected
+      ? evidenceReferenceCandidates.slice(1)
+      : [];
+    requireFieldEvidence(submission, field, value, identityAlternates);
+  }
   for (const container of submission.containers) {
     const prefix = `containers.${normalizeReference(container.number)}`;
     requireFieldEvidence(submission, `${prefix}.number`, container.number);
@@ -290,8 +462,9 @@ const BUSINESS_NOT_FOUND_PATTERNS = [
   /\bno\s+matching\s+(?:shipments?|bookings?|bills?\s+of\s+lading|b\/?ls?|containers?|records?|results?)\b/i,
   /\bthere\s+(?:is|are)\s+no\s+(?:tracking\s+)?(?:information|records?|results?)\s+(?:for|matching)\b/i,
   /^(?:no\s+results?|no\s+data\s+found)[.!]?$/i,
-  /(?:未找到|找不到|无匹配|没有匹配).{0,30}(?:货物|货运|提单|订舱|箱|集装箱|记录|结果|数据)?/u,
-  /(?:查询无结果|暂无(?:货踪|跟踪|追踪)?(?:信息|数据|记录))/u,
+  /(?:未找到|没有找到|找不到|无匹配|没有匹配).{0,30}(?:货物|货运|提单|订舱|箱号?|集装箱|记录|结果|数据|货踪|跟踪|追踪)/u,
+  /(?:货物|货运|提单|订舱|箱号?|集装箱|记录|结果|数据|货踪|跟踪|追踪).{0,30}(?:未找到|没有找到|找不到|无匹配|没有匹配)/u,
+  /(?:查询无结果|暂无(?:货踪|跟踪|追踪)(?:信息|数据|记录)|暂无(?:提单|订舱|箱号?|集装箱)(?:信息|数据|记录))/u,
 ];
 
 const PAGE_FAILURE_PATTERNS = [
@@ -302,7 +475,15 @@ const PAGE_FAILURE_PATTERNS = [
   /\b(?:gateway|request|connection|operation)\s+timed?\s*out\b|\btimeout\b/i,
   /\b(?:page|service)\s+unavailable\b|\binternal\s+server\s+error\b|\bbad\s+gateway\b/i,
   /\b404\s+not\s+found\b/i,
-  /(?:页面请求无法识别|请求被拒绝|拒绝访问|请求超时|服务器错误)/u,
+  /(?:页面请求无法识别|请求被拒绝|拒绝访问|请求超时|服务器错误|(?:页面|网页)(?:未找到|不存在|无法访问)|(?:未找到|找不到).{0,20}(?:页面|网页)|您访问的(?:页面|网页).{0,20}(?:不存在|未找到)|404(?:错误|页面))/u,
+];
+
+const HUMAN_REQUIRED_PATTERNS = [
+  /\bcaptcha\b|verify\s+(?:that\s+)?you\s+are\s+human|human\s+verification/i,
+  /security\s+(?:verification|check)|checking\s+your\s+browser|slider?\s+(?:verification|challenge)/i,
+  /\baccess\s+denied\b|\bpermission\s+to\s+access\b|\bforbidden\b|\bimperva\b|\bincapsula\b/i,
+  /\b(?:log\s*in|sign\s*in)\b.{0,80}(?:required|continue|track|view)/i,
+  /(?:人机验证|安全验证|验证码|滑块验证|拒绝访问|无权访问|请先登录|需要登录|登录后.{0,20}(?:查询|查看))/u,
 ];
 
 function validateNotFoundSubmission(
@@ -331,16 +512,57 @@ function validateNotFoundSubmission(
   }
 }
 
+function validateHumanRequiredSubmission(
+  submission: AgentSubmission,
+  blockingReasonFor: (sourceUrl: string) => string | null,
+): void {
+  if (Object.values(submission.shipment).some((value) => value !== null && value !== undefined)
+    || submission.containers.length > 0) {
+    throw new Error("HUMAN_REQUIRED must keep shipment fields null and containers empty");
+  }
+
+  const hasRecordedSecurityCheck = submission.evidence.some(
+    (evidence) => blockingReasonFor(evidence.sourceUrl) === "SECURITY_CHECK",
+  );
+  if (hasRecordedSecurityCheck) return;
+
+  const hasVisibleHumanBlocker = submission.evidence.some((evidence) =>
+    (evidence.method === "DOM" || evidence.method === "HYBRID")
+      && HUMAN_REQUIRED_PATTERNS.some((pattern) => pattern.test(evidence.value.trim())));
+  if (!hasVisibleHumanBlocker) {
+    throw new Error(
+      "HUMAN_REQUIRED requires explicit DOM or HYBRID human-intervention blocker evidence or a recorded SECURITY_CHECK",
+    );
+  }
+}
+
+function normalizedEvidenceReferenceCandidates(query: ExpectedQuery): string[] {
+  return [...new Set([
+    normalizeReference(query.reference),
+    ...(query.evidenceReferenceCandidates ?? [])
+      .map((value) => normalizeReference(value))
+      .filter(Boolean),
+  ])];
+}
+
+function evidenceContainsReferenceCandidate(value: string, candidates: string[]): boolean {
+  const normalizedValue = normalizeReference(value);
+  return candidates.some((candidate) => normalizedValue.includes(candidate));
+}
+
 function requireFieldEvidence(
   submission: AgentSubmission,
   field: string,
   value: string | null | undefined,
+  alternateValues: string[] = [],
 ): void {
   if (!value) return;
-  const normalizedValue = normalizeEvidenceValue(value);
+  const acceptableValues = [value, ...alternateValues]
+    .map((candidate) => normalizeEvidenceValue(candidate))
+    .filter(Boolean);
   const matched = submission.evidence.some((evidence) =>
     evidence.field.toLowerCase() === field.toLowerCase()
-      && normalizeEvidenceValue(evidence.value).includes(normalizedValue),
+      && acceptableValues.some((candidate) => normalizeEvidenceValue(evidence.value).includes(candidate)),
   );
   if (!matched) throw new Error(`FOUND field requires matching evidence: ${field}`);
 }

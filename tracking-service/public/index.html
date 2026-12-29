@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="./vendor/element-plus.css" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./design-system.css" />
+    <link rel="stylesheet" href="./shipment-progress.css" />
     <script src="./app.js" type="module"></script>
   </head>
   <body>
@@ -920,6 +921,10 @@
                       <dt data-i18n="references.masterBill">Master bill</dt>
                       <dd id="master-bill">—</dd>
                     </div>
+                    <div class="reference-wide" id="inland-tracking-reference" hidden>
+                      <dt data-i18n="inlandTracking.title">Inland tracking</dt>
+                      <dd id="inland-tracking-links" class="inland-tracking-links"></dd>
+                    </div>
                     <div id="booking-number-reference">
                       <dt data-i18n="references.booking">Booking number</dt>
                       <dd id="booking-numbers">—</dd>
@@ -1273,8 +1278,8 @@
     >
       <div class="platform-route-content">
         <div class="platform-route-mark" aria-hidden="true"><img src="./favicon.svg" alt="" /></div>
-        <strong>DrewesLogistics</strong>
-        <span id="platform-route-message" data-i18n="wait.home">Returning to the DrewesLogistics home page…</span>
+        <strong>LogisticsPlus</strong>
+        <span id="platform-route-message" data-i18n="wait.home">Returning to the LogisticsPlus home page…</span>
         <b aria-hidden="true"></b>
       </div>
     </div>

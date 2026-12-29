@@ -5,9 +5,31 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class TrackingTerminalState {
+  private static final Set<String> BUSINESS_COMPLETED_STATUSES = Set.of(
+      "COMPLETED",
+      "BUSINESS COMPLETED",
+      "BUSINESS CLOSED",
+      "CLOSED",
+      "业务结束",
+      "业务完成",
+      "已结束",
+      "已完成"
+  );
+
   private TrackingTerminalState() {}
+
+  public static boolean isBusinessCompleted(JsonNode snapshot) {
+    if (snapshot == null || !snapshot.isObject()) return false;
+    return isBusinessCompletedStatus(eventText(snapshot.path("summary").path("latestEvent")))
+        || isBusinessCompletedStatus(eventText(snapshot.path("tracking").path("status")));
+  }
+
+  public static boolean isBusinessCompletedStatus(String value) {
+    return BUSINESS_COMPLETED_STATUSES.contains(normalize(value));
+  }
 
   public static boolean isEmptyReturned(JsonNode snapshot) {
     if (snapshot == null || !snapshot.isObject()) return false;

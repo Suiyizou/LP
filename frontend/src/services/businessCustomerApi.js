@@ -204,6 +204,13 @@ export function updateBusinessShipmentManualSnapshot(shipmentId, payload) {
   });
 }
 
+export function updateBusinessShipmentInlandTrackingLinks(shipmentId, links) {
+  return request(`/business/customers/shipments/${encodeURIComponent(shipmentId)}/inland-tracking-links`, {
+    method: "PUT",
+    body: { links }
+  });
+}
+
 export function batchUpdateBusinessShipmentFields(items) {
   return request("/business/customers/shipments/batch-business-fields", {
     method: "PATCH",

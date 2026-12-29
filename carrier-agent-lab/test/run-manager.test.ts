@@ -40,8 +40,20 @@ test("run manager enforces one active browser and a finite FIFO queue", async ()
 
 test("run manager marks a deadline and releases its slot only after executor cleanup", async () => {
   const config = loadConfig({ TRACKING_RUN_TIMEOUT_MS: "20" });
-  const manager = new RunManager(config, async ({ signal, runId, request }) => {
+  const manager = new RunManager(config, async ({ signal, runId, request, onEvent }) => {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => setTimeout(resolve, 20), { once: true }));
+    onEvent({
+      type: "TOOL_RESULT",
+      message: "浏览器最终页面截图已留存",
+      toolName: "browser_screenshot",
+      toolCallId: "run-final-screenshot",
+      attachments: [{
+        type: "SCREENSHOT",
+        artifactId: "123e4567-e89b-42d3-a456-426614174000.jpg",
+        label: "最终浏览器页面截图",
+        mimeType: "image/jpeg",
+      }],
+    });
     return resultFor(runId, request.reference);
   });
   const run = manager.create({
@@ -54,6 +66,10 @@ test("run manager marks a deadline and releases its slot only after executor cle
   assert.equal(manager.stats().active, 1);
   await waitUntil(() => manager.stats().active === 0);
   assert.equal(manager.stats().active, 0);
+  assert.equal(
+    manager.get(run.id)?.events.some((event) => event.toolCallId === "run-final-screenshot"),
+    true,
+  );
 });
 
 test("event retention removes screenshot bytes whose declaring event was truncated", async (t) => {
@@ -106,6 +122,18 @@ test("run manager stores only the sanitized rich public event contract", async (
       toolOutput: { message: `Found ${reference}`, rawDom: "<html>secret</html>" },
       durationMs: Number.MAX_SAFE_INTEGER,
       outcome: "SUCCESS",
+      stage: "VISUAL_INSPECTION",
+      rationale: `Visible evidence for ${reference}`,
+      action: `Capture ${reference}`,
+      observation: `Found ${reference}; token=top-secret`,
+      nextStep: `Validate ${reference}`,
+      retry: {
+        willRetry: false,
+        mode: "AUTOMATIC",
+        attempt: 101,
+        maxAttempts: 200,
+        reason: `Retry ${reference}`,
+      },
       attachments: [
         {
           type: "SCREENSHOT",
@@ -125,6 +153,14 @@ test("run manager stores only the sanitized rich public event contract", async (
   assert.equal(event.turn, 4);
   assert.equal(event.durationMs, 24 * 60 * 60 * 1000);
   assert.equal(event.outcome, "SUCCESS");
+  assert.equal(event.stage, "VISUAL_INSPECTION");
+  assert.deepEqual(event.retry, {
+    willRetry: false,
+    mode: "AUTOMATIC",
+    attempt: 100,
+    maxAttempts: 100,
+    reason: "Retry [业务标识已隐藏]",
+  });
   assert.deepEqual(event.attachments, [{
     type: "SCREENSHOT",
     artifactId: "ebc1cf8a-46bc-4e03-b361-12a8e80fc188.jpg",
@@ -132,6 +168,34 @@ test("run manager stores only the sanitized rich public event contract", async (
     mimeType: "image/jpeg",
   }]);
   assert.doesNotMatch(JSON.stringify(event), /OOLU1234567890|hunter2|<html>|\.\.\//);
+});
+
+test("run manager never persists an arbitrary executor exception message", async () => {
+  const unlabelledSecret = "opaque-provider-value-91c024";
+  const manager = new RunManager(loadConfig(), async () => {
+    throw new Error(`Provider exploded while holding ${unlabelledSecret}`);
+  });
+  const run = manager.create({ carrier: "OOCL", referenceType: "BOOKING", reference: "OOLU1234567890" });
+  await waitUntil(() => manager.get(run.id)?.state === "FAILED");
+  const failed = manager.get(run.id);
+  assert.equal(failed?.error, "EXECUTION_FAILED");
+  const event = failed?.events.at(-1);
+  assert.equal(event?.status, "EXECUTION_FAILED");
+  assert.equal(event?.retry?.reason, "终止类别 EXECUTION_FAILED");
+  assert.doesNotMatch(JSON.stringify(failed), new RegExp(unlabelledSecret));
+  assert.doesNotMatch(JSON.stringify(failed), /Provider exploded/);
+});
+
+test("run manager preserves only allowlisted precise terminal failure codes", async () => {
+  const manager = new RunManager(loadConfig(), async () => {
+    throw new Error("MODEL_OUTPUT_LIMIT");
+  });
+  const run = manager.create({ carrier: "OOCL", referenceType: "BOOKING", reference: "OOLU1234567890" });
+  await waitUntil(() => manager.get(run.id)?.state === "FAILED");
+  const failed = manager.get(run.id);
+  assert.equal(failed?.error, "MODEL_OUTPUT_LIMIT");
+  assert.equal(failed?.events.at(-1)?.status, "MODEL_OUTPUT_LIMIT");
+  assert.equal(failed?.events.at(-1)?.observation, "模型输出达到安全长度上限");
 });
 
 function resultFor(runId: string, reference: string): TrackingResult {

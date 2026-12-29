@@ -1,13 +1,16 @@
-const PACKING_RESUME_FINGERPRINT_VERSION = 5;
+const PACKING_RESUME_FINGERPRINT_VERSION = 8;
 
 export function packingResumeFingerprint(container = {}, request = {}) {
   const canonical = stableFingerprintValue({
     version: PACKING_RESUME_FINGERPRINT_VERSION,
     container,
     cargos: request.cargos || [],
+    loadingGoal: request.loadingGoal || { mode: "all-cargo" },
+    searchMode: request.searchMode === "fast" ? "fast" : "standard",
     utilizationPercent: request.utilizationPercent,
     globalGapCm: request.globalGapCm,
     balanceSettings: request.balanceSettings,
+    accessSettings: request.accessSettings,
     supportSettings: request.supportSettings,
     supportRatio: request.supportRatio,
     supportRatioPercent: request.supportRatioPercent,

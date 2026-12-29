@@ -159,6 +159,30 @@ test("real browser adapter fills, clicks, reads DOM, and captures visual evidenc
   assert.match(screenshot.artifactId, /^[0-9a-f-]{36}\.jpg$/);
   assert.equal(basename(screenshot.path), screenshot.artifactId);
   assert.doesNotMatch(screenshot.artifactId, /fixture-result/);
+  assert.equal(
+    browser.resolveObservedEvidenceSource(
+      new URL("/reconstructed/spa/path", screenshot.url).href,
+      "DOM",
+      "Status: Loaded",
+    ),
+    screenshot.url,
+  );
+  assert.equal(
+    browser.resolveObservedEvidenceSource(
+      new URL("/reconstructed/spa/path", screenshot.url).href,
+      "DOM",
+      "Not present on the page",
+    ),
+    null,
+  );
+  assert.equal(
+    browser.resolveObservedEvidenceSource(
+      "https://attacker.invalid/reconstructed/spa/path",
+      "DOM",
+      "Status: Loaded",
+    ),
+    null,
+  );
   const toolSet = createBrowserTools(browser, () => undefined, {
     reference: "OOLU1234567890",
     referenceType: "BOOKING",
@@ -173,7 +197,27 @@ test("real browser adapter fills, clicks, reads DOM, and captures visual evidenc
     {} as never,
   );
   assert(visualResult.content.some((content) => content.type === "image" && content.data.length > 1000));
-  for (let index = 0; index < 10; index += 1) await browser.screenshot(`bounded-${index}`);
+  for (let index = 0; index < 9; index += 1) {
+    await screenshotTool.execute(
+      `bounded-agent-${index}`,
+      { label: `bounded-${index}` },
+      undefined,
+      undefined,
+      {} as never,
+    );
+  }
+  await assert.rejects(
+    screenshotTool.execute(
+      "agent-over-reserved-limit",
+      { label: "over-reserved-limit" },
+      undefined,
+      undefined,
+      {} as never,
+    ),
+    /11 Agent screenshots plus 1 final screenshot per run/,
+  );
+  const finalScreenshot = await browser.captureFinalScreenshot();
+  assert.equal(finalScreenshot.label, "最终浏览器页面截图");
   await assert.rejects(browser.screenshot("over-limit"), /Screenshot limit reached \(12 per run\)/);
   const submitTool = toolSet.tools.find((tool) => tool.name === "submit_tracking_result");
   assert(submitTool);

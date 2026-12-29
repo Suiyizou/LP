@@ -8,6 +8,7 @@ export interface CarrierDefinition {
   strongPrefixes: string[];
   officialHosts: string[];
   queryHint: string;
+  removableReferencePrefixes?: string[];
 }
 
 export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
@@ -18,7 +19,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["MAEU", "MSKU"],
     officialHosts: ["maersk.com"],
-    queryHint: "Use the public shipment/container tracking input. Booking and bill numbers may be described as shipment numbers.",
+    queryHint: "Use the public shipment tracking input. For MAEU-prefixed B/L references, enter the 9-character suffix without MAEU; the Track control is inside a Shadow DOM component, which the browser snapshot can expose.",
+    removableReferencePrefixes: ["MAEU"],
   },
   OOCL: {
     code: "OOCL",
@@ -27,7 +29,7 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["OOLU"],
     officialHosts: ["oocl.com"],
-    queryHint: "Choose B/L, booking, or container when the page exposes a tracking-type selector, then search.",
+    queryHint: "Use B/L # for these long OOLU references. On the ASPX postback form, select the type, refresh the snapshot, fill SEARCH_NUMBER, and immediately submit; re-snapshot after every reload.",
   },
   CMA: {
     code: "CMA",
@@ -36,7 +38,7 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["CMDU", "CMAU"],
     officialHosts: ["cma-cgm.com"],
-    queryHint: "Use Shipment Tracking and select the matching reference type if requested by the page.",
+    queryHint: "Use Shipment Tracking and explicitly select B/L for this routed reference. Do not reject a B/L merely because it lacks a CMDU/CMAU prefix.",
   },
   COSCO: {
     code: "COSCO",
@@ -54,7 +56,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["HLCU"],
     officialHosts: ["hapag-lloyd.com"],
-    queryHint: "Use Track by booking or Track by container according to the requested reference type.",
+    queryHint: "Use Track by booking/B/L for a long HLCU-prefixed reference; when the visible format hint requires it, enter the suffix without HLCU (for example BO2260433677).",
+    removableReferencePrefixes: ["HLCU"],
   },
   MSC: {
     code: "MSC",
@@ -63,7 +66,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["MSCU", "MEDU"],
     officialHosts: ["msc.com", "mymsc.com"],
-    queryHint: "Use the public Track a Shipment widget; inspect embedded frames if the main DOM has no input.",
+    queryHint: "Use the public Track a Shipment widget and inspect embedded frames if the main DOM has no input. For a MEDU-prefixed long reference, follow the visible format hint and try the suffix without MEDU as B/L/booking.",
+    removableReferencePrefixes: ["MEDU"],
   },
   MATSON: {
     code: "MATSON",
@@ -81,7 +85,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["ONEY"],
     officialHosts: ["one-line.com"],
-    queryHint: "Use Cargo Tracking. If the page requests a ONE B/L without the ONEY prefix, follow that visible instruction and retain the full queried number in evidence.",
+    queryHint: "MANDATORY ONE order: open the exact Cargo Tracking URL; snapshot; if Skip/Try it is present click Skip first; snapshot; if the cookie Close control is present click it; snapshot again; only then fill the 12-character suffix without ONEY and click Search. Never fill or click Search while either overlay remains. On the result table, Booking Ref is identity, Container No. is the container number, Latest Place is only container.currentLocation, Latest Event Status/Time supplies status text, and POD/Vessel Arrival supplies a displayed arrival value. Do not set shipment.origin from Latest Place and do not invent Mexico or another country. Default to bookingNumber + one exact visible status + container numbers; omit all other optional fields unless exactly evidenced. ONE result-table values read from browser_screenshot MUST use method VISION and the exact screenshot URL; never label screenshot-read table text as DOM. The identity evidence value is the visible 12-character suffix, not the full ONEY-prefixed query.",
+    removableReferencePrefixes: ["ONEY"],
   },
   HMM: {
     code: "HMM",
@@ -90,7 +95,7 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["HDMU"],
     officialHosts: ["hmm21.com"],
-    queryHint: "Use Track & Trace and choose B/L, booking, or container according to the request.",
+    queryHint: "Use Track & Trace as B/L. Its reference is split across length-limited fields; record an explicit invalid-format message as ERROR, not NOT_FOUND.",
   },
   EVERGREEN: {
     code: "EVERGREEN",
@@ -99,7 +104,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["EGLV"],
     officialHosts: ["shipmentlink.com", "evergreen-line.com", "evergreen-marine.com"],
-    queryHint: "Use ShipmentLink Cargo Tracking and select B/L, booking, or container as displayed by the page.",
+    queryHint: "Use ShipmentLink Cargo Tracking and select B/L. For an EGLV-prefixed B/L enter the 12-character suffix without EGLV, then wait for the servlet result area.",
+    removableReferencePrefixes: ["EGLV"],
   },
   YANG_MING: {
     code: "YANG_MING",
@@ -108,7 +114,7 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["YMJA"],
     officialHosts: ["yangming.com"],
-    queryHint: "Use Cargo Tracking, which accepts container, B/L, or booking numbers in its public search field.",
+    queryHint: "Use the Cargo Tracking SPA field as B/L and click the search icon attached to that input, not the site's global search; snapshot again after React state renders.",
   },
   WAN_HAI: {
     code: "WAN_HAI",
@@ -117,7 +123,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["WHLC"],
     officialHosts: ["wanhai.com"],
-    queryHint: "Use the public tracking page; if needed, try the official legacy /views/cargoTrack/CargoTrack.xhtml route. Stop with HUMAN_REQUIRED at Imperva or another verification step.",
+    queryHint: "Use the public B/L tracking form and follow any visible instruction to enter the WHLC suffix. If needed, try only the official legacy /views/cargoTrack/CargoTrack.xhtml route. Stop with HUMAN_REQUIRED at Imperva or another verification step.",
+    removableReferencePrefixes: ["WHLC"],
   },
   ZIM: {
     code: "ZIM",
@@ -126,7 +133,8 @@ export const CARRIERS: Record<CarrierCode, CarrierDefinition> = {
     mode: "BROWSER_AGENT",
     strongPrefixes: ["ZIMU"],
     officialHosts: ["zim.com"],
-    queryHint: "Use Track a Shipment; the public field accepts B/L, booking, or container numbers.",
+    queryHint: "Use Track a Shipment as B/L/booking and follow the visible format hint; a ZIMU-prefixed long reference may require the suffix without ZIMU.",
+    removableReferencePrefixes: ["ZIMU"],
   },
 };
 

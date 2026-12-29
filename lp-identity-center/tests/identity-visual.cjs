@@ -1,0 +1,126 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const crypto=require('node:crypto');
+const path=require('node:path');
+require('./lab.cjs').run(async ({root,subjects,origin,callback,nonce,password,sessions})=>{
+const {chromium}=require('playwright');
+const output=path.join(root,'artifacts');
+fs.mkdirSync(output,{recursive:true});
+async function inspectUI(){
+ const browser=await chromium.launch({channel:'chrome',args:['--disable-background-networking','--no-proxy-server','--no-first-run']});
+ const bad=[], requestsBlocked=[];
+ const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1512,height:955},locale:'zh-CN',serviceWorkers:'block'});
+ await ctx.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  if(u.origin!==origin){requestsBlocked.push(u.origin);return route.abort()}
+  if(['/workbenches','/customer-workspace/shipments','/'].includes(u.pathname))return route.fulfill({status:200,contentType:'text/plain',body:'LP local test completed'});
+  return route.continue();
+ });
+ const page=await ctx.newPage(); page.setDefaultTimeout(8000);
+ page.on('response', res=>{if(res.request().isNavigationRequest())console.log('document',res.status(),new URL(res.url()).pathname.split('/').slice(0,3).join('/'))});
+ page.on('pageerror',err=>bad.push(err.name));
+ page.on('console',msg=>{if(msg.type()==='error'&&/Refused to|content security policy/i.test(msg.text()))bad.push('content blocked')});
+ const snap=async(name,width=1512,height=955)=>{
+  await page.setViewportSize({width,height});
+  await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(img=>img.decode()));const img=new Image();img.src='/identity/vessel'; await img.decode()});
+  const info=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight,document.querySelector('h1')?.textContent]);
+  console.log(name,width,height,info);
+  assert(info[0]===width);
+  if(name) await page.screenshot({path:path.join(output,name+'.png'),fullPage:true,animations:'disabled'});
+ };
+ const submit=async()=>{const [r]=await Promise.all([page.waitForNavigation({waitUntil:'load'}),page.locator('button.submit').click()]);return r.status()};
+ try{
+  const params=new URLSearchParams({client_id:'auto-booking',redirect_uri:callback,response_type:'code',scope:'openid email',state:nonce(),nonce:nonce(),code_challenge_method:'S256',code_challenge:crypto.createHash('sha256').update(nonce()).digest('base64url')});
+  const entry=await page.goto(origin+'/identity/auth?'+params);
+  assert.equal(entry.status(),200);
+  assert((await page.locator('main').innerText()).includes('Auto-booking'));
+  assert.equal(await page.locator('input[name=role],select').count(),0);
+  assert((await page.locator('.smallprint').innerText()).includes('邮箱'));
+  await snap('01-订舱登录');
+  await snap('02-手机登录',390,844);
+  params.set('scope','openid');
+  await page.goto(origin+'/identity/auth?'+params);
+  assert(!(await page.locator('.smallprint').innerText()).includes('邮箱'));
+  await page.goto(origin+'/oidc/start?target=%2Foidc%2Fbooking');
+  assert((await page.locator('.context').innerText()).includes('Auto-booking'));
+  await page.setViewportSize({width:1366,height:768});await page.goto(origin+'/oidc/start');
+  assert((await page.locator('.context').innerText()).includes('LP 物流工作台'));
+  await snap('03-LP登录',1366,768);
+  await snap('04-平板登录',768,1024);
+  for(const [w,h] of [[320,600],[360,740],[430,932],[560,710],[570,800],[900,760],[901,690],[1024,768],[1280,720],[1440,900],[1920,1080],[2440,1440]]) await snap('',w,h);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('.help summary').click();
+  await page.locator('.help-body').waitFor({state:'visible'});
+  await snap('05-登录帮助',390,844);
+  await page.mouse.click(8,300);
+  assert(!await page.locator('.help-body').isVisible());
+  await page.setViewportSize({width:1440,height:900});
+  await page.fill('#username','local');await page.fill('#password','not-a-credential');
+  assert.equal(await submit(),401);await page.locator('[role=alert]').waitFor();
+  await snap('06-登录提示',1440,900);
+  await page.fill('#username',subjects[0].username);await page.fill('#password',password);
+  assert.equal(await submit(),200);
+  assert(await page.locator('#email').evaluate(input=>input.required&&input.validity.valueMissing));
+  assert.equal(await page.inputValue('#email'),'');
+  await snap('07-补充邮箱');await snap('14-手机补充邮箱',390,844);
+  await page.setViewportSize({width:1440,height:900});
+  await page.fill('#email','admin@example.org');assert.equal(await submit(),200);
+  assert.equal(new URL(page.url()).pathname,'/workbenches');
+  await page.goto(origin+'/identity/profile');
+  assert.equal(await page.inputValue('#email'),'admin@example.org');
+  assert.equal(await page.locator('#lp-username').innerText(),subjects[0].username);
+  assert.equal(await submit(),200);await page.locator('[role=status]').waitFor();
+  await snap('08-邮箱已保存');await snap('09-手机资料',390,844);
+  await page.fill('#email','');await page.locator('button.submit').click();
+  assert(await page.locator('#email').evaluate(input=>input.validity.valueMissing));
+  await page.reload();assert.equal(await page.inputValue('#email'),'admin@example.org');
+  await page.goto(origin+'/identity/switch');await snap('10-切换账号',1440,900);
+  assert.equal(await submit(),200);
+  assert.equal(sessions.size,0);
+  await page.fill('#username',subjects[1].username);await page.fill('#password',password);
+  assert.equal(await submit(),200);assert.equal(await page.inputValue('#email'),'');
+  await page.fill('#email','employee@example.org');
+  assert.equal(await submit(),200);assert.equal(new URL(page.url()).pathname,'/workbenches');
+  await page.goto(origin+'/identity/profile');
+  assert.equal(await page.locator('.person span').innerText(),'员工');
+  assert.equal(await page.locator('#lp-username').innerText(),subjects[1].username);
+  assert.equal(await page.inputValue('#email'),'employee@example.org');
+  assert.equal(await page.locator('[name=next][value=booking]').count(),1);
+  subjects[1].granted=false;
+  await page.reload();
+  assert.equal(await page.locator('[name=next][value=booking]').count(),0);
+  const denied = await page.goto(origin+'/oidc/booking');
+  assert.equal(denied.status(),403);
+  await snap('13-订舱权限提示',1440,900);
+  subjects[1].granted=true;
+  await page.goto(origin+'/identity/logout');await snap('11-退出确认',1440,900);
+  assert.equal(await submit(),200);assert.equal(sessions.size,0);
+  const badFlow=await page.goto(origin+'/identity/flow/not-a-real-flow');
+  assert(badFlow.status()>=400);await snap('12-失效提示',1440,900);
+  await page.goto(origin+'/oidc/start');await page.fill('#username',subjects[2].username);await page.fill('#password',password);await page.fill('[name=customerCode]',subjects[2].id);
+  assert.equal(await submit(),200);assert.equal(await page.inputValue('#email'),'');
+  await page.fill('#email','customer@example.org');
+  assert.equal(await submit(),200);assert.equal(new URL(page.url()).pathname,'/customer-workspace/shipments');
+  await page.goto(origin+'/identity/profile');
+  assert.equal(await page.locator('.person span').innerText(),'客户');
+  assert.equal(await page.locator('#lp-username').innerText(),subjects[2].username);
+  assert.equal(await page.inputValue('#email'),'customer@example.org');
+  assert.equal(await page.locator('a.secondary').getAttribute('href'),origin+'/customer-workspace/shipments');
+  await page.goto(origin+'/identity/logout');await submit();
+  await page.goto(origin+'/identity/profile');
+  assert((await page.locator('.context').innerText()).includes('个人信息'));
+  await page.fill('#username',subjects[2].username);await page.fill('#password',password);
+  await page.fill('[name=customerCode]',subjects[2].id);await submit();
+  assert.equal(new URL(page.url()).pathname,'/identity/profile');
+  assert.equal(await page.inputValue('#email'),'customer@example.org');
+  await page.goto(origin+'/identity/logout');await submit();
+  assert.equal(sessions.size,0);assert.deepEqual(requestsBlocked,[]);assert.deepEqual(bad,[]);
+  console.log('LP local UI ok, no cross-origin network requests');
+ }finally{await browser.close()}
+}
+
+
+
+await inspectUI();
+});

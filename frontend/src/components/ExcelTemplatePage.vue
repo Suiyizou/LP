@@ -68,6 +68,7 @@
             <p>{{ ui('excel.manualPathText') }}</p>
           </div>
           <div class="excel-import-actions">
+            <el-button @click="downloadTaggedTemplate(currentLocale)">{{ ui('excel.taggedTemplate') }}</el-button>
             <input
               ref="manualFileInput"
               hidden
@@ -431,7 +432,7 @@
           <el-option :label="ui('excel.appendCargo')" value="append" />
         </el-select>
         <el-button @click="openManualWorkbookPreview">{{ ui('excel.previewWorkbook') }}</el-button>
-        <el-button type="primary" :disabled="!approvedAggregated.length" @click="importPreview">
+        <el-button type="primary" :disabled="!approvedAggregated.length || unresolvedInvalidRows.length || previewBusy" @click="importPreview">
           {{ ui('common.import') }} {{ approvedAggregated.length }} {{ ui('unit.classes') }} / {{ approvedQuantity }} {{ ui('unit.cargoPieces') }}
         </el-button>
       </div>
@@ -852,7 +853,8 @@
           </el-form-item>
           <el-form-item class="span-2" :label="ui('excel.handlingConstraints')">
             <el-checkbox v-model="suggestionForm.nonStack">{{ ui('cargo.nonstack') }}</el-checkbox>
-            <el-checkbox v-model="suggestionForm.keepUpright">{{ ui('cargo.upright') }}</el-checkbox>
+            <el-checkbox v-model="suggestionForm.keepUpright" :disabled="suggestionForm.noRotate">{{ ui('cargo.upright') }}</el-checkbox>
+          <el-checkbox v-model="suggestionForm.noRotate" @change="value => { if (value) suggestionForm.keepUpright = true }">{{ ui("cargo.noRotate") }}</el-checkbox>
           </el-form-item>
           <el-form-item :label="ui('common.remark')">
             <el-input v-model.trim="suggestionForm.remark" />
@@ -926,7 +928,8 @@
           </el-form-item>
           <el-form-item class="span-2" :label="ui('excel.handlingConstraints')">
             <el-checkbox v-model="recognitionEditForm.nonStack">{{ ui('cargo.nonstack') }}</el-checkbox>
-            <el-checkbox v-model="recognitionEditForm.keepUpright">{{ ui('cargo.upright') }}</el-checkbox>
+            <el-checkbox v-model="recognitionEditForm.keepUpright" :disabled="recognitionEditForm.noRotate">{{ ui('cargo.upright') }}</el-checkbox>
+          <el-checkbox v-model="recognitionEditForm.noRotate" @change="value => { if (value) recognitionEditForm.keepUpright = true }">{{ ui("cargo.noRotate") }}</el-checkbox>
           </el-form-item>
           <el-form-item :label="ui('common.remark')">
             <el-input v-model.trim="recognitionEditForm.remark" />
@@ -953,6 +956,8 @@ import {
   formatWorkbookForRecognition,
   validateCargo
 } from "../services/excelImport";
+import { downloadTaggedTemplate } from "../services/excelImport.js";
+import { recognizedHandling } from "../services/importHandling.js";
 import { buildPreviewInWorker, readWorkbookInWorker } from "../services/excelImportClient";
 import {
   createTextRecognitionTask,
@@ -1057,10 +1062,11 @@ const suggestionForm = reactive({
   widthCm: "",
   heightCm: "",
   quantity: 1,
-  weightKg: 0,
+  weightKg: null,
   type: "normal",
   nonStack: false,
   keepUpright: false,
+  noRotate: false,
   color: "",
   sku: "",
   remark: ""
@@ -1072,10 +1078,11 @@ const recognitionEditForm = reactive({
   widthCm: "",
   heightCm: "",
   quantity: 1,
-  weightKg: 0,
+  weightKg: null,
   type: "normal",
   nonStack: false,
   keepUpright: false,
+  noRotate: false,
   color: "",
   sku: "",
   remark: ""
@@ -1131,7 +1138,9 @@ const recognitionStatusMessage = computed(() => {
 });
 const recognitionRows = computed(() =>
   (recognitionAgentTask.value?.cleanedRows || []).map((cargo) => {
-    const normalized = normalizeCargoConstraints(cargo);
+    const normalized = recognitionAgentTask.value._handlingReviewed
+      ? normalizeCargoConstraints(cargo)
+      : recognizedHandling(cargo, recognitionWorkbook.value);
     return { ...normalized, type: cargoHandlingUnitType(normalized) };
   })
 );
@@ -2621,7 +2630,8 @@ function cargoReviewKey(cargo) {
     Number(cargo.weightKg || 0),
     cargo.type || "",
     Boolean(cargo.nonStack),
-    Boolean(cargo.keepUpright)
+    Boolean(cargo.keepUpright),
+    Boolean(cargo.noRotate)
   ].join("|");
 }
 
@@ -2635,6 +2645,7 @@ async function downloadRecognitionAgentResult() {
 }
 
 function importPreview() {
+  if (unresolvedInvalidRows.value.length || previewBusy.value) return;
   if (!approvedAggregated.value.length) return;
   const cargos = approvedAggregated.value.map((cargo, index) => ({
     id: uid("cargo"),
@@ -2648,6 +2659,7 @@ function importPreview() {
     type: cargo.type,
     nonStack: Boolean(cargo.nonStack),
     keepUpright: Boolean(cargo.keepUpright),
+    noRotate: Boolean(cargo.noRotate),
     color: cargo.color || colors[index % colors.length],
     sku: cargo.sku || "",
     remark: cargo.remark || "",
@@ -2675,6 +2687,7 @@ function normalizeImportedCargo(cargo, index) {
     type: cargoHandlingUnitType(cargo),
     nonStack: constraints.nonStack,
     keepUpright: constraints.keepUpright,
+    noRotate: constraints.noRotate,
     color: cargo.color || colors[index % colors.length],
     sku: cargo.sku || "",
     remark: cargo.remark || "",
@@ -2696,10 +2709,11 @@ function openRecognitionEdit(cargo, index, options = {}) {
     widthCm: cargo.widthCm || "",
     heightCm: cargo.heightCm || "",
     quantity: Number(cargo.quantity) > 0 ? Number(cargo.quantity) : null,
-    weightKg: cargo.weightKg || 0,
+    weightKg: cargo.weightKg > 0 ? cargo.weightKg : null,
     type: cargoHandlingUnitType(cargo),
     nonStack: constraints.nonStack,
     keepUpright: constraints.keepUpright,
+    noRotate: constraints.noRotate,
     color: cargo.color || "",
     sku: cargo.sku || "",
     remark: cargo.remark || ""
@@ -2739,7 +2753,7 @@ function applyRecognitionEdit() {
     }
     recognitionReviewIndexOverrides.value = nextOverrides;
   }
-  recognitionAgentTask.value = { ...recognitionAgentTask.value, cleanedRows: rows };
+  recognitionAgentTask.value = { ...recognitionAgentTask.value, cleanedRows: rows, _handlingReviewed: true };
   if (recognitionBlockingIssues.value.length) {
     setRecognitionStatusFactory("error", () => recognitionBlockingMessage());
   } else {
@@ -2789,6 +2803,7 @@ function normalizeRecognitionEditCargo() {
     type,
     nonStack: Boolean(recognitionEditForm.nonStack),
     keepUpright: Boolean(recognitionEditForm.keepUpright),
+    noRotate: Boolean(recognitionEditForm.noRotate),
     color: recognitionEditForm.color || "",
     sku: recognitionEditForm.sku || "",
     remark: String(recognitionEditForm.remark || "").trim(),
@@ -2835,6 +2850,7 @@ function normalizeSuggestionCargo() {
     type: suggestionForm.type || "normal",
     nonStack: Boolean(suggestionForm.nonStack),
     keepUpright: Boolean(suggestionForm.keepUpright),
+    noRotate: Boolean(suggestionForm.noRotate),
     color: suggestionForm.color || "",
     sku: suggestionForm.sku || "",
     remark: String(suggestionForm.remark || "").trim()
@@ -2858,7 +2874,8 @@ function cargoRuleText(cargo) {
   const flags = cargoConstraintFlags(cargo);
   const labels = [typeText(cargoHandlingUnitType(cargo))];
   if (flags.nonStack) labels.push(ui('cargo.nonstack'));
-  if (flags.keepUpright) labels.push(ui('cargo.upright'));
+  if (flags.noRotate) labels.push(ui("cargo.noRotate"));
+  else if (flags.keepUpright) labels.push(ui('cargo.upright'));
   return [...new Set(labels)].join(" + ");
 }
 
@@ -2868,6 +2885,6 @@ function suggestionCargoLabel(cargo) {
 }
 
 function cargoKey(cargo, index = "") {
-  return `${index}-${cargo.name}-${cargo.lengthCm}-${cargo.widthCm}-${cargo.heightCm}-${cargo.quantity}-${cargo.weightKg}-${cargo.type}-${Boolean(cargo.nonStack)}-${Boolean(cargo.keepUpright)}`;
+  return `${index}-${cargo.name}-${cargo.lengthCm}-${cargo.widthCm}-${cargo.heightCm}-${cargo.quantity}-${cargo.weightKg}-${cargo.type}-${Boolean(cargo.nonStack)}-${Boolean(cargo.keepUpright)}-${Boolean(cargo.noRotate)}`;
 }
 </script>

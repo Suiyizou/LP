@@ -20,6 +20,75 @@ const businessCustomerSource = await readFile(
   "utf8"
 );
 
+test("history displays stored bill-of-lading types while queries retain booking normalization", () => {
+  const labelsStart = appSource.indexOf("function trackingTypeLabel(type)");
+  const labelsEnd = appSource.indexOf("const IMPORT_DETAIL_LIMITS", labelsStart);
+  const queryStart = appSource.indexOf("function normalizeQuery(query)");
+  const queryEnd = appSource.indexOf("function trackingQueryKey(query)", queryStart);
+  assert.ok(labelsStart >= 0 && labelsEnd > labelsStart && queryStart >= 0 && queryEnd > queryStart);
+  const context = vm.createContext({
+    TYPE_KEYS: { BILLOFLADING: "type.bill", BOOKING: "type.booking", CONTAINER: "type.container" },
+    t: (key) => ({ "type.bill": "提单号", "type.booking": "订舱号", "type.container": "箱号" })[key],
+    normalizeImportedDetails: () => null
+  });
+  vm.runInContext(appSource.slice(labelsStart, labelsEnd) + appSource.slice(queryStart, queryEnd), context);
+  const query = context.normalizeQuery({ type: "BILLOFLADING", number: "MEDUABR46190" });
+  assert.equal(query.type, "BOOKING");
+  assert.equal(context.historyTrackingTypeLabel({ query, snapshot: { tracking: { type: "BILLOFLADING" } } }), "提单号");
+  assert.equal(context.historyTrackingTypeLabel({ query, shipmentRecord: { referenceType: "BILLOFLADING" } }), "提单号");
+  assert.equal(context.historyTrackingTypeLabel({ query }), "订舱号");
+  assert.equal(context.historyTrackingTypeLabel({ query: { type: "CONTAINER" } }), "箱号");
+  assert.equal((appSource.match(/historyTrackingTypeLabel\(entry\)/g) || []).length, 3);
+});
+
+test("shipment lists discard responses from a previous signed-in account", async () => {
+  for (const [name, kind, listName] of [
+    ["loadCustomerAssignedHistory", "CUSTOMER", "customerAssignedHistory"],
+    ["loadInternalTrackedHistory", "INTERNAL", "internalTrackedHistory"]
+  ]) {
+    const start = appSource.indexOf(`async function ${name}()`);
+    const remaining = appSource.slice(start + 1);
+    const nextFunction = remaining.search(/\n(?:async )?function /);
+    assert.notEqual(start, -1);
+    assert.notEqual(nextFunction, -1);
+    let token = "previous-account";
+    let finishResponse;
+    const response = new Promise((resolve) => { finishResponse = resolve; });
+    const currentItems = [];
+    const context = vm.createContext({
+      URLSearchParams,
+      readFileSession: () => ({ kind, token }),
+      fileSessionFingerprint: (session) => session?.token ?? token,
+      isOverseaAgentSession: () => false,
+      renderHistory() {},
+      fetch: () => response,
+      historyPage: 1,
+      historyPageSize: 20,
+      historyEtaSort: "desc",
+      historyBusinessScope: "unfinished",
+      historyFollowingOnly: false,
+      historyCustomerFilter: "",
+      [listName]: currentItems
+    });
+    vm.runInContext(appSource.slice(start, start + 1 + nextFunction), context);
+    const pending = context[name]();
+    token = "current-account";
+    finishResponse({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        items: [{
+          referenceNo: "OLD-ACCOUNT-SHIPMENT",
+          dataAvailable: true,
+          snapshot: { inlandTrackingLinks: [{ url: "https://tracking.example.com/private-load" }] }
+        }]
+      })
+    });
+    await pending;
+    assert.equal(context[listName], currentItems, `${kind} must ignore the old account's response`);
+  }
+});
+
 function loadContractHelpers() {
   const startMarker = "/* TRACKING_CONTRACT_HELPERS_START */";
   const endMarker = "/* TRACKING_CONTRACT_HELPERS_END */";
@@ -858,4 +927,37 @@ test("blank legacy browser business references do not hide database-backed field
       forwarderJobNumber: "LJSH2607005"
     }
   );
+});
+
+test("batch import preserves unsupported bookings as manual-only rows", () => {
+  assert.match(
+    appSource,
+    /const manualOnly = item\.manualOnly === true \|\| item\.status === "manual";[\s\S]*?carrier: manualOnly \? null : item\.carrier \?\? selectedCarrier,[\s\S]*?manualOnly,[\s\S]*?status: manualOnly \? "manual" : item\.status/
+  );
+  assert.doesNotMatch(
+    appSource,
+    /function startImportedBatch[\s\S]*?manualOnly: false/
+  );
+});
+
+test("business batch failures keep tracking diagnostics instead of file-upload wording", () => {
+  const start = appSource.indexOf("function businessBatchApiError");
+  const end = appSource.indexOf("function batchItemStatusFromServer", start);
+  const source = appSource.slice(start, end);
+
+  assert.match(source, /trackingDiagnosticMessage\(payload, response\)/);
+  assert.match(source, /payload\?\.error\?\.details\?\.code/);
+  assert.doesNotMatch(source, /relatedFilesApiMessage/);
+});
+
+test("partial batch rows are warnings and paused pending rows can be resubmitted", () => {
+  assert.match(
+    appSource,
+    /item\.status === "core" \|\| item\.status === "partial"\) counts\.core \+= 1/
+  );
+  assert.match(
+    appSource,
+    /const retryablePending = taskStatus === "PAUSED"[\s\S]*?submitted: !retryablePending,[\s\S]*?status: retryablePending \? "pending" : status/
+  );
+  assert.match(appSource, /taskStatus === "PAUSED"[\s\S]*?\? null[\s\S]*?snapshot\.taskId/);
 });

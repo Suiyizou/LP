@@ -45,7 +45,7 @@
           </label>
           <label>
             <span>默认货物间隙 cm</span>
-            <input v-model.number="profile.globalGapCm" min="0" max="8" type="number" />
+            <input v-model.number="profile.globalGapCm" min="0.1" step="0.1" max="8" type="number" />
           </label>
           <label>
             <span>默认首页</span>
@@ -140,7 +140,7 @@ function loadProfile() {
 
 function saveProfile() {
   profile.utilizationPercent = clamp(profile.utilizationPercent, 75, 98);
-  profile.globalGapCm = clamp(profile.globalGapCm, 0, 8);
+  profile.globalGapCm = clamp(profile.globalGapCm, 0.1, 8);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
   emit("save-settings", {
     displayName: profile.displayName,

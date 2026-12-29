@@ -313,6 +313,14 @@ function importedDetailsForRow(row, header, candidate, inheritedDetails = {}) {
   return details;
 }
 
+function mergeImportedDetails(existing = {}, incoming = {}) {
+  const merged = { ...existing };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (!merged[key] && value) merged[key] = value;
+  }
+  return merged;
+}
+
 export function collectBatchItems(rows, header, unique = new Map()) {
   if (!header) return unique;
   let inheritedClientNameCode = null;
@@ -334,7 +342,22 @@ export function collectBatchItems(rows, header, unique = new Map()) {
         const itemType = "BOOKING";
         const carrierKey = candidate.carrier ?? candidate.carrierPrefix ?? "MANUAL";
         const key = `${carrierKey}:${itemType}:${candidate.number}`;
-        if (unique.has(key)) continue;
+        const importedDetails = importedDetailsForRow(
+          row,
+          header,
+          candidate,
+          inheritedClientNameCode ? { clientNameCode: inheritedClientNameCode } : {}
+        );
+        const existing = unique.get(key);
+        if (existing) {
+          // A booking may occupy several spreadsheet rows. Keep one shipment while
+          // filling gaps from later rows instead of discarding their business data.
+          existing.importedDetails = mergeImportedDetails(
+            existing.importedDetails,
+            importedDetails
+          );
+          continue;
+        }
         unique.set(key, {
           id: key,
           carrier: candidate.carrier,
@@ -343,12 +366,7 @@ export function collectBatchItems(rows, header, unique = new Map()) {
           displayNumber: candidate.displayNumber
             ?? candidate.originalBillOfLading
             ?? candidate.number,
-          importedDetails: importedDetailsForRow(
-            row,
-            header,
-            candidate,
-            inheritedClientNameCode ? { clientNameCode: inheritedClientNameCode } : {}
-          ),
+          importedDetails,
           status: candidate.manualOnly ? "manual" : "pending",
           manualOnly: candidate.manualOnly,
           source: candidate.manualOnly ? "manual" : null,

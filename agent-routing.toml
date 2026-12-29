@@ -1,0 +1,70 @@
+# Agent routing policy for future coding tasks.
+# This file is declarative: the execution framework must load it for routing
+# to take effect automatically.
+
+version = 1
+enabled = true
+policy_name = "coding-task-routing"
+
+[agents.luna_max]
+display_name = "Luna Max"
+role = "coding_executor"
+responsibilities = [
+  "implement_code",
+  "modify_code",
+  "refactor_code",
+  "write_tests",
+  "fix_implementation_bugs"
+]
+
+[agents.sol_5_6_extreme]
+display_name = "5.6Sol极高"
+role = "analysis_orchestrator_verifier"
+responsibilities = [
+  "problem_analysis",
+  "task_analysis",
+  "task_orchestration",
+  "verification",
+  "result_summary"
+]
+restrictions = [
+  "do_not_directly_implement_code",
+  "do_not_take_over_luna_max_coding_tasks"
+]
+
+[workflow]
+ordered_phases = [
+  "problem_analysis",
+  "task_analysis",
+  "task_orchestration",
+  "coding_execution",
+  "verification",
+  "result_summary"
+]
+analysis_owner = "sol_5_6_extreme"
+planning_owner = "sol_5_6_extreme"
+orchestration_owner = "sol_5_6_extreme"
+coding_owner = "luna_max"
+verification_owner = "sol_5_6_extreme"
+summary_owner = "sol_5_6_extreme"
+handoff_required = true
+
+[handoff]
+from = "sol_5_6_extreme"
+to = "luna_max"
+required_payload = [
+  "problem_statement",
+  "acceptance_criteria",
+  "implementation_plan",
+  "files_in_scope",
+  "verification_plan"
+]
+
+[verification]
+owner = "sol_5_6_extreme"
+required_checks = [
+  "review_luna_max_changes",
+  "run_relevant_tests",
+  "check_acceptance_criteria",
+  "record_remaining_risks"
+]

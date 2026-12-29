@@ -1,0 +1,606 @@
+diff --git a/src/components/WorkbenchPortal.vue b/src/components/WorkbenchPortal.vue
+index 7a4eff9..94ada55 100644
+--- a/src/components/WorkbenchPortal.vue
++++ b/src/components/WorkbenchPortal.vue
+@@ -62,7 +62,10 @@
+               <el-dropdown-item @click="openPasswordDialog">{{
+                 t("portal.changePassword")
+               }}</el-dropdown-item>
+-              <el-dropdown-item class="portal-account-menu-logout" divided @click="emit('logout')">
++              <el-dropdown-item class="identity-switch" divided @click="identityAction('switch')">
++                {{ identityText("switch",currentLocale) }}
++              </el-dropdown-item>
++              <el-dropdown-item class="portal-account-menu-logout identity-logout" @click="emit('logout')">
+                 {{ t("portal.logout") }}
+               </el-dropdown-item>
+             </el-dropdown-menu>
+@@ -348,7 +351,7 @@ import { changeOwnPassword, updateOwnProfile } from "../services/adminApi";
+ import { saveStoredUser } from "../services/authSession";
+ 
+ import { railEntryText } from "../i18n/railEntryText.js";
+-import { canUse, identityView } from "../services/identityCenter.js";
++import { canUse, identityAction, identityView } from "../services/identityCenter.js";
+ import { useBookingEntry } from "../services/bookingEntry.js";
+ import { identityText } from "../i18n/identityMessages.js";
+ const { showBookingConsent, openBooking } = useBookingEntry();
+diff --git a/src/components/public/PublicMegaMenu.vue b/src/components/public/PublicMegaMenu.vue
+index 9fbc9c9..820395a 100644
+--- a/src/components/public/PublicMegaMenu.vue
++++ b/src/components/public/PublicMegaMenu.vue
+@@ -9,7 +9,7 @@
+       </div>
+       <div v-if="compact" class="public-mega-mobile-actions">
+         <RouterLink to="/schedules" class="maritime-button" @click="emit('navigate')">{{ schedules.title }}</RouterLink>
+-        <a href="/services/booking" class="maritime-button">
++        <a href="/oidc/booking" target="_blank" rel="noopener noreferrer" class="maritime-button">
+           {{ t("bookingQuote.title") }}
+         </a>
+         <a href="/services/company" class="maritime-button">{{ labels.company }}</a
+diff --git a/src/components/public/PublicSiteFooter.vue b/src/components/public/PublicSiteFooter.vue
+index 5caf085..6f1bf73 100644
+--- a/src/components/public/PublicSiteFooter.vue
++++ b/src/components/public/PublicSiteFooter.vue
+@@ -21,7 +21,7 @@
+           <h2>{{ t("publicSite.footerTools") }}</h2>
+           <a :href="trackingPath">{{ t("publicSite.navTracking") }}</a
+           ><a href="/workbenches">{{ t("publicSite.footerLogin") }}</a
+-          ><a href="/services/booking">{{ t("publicSite.footerBooking") }}</a
++          ><a href="/oidc/booking" target="_blank" rel="noopener noreferrer">{{ t("publicSite.footerBooking") }}</a
+           ><LanguageSwitcher />
+         </nav>
+         <div class="public-footer-signoff">
+diff --git a/src/components/public/PublicSiteHeader.vue b/src/components/public/PublicSiteHeader.vue
+index 85ea08a..076b31e 100644
+--- a/src/components/public/PublicSiteHeader.vue
++++ b/src/components/public/PublicSiteHeader.vue
+@@ -32,7 +32,7 @@
+         </button>
+         <a :href="trackingPath">{{ t("publicSite.navTracking") }}</a>
+         <a href="/schedules">{{ schedules.title }}</a>
+-        <a href="/services/booking">{{ t("bookingQuote.title") }}</a>
++        <a href="/oidc/booking" target="_blank" rel="noopener noreferrer">{{ t("bookingQuote.title") }}</a>
+         <a href="/planner/cargos">{{ t("publicSite.navPlanning") }}</a>
+         <a href="/services/company">{{ labels.company }}</a>
+       </nav>
+diff --git a/src/components/public/ServiceDetailPage.vue b/src/components/public/ServiceDetailPage.vue
+index c62cbc5..8d4d104 100644
+--- a/src/components/public/ServiceDetailPage.vue
++++ b/src/components/public/ServiceDetailPage.vue
+@@ -249,7 +249,7 @@
+             ><ServiceIcon name="ship" />
+             <h2>{{ t("publicSite.bookingTitle") }}</h2>
+             <p>{{ t("publicSite.bookingBody") }}</p>
+-            <span class="service-external-domain">{{ externalHost }}</span
++            <span class="service-external-domain">Auto-booking</span
+             ><a
+               class="maritime-button maritime-button--navy"
+               :href="service.entry"
+@@ -372,9 +372,6 @@ const route = useRoute(),
+   page = ref<HTMLElement | null>(null);
+ const trackingPath = import.meta.env.VITE_TRACKING_WORKBENCH_URL || "/workspace/tracking/overview";
+ const service = computed(() => findPublicService(String(route.params.slug || "")));
+-const externalHost = computed(() =>
+-  service.value?.access === "external" ? new URL(service.value.entry).host : ""
+-);
+ const copy = computed(() =>
+   service.value ? getPublicServiceCopy(service.value.id, currentLocale.value) : null
+ );
+diff --git a/src/features/businessAssistant/CopilotDesk.vue b/src/features/businessAssistant/CopilotDesk.vue
+index 1c77be8..d9b772e 100644
+--- a/src/features/businessAssistant/CopilotDesk.vue
++++ b/src/features/businessAssistant/CopilotDesk.vue
+@@ -9,8 +9,12 @@ import RecordPicker from "./RecordPicker.vue";
+ import CopilotWorkflow from "./CopilotWorkflow.vue";
+ import CopilotOutcome from "./CopilotOutcome.vue";
+ import { toolGroups } from "../../i18n/operations";
++import { currentLocale } from "../../i18n";
++import { identityText } from "../../i18n/identityMessages.js";
++import { useBookingEntry } from "../../services/bookingEntry.js";
+ import { finished } from "./trackingRows";
+ defineOptions({inheritAttrs:false});
++const { showBookingConsent, openBooking } = useBookingEntry();
+ const {name,c,d,attach,context,retryTracking,toolsOpen,allowed,execute,tracking,canTrack,threads,active,room,conversation,historyOpen,picking,locked,busy,saving,checking,error,review,example,
+  newChat,switchTo,forget,send,interrupt,records,preview,confirm}=useCopilot();
+ const filePicker=ref(null),dragging=ref(false);
+@@ -199,7 +203,16 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
+       <template v-for="(group,i) in toolGroups" :key="i">
+         <section v-if="group.some(allowed)">
+           <h3><el-icon><component :is="groupIcons[i]"/></el-icon>{{d.groups[i]}}</h3>
+-          <div><button v-for="id in group.filter(allowed)" :key="id" :disabled="locked" @click="execute(id)">{{d.tools[id]}}</button></div>
++          <div>
++            <template v-for="id in group.filter(allowed)" :key="id">
++              <a v-if="id==='booking' && !locked" href="/oidc/booking" target="_blank" rel="noopener noreferrer"
++                 :aria-describedby="showBookingConsent ? 'assistant-booking-consent' : undefined" @click="openBooking">{{ d.tools[id] }}</a>
++              <button v-else :disabled="locked" @click="execute(id)">{{d.tools[id]}}</button>
++            </template>
++          </div>
++          <small v-if="showBookingConsent && group.includes('booking') && allowed('booking')" id="assistant-booking-consent">
++            {{ identityText("bookingConsent",currentLocale) }}
++          </small>
+         </section>
+       </template>
+       <aside><strong>{{d.ask}}</strong>
+@@ -273,8 +286,9 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
+ .ops-header small{display:block;color:#60769c;margin-top:4px;font-size:12px}
+ .ops-body h3{font-size:14px;color:#1c3658;margin:18px 0 9px}
+ .ops-body section>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+-.ops-body button{cursor:pointer;font:inherit;font-size:14px;color:#294269;background:#fff;text-align:left;padding:10px 12px;border:1px solid #dde6f6;border-radius:8px}
+-.ops-body button:hover,.ops-body button:focus-visible{background:#f1f6ff;color:#1659df;border-color:#adc4f7}
++.ops-body :is(button,a){cursor:pointer;font:inherit;font-size:14px;color:#294269;background:#fff;text-align:left;padding:10px 12px;border:1px solid #dde6f6;border-radius:8px;text-decoration:none}
++.ops-body :is(button,a):is(:hover,:focus-visible){background:#f1f6ff;color:#1659df;border-color:#adc4f7}
++#assistant-booking-consent{display:block;color:#52688d;margin-top:6px;font-size:12px;line-height:1.5}
+ .ops-body aside{margin-top:20px;display:grid;border-top:1px solid #e5edfa;padding-top:14px}
+ .ops-body aside strong{margin-bottom:6px;color:#1e3557}
+ .ops-body aside button{border:0;font-size:13px;color:#3c5b90;padding:6px 0}
+diff --git a/src/features/businessAssistant/CopilotOutcome.vue b/src/features/businessAssistant/CopilotOutcome.vue
+index d126875..14ce547 100644
+--- a/src/features/businessAssistant/CopilotOutcome.vue
++++ b/src/features/businessAssistant/CopilotOutcome.vue
+@@ -5,4 +5,6 @@
+ import { identityView } from "../../services/identityCenter";
++import { useBookingEntry } from "../../services/bookingEntry.js";
++import { identityText } from "../../i18n/identityMessages.js";
+ import { permitted } from "./deskState";
+ import { forecastCopy } from "../../i18n/forecastMessages";
+ import { useI18n } from "vue-i18n";
+@@ -16,6 +18,7 @@ const props=defineProps({part:Object,d:Object,disabled:Boolean});
+ const emit=defineEmits(["act","align"]);
+ const {locale}=useI18n(),copyState=ref(""),downloading=ref(false),search=ref(""),picked=ref("");
+ const current=identityView();
++const { showBookingConsent, openBooking } = useBookingEntry();
+ const sameUser=()=>current?.version===identityView()?.version&&current?.subject===identityView()?.subject;
+ const max=computed(()=>Math.max(1,...(props.part.bars||[]).map(x=>x.created)));
+ const person=client=>[client.displayName,client.username,client.clientCode].filter(Boolean).join(" · ");
+@@ -141,7 +144,11 @@ function choose(){
+     <div class="op-save"><span>{{d.draftOnly}}</span><el-button :icon="DocumentCopy" @click="copy">{{d.copy}}</el-button></div>
+    </div>
+    <div v-if="part.link&&allowed(part.link)" class="op-save">
+-     <a :href="part.link==='booking'?'/oidc/booking':forecastCopy(locale).href" target="_blank" rel="noopener noreferrer">{{d.tools[part.link]}}</a>
++     <template v-if="part.link==='booking'">
++       <span v-if="showBookingConsent">{{ identityText("bookingConsent",locale) }}</span>
++       <a href="/oidc/booking" target="_blank" rel="noopener noreferrer" @click="openBooking">{{ d.tools.booking }}</a>
++     </template>
++     <a v-else :href="forecastCopy(locale).href" target="_blank" rel="noopener noreferrer">{{d.tools[part.link]}}</a>
+    </div>
+    <p v-if="copyState" class="op-note" role="status">{{copyState}}</p>
+    <p v-if="part.note||part.subset" class="op-note">{{part.note}} {{part.subset?d.subset:''}}</p>
+diff --git a/src/i18n/identityMessages.js b/src/i18n/identityMessages.js
+index b691b2e..d578769 100644
+--- a/src/i18n/identityMessages.js
++++ b/src/i18n/identityMessages.js
+@@ -1,7 +1,7 @@
+ const zh = {
+   booking: "订舱平台", workspace: "客户工作台", customer: "客户", permissions:"用户授权",
+-  bookingConsent: "点击即授权 Auto-booking 获取 LP 用户名、姓名、邮箱、角色和业务归属。",
+-  bookingAuthorize: "授权并进入订舱",
++  bookingConsent: "点击即向 Auto-booking 共享平台、账号标识、用户名、姓名、邮箱、角色和业务归属。",
++  bookingAuthorize: "进入订舱平台",
+   noAccess: "当前账号还没有业务权限", askAdmin: "如需开通功能，请联系管理员。",
+   goBooking: "订舱查价", openBooking: "查询运价，查看本企业询价记录。",
+   profile: "个人信息",
+@@ -18,8 +18,8 @@ const zh = {
+ };
+ const en = {
+   booking: "Booking", workspace: "Customer workspace", customer: "Customer", permissions:"User access",
+-  bookingConsent: "Click to share your LP username, name, email, role and business affiliation with Auto-booking.",
+-  bookingAuthorize: "Authorize and open Auto-booking",
++  bookingConsent: "Click to share your platform, account ID, username, name, email, role and business affiliation with Auto-booking.",
++  bookingAuthorize: "Open Auto-booking",
+   noAccess: "This account has no active services", askAdmin: "Contact your administrator to request access.",
+   goBooking: "Rate inquiries", openBooking: "Request rates and view your company's inquiries.",
+   profile: "Personal information",
+diff --git a/src/i18n/publicEditorialMessages.js b/src/i18n/publicEditorialMessages.js
+index 38e7f2a..15c057d 100644
+--- a/src/i18n/publicEditorialMessages.js
++++ b/src/i18n/publicEditorialMessages.js
+@@ -41,8 +41,8 @@ export const publicEditorialMessages = {
+         "查看资料来源和说明，并以实际放箱设备为准。"
+       ],
+       booking: [
+-        "通过明确的外部入口进入独立订舱平台。",
+-        "使用订舱平台自己的账号登录，当前会话不会传递凭据。",
++        "从工作台或官网进入订舱平台。",
++        "认证中心核对本站账号和订舱权限，无需将密码提供给订舱平台。",
+         "订舱事项和结果由该独立平台提供与确认。"
+       ],
+       operations: [
+@@ -132,8 +132,8 @@ export const publicEditorialMessages = {
+         "Check source notes against the equipment actually released."
+       ],
+       booking: [
+-        "Open the clearly identified external booking platform.",
+-        "Sign in separately; this platform never forwards its credentials.",
++        "Open the booking platform from your workspace or this site.",
++        "The identity center verifies your account and access without sharing your password.",
+         "Continue with the independent platform's available booking workflow."
+       ],
+       operations: [
+diff --git a/src/i18n/publicServiceDetailMessages.js b/src/i18n/publicServiceDetailMessages.js
+index aeef34f..ba39e68 100644
+--- a/src/i18n/publicServiceDetailMessages.js
++++ b/src/i18n/publicServiceDetailMessages.js
+@@ -201,12 +201,12 @@ const details = {
+   booking: {
+     zh: {
+       overview: [
+-        "订舱入口为需要继续办理订舱的用户提供清楚的外部平台路径。进入前可确认目标地址与账号准备情况，再在独立平台内完成其提供的业务流程。",
+-        "当前官网负责提供入口说明。订舱资料、可用功能和办理结果由独立平台提供，使用该平台自己的账号与访问规则。"
++        "已开通订舱权限的用户可以从工作台或官网进入 Auto-booking。",
++        "认证中心核对当前账号。订舱资料、可用功能和办理结果以订舱平台为准。"
+       ],
+       deliverables: [
+-        ["明确的平台入口", "展示独立订舱平台地址，并在新窗口中打开。"],
+-        ["访问准备说明", "在离开官网前了解独立登录与账号要求。"],
++        ["订舱入口", "在新窗口中打开 Auto-booking。"],
++        ["统一登录", "按提示登录本站账号、确认授权或补全邮箱。"],
+         ["业务衔接路径", "完成运输查询与装载准备后，可继续前往订舱平台办理。"]
+       ],
+       scenarios: [
+@@ -216,7 +216,7 @@ const details = {
+       faq: [
+         [
+           "可以使用本站账号直接登录订舱平台吗？",
+-          "订舱平台需要独立登录。本站不会向外部地址传递当前账号的密码或会话信息。"
++          "可以，前提是账号具备订舱权限。认证中心会核对身份，本站不会将密码提供给订舱平台。"
+         ],
+         [
+           "在哪里确认订舱结果？",
+@@ -226,15 +226,15 @@ const details = {
+     },
+     en: {
+       overview: [
+-        "The booking entry provides a clear route to the independent platform. Review the destination and account requirements, then continue with the business workflow available there.",
+-        "This website supplies entry guidance. Booking details, available features and outcomes belong to the independent platform and follow its own account and access rules."
++        "If you have booking access, open Auto-booking from your workspace or this site.",
++        "The identity center verifies your account. Auto-booking provides the available features and booking results."
+       ],
+       deliverables: [
+         [
+-          "An identified destination",
+-          "Review the external address and open it in a separate window."
++          "Booking entry",
++          "Open Auto-booking in a new window."
+         ],
+-        ["Access preparation", "Understand the separate sign-in requirement before continuing."],
++        ["Single sign-on", "Sign in, approve access or add your email if prompted."],
+         [
+           "A connected workflow",
+           "Move from transport and loading preparation to the booking platform."
+@@ -253,7 +253,7 @@ const details = {
+       faq: [
+         [
+           "Can my website account sign in to booking?",
+-          "The booking platform requires its own sign-in. This website does not pass your password or current session to it."
++          "Yes, if you have booking access. The identity center verifies your account without sharing your password with Auto-booking."
+         ],
+         [
+           "Where is a booking confirmed?",
+diff --git a/src/i18n/publicSiteMessages.js b/src/i18n/publicSiteMessages.js
+index be2f0a4..040c6aa 100644
+--- a/src/i18n/publicSiteMessages.js
++++ b/src/i18n/publicSiteMessages.js
+@@ -20,7 +20,7 @@ export const publicSiteMessages = {
+       accessAuthenticated: "需要员工账号",
+       accessRegistered: "按账号授权使用",
+       accessContext: "需要账号与票单权限",
+-      accessExternal: "独立平台 · 需要另行登录",
++      accessExternal: "订舱平台 · 统一登录",
+       accessUnavailable: "当前账号无此权限",
+       availableWorkspaces: "查看可用工作台",
+       previewLabel: "服务内容预览",
+@@ -67,7 +67,7 @@ export const publicSiteMessages = {
+       footerCompany: "上海罗加国际货物运输代理有限公司",
+       footerLocation: "中国 · 上海",
+       footerAll: "所有服务",
+-      footerBooking: "独立订舱平台",
++      footerBooking: "订舱平台",
+       footerLogin: "账号登录",
+       footerCopyright: "上海罗加国际货物运输代理有限公司",
+       serviceIndexEyebrow: "CONNECTED SERVICES",
+@@ -148,10 +148,10 @@ export const publicSiteMessages = {
+         "设置与设备会话管理"
+       ],
+       bookingLabel: "EXTERNAL BOOKING PLATFORM",
+-      bookingTitle: "在独立订舱平台继续。",
++      bookingTitle: "使用本站账号进入订舱平台",
+       bookingBody:
+-        "此入口打开已存在的独立订舱平台，需要在那里另行登录。本平台不会携带或转发当前账号凭据。",
+-      bookingAction: "打开独立订舱平台",
++        "系统会核对当前账号和订舱权限。如需登录、授权或补全邮箱，请按提示操作。",
++      bookingAction: "进入订舱平台",
+       bookingNote: "外部平台的账号、可用功能与办理结果由该平台管理。",
+       services: {
+         transport: {
+@@ -224,27 +224,27 @@ export const publicSiteMessages = {
+           cta: "查看箱型资料"
+         },
+         booking: {
+-          title: "独立订舱平台",
+-          summary: "在独立平台，继续订舱工作。",
+-          intro: "通过独立订舱平台入口继续处理订舱相关工作，请使用该平台账号单独登录。",
++          title: "订舱平台",
++          summary: "使用本站账号进入 Auto-booking。",
++          intro: "已开通订舱权限的用户可通过统一登录查询运价、查看询价记录。",
+           boundary: "订舱事项请在独立平台完成，并以其确认结果为准。",
+-          features: ["打开订舱入口", "在独立平台完成登录", "按外部平台流程继续"],
++          features: ["打开订舱入口", "核对账号和订舱权限", "在订舱平台继续办理"],
+           steps: [
+             {
+-              title: "打开独立平台",
++              title: "打开订舱平台",
+               body: "链接将在新页面打开。"
+             },
+             {
+-              title: "使用该平台账号",
+-              body: "当前平台不会自动传递登录凭据。"
++              title: "使用本站账号",
++              body: "系统会核对身份和订舱权限，按需提示登录或授权。"
+             },
+             {
+               title: "核对并继续办理",
+               body: "以外部平台提供的功能和结果为准。"
+             }
+           ],
+-          scope: "需要独立订舱平台的账号及权限，不属于本平台统一登录。",
+-          cta: "打开独立订舱平台"
++          scope: "需具备订舱权限。原有订舱账号仍可在 Auto-booking 网站直接登录。",
++          cta: "进入订舱平台"
+         },
+         operations: {
+           title: "业务总览",
+@@ -457,7 +457,7 @@ export const publicSiteMessages = {
+       accessAuthenticated: "Staff account required",
+       accessRegistered: "Account permissions apply",
+       accessContext: "Account and shipment access required",
+-      accessExternal: "Separate platform · Separate sign-in",
++      accessExternal: "Booking platform · Single sign-on",
+       accessUnavailable: "Not available to this account",
+       availableWorkspaces: "View your workspaces",
+       previewLabel: "Service preview",
+@@ -507,7 +507,7 @@ export const publicSiteMessages = {
+       footerCompany: "Shanghai Luojia International Freight Forwarding Co., Ltd.",
+       footerLocation: "Shanghai · China",
+       footerAll: "All services",
+-      footerBooking: "Separate booking platform",
++      footerBooking: "Booking platform",
+       footerLogin: "Account sign-in",
+       footerCopyright: "Shanghai Luojia International Freight Forwarding Co., Ltd.",
+       serviceIndexEyebrow: "CONNECTED SERVICES",
+@@ -611,9 +611,9 @@ export const publicSiteMessages = {
+         "Existing settings and device session management"
+       ],
+       bookingLabel: "EXTERNAL BOOKING PLATFORM",
+-      bookingTitle: "Continue on the separate booking platform.",
++      bookingTitle: "Open booking with your current account",
+       bookingBody:
+-        "This link opens the booking platform, where a separate sign-in is required. Your current credentials are never attached or forwarded.",
++        "We check your current account and booking access. If prompted, sign in, approve access or add your email.",
+       bookingAction: "Open the booking platform",
+       bookingNote:
+         "Accounts, available features and booking outcomes are managed by the external platform.",
+@@ -710,14 +710,14 @@ export const publicSiteMessages = {
+         },
+         booking: {
+           title: "Booking platform",
+-          summary: "Continue booking on the separate platform.",
++          summary: "Open Auto-booking with your current account.",
+           intro:
+-            "Open the separate booking platform to continue booking work, using the account supplied for that platform.",
++            "If your account has booking access, use single sign-on to check rates and review inquiries.",
+           boundary: "Complete booking work on the separate platform and refer to its confirmation.",
+           features: [
+             "Open the booking entrance",
+-            "Sign in on the separate platform",
+-            "Continue its available workflow"
++            "Verify your account and access",
++            "Continue on the booking platform"
+           ],
+           steps: [
+             {
+@@ -725,8 +725,8 @@ export const publicSiteMessages = {
+               body: "The link opens in a new page."
+             },
+             {
+-              title: "Use its own account",
+-              body: "Current platform credentials are not passed along."
++              title: "Use your current account",
++              body: "We verify your booking access. Sign in or approve access if prompted."
+             },
+             {
+               title: "Review and continue",
+@@ -734,7 +734,7 @@ export const publicSiteMessages = {
+             }
+           ],
+           scope:
+-            "An account and permissions on the separate booking platform are required; unified sign-in does not apply.",
++            "Booking access is required. You can still use a native account directly on Auto-booking.",
+           cta: "Open booking platform"
+         },
+         operations: {
+diff --git a/src/public/routes.js b/src/public/routes.js
+index 6158581..daf2d55 100644
+--- a/src/public/routes.js
++++ b/src/public/routes.js
+@@ -1,6 +1,6 @@
+ export const bookingEntryPath = "/services/booking";
+ 
+-// Old bookmarks must reach the separate platform without a main-site login.
++// Strip untrusted query strings and hashes before the same-origin login gate.
+ export function canonicalBookingLocation(path) {
+   if (!/^\/(?:customer-workspace\/booking|admin\/booking-quote-audit)\/?$/.test(path)) return;
+   return { path: bookingEntryPath, query: {}, hash: "" };
+diff --git a/src/public/serviceCatalog.js b/src/public/serviceCatalog.js
+index d6b30b0..55fc7f3 100644
+--- a/src/public/serviceCatalog.js
++++ b/src/public/serviceCatalog.js
+@@ -39,7 +39,7 @@ const definitions = [
+     group: "transport",
+     icon: "ship",
+     access: "external",
+-    entry: import.meta.env?.VITE_BOOKING_PLATFORM_URL || "https://booking.logisticspluscn.com/login",
++    entry: "/oidc/booking",
+     layout: "external",
+     image: "transport"
+   },
+diff --git a/src/router.js b/src/router.js
+index 38b01d0..75afd9e 100644
+--- a/src/router.js
++++ b/src/router.js
+@@ -1,6 +1,6 @@
+ import { ref } from "vue";
+ import { guardIdentity, storeViewOnHistory } from "./services/identityCenter.js";
+-import { isPublicPath } from "./public/routes.js";
++import { canonicalBookingLocation, isPublicPath } from "./public/routes.js";
+ import { createRouter, createWebHistory } from "vue-router";
+ import { canonicalSmartImportLocation, createApplicationRoutes } from "./modules/routes.js";
+ import { applicationViews } from "./modules/views.js";
+@@ -19,6 +19,10 @@ export const router = createRouter({
+   routes: createApplicationRoutes(applicationViews, configuredPlatformModules)
+ });
+ router.beforeEach((to) => {
++  if (to.redirectedFrom && canonicalBookingLocation(to.redirectedFrom.path)) {
++    window.location.replace("/oidc/booking");
++    return false;
++  }
+   const canonicalImport = canonicalSmartImportLocation(to);
+   if (canonicalImport) return canonicalImport;
+   routeLoading.value = true;
+diff --git a/src/services/bookingEntry.js b/src/services/bookingEntry.js
+index eb8ed34..5f5860e 100644
+--- a/src/services/bookingEntry.js
++++ b/src/services/bookingEntry.js
+@@ -1,24 +1,31 @@
+ import { canUse, identityView } from "./identityCenter.js";
+ 
++// All entry points in this tab share the same click guard. A second tab still
++// needs its own OIDC transaction. Only the server can validate each launch.
++let lastLaunch;
++
+ // Capture only whether this entry displayed the disclosure. The session check
+ // may refresh the intent between rendering the page and the user's click.
+ export function useBookingEntry() {
+-  const { version, bookingIntent } = identityView() || {};
++  const { version, subject, bookingIntent } = identityView() || {};
+   const showBookingConsent = Boolean(bookingIntent && canUse("booking"));
+ 
+   function openBooking(event) {
+     if (event.defaultPrevented) return;
+     const view = identityView();
+-    if (!view || view.version !== version || !canUse("booking")) {
++    const now = performance.now();
++    if (!event.isTrusted || !view || view.version !== version || view.subject !== subject ||
++        !canUse("booking") || (showBookingConsent && !view.bookingIntent) ||
++        (lastLaunch?.version === version && now - lastLaunch.at < 1000)) {
+       event.preventDefault();
+       return;
+     }
++    lastLaunch = { version, at: now };
+     // Keep the normal GET flow for older centers, copied links and modified clicks.
+-    if (!showBookingConsent || !view.bookingIntent || event.button !== 0 ||
++    if (!showBookingConsent || event.button !== 0 ||
+         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+ 
+     event.preventDefault();
+-    if (!event.isTrusted) return;
+     const form = document.createElement("form");
+     form.hidden = true;
+     form.method = "post";
+diff --git a/test/booking-subsystem.test.mjs b/test/booking-subsystem.test.mjs
+index f21a207..c0be360 100644
+--- a/test/booking-subsystem.test.mjs
++++ b/test/booking-subsystem.test.mjs
+@@ -51,7 +51,7 @@ test("old customer and administrator booking routes redirect before authenticati
+   }
+ });
+ 
+-test("direct and hash bookmarks bootstrap the public app without loading login surfaces", async () => {
++test("direct and hash bookmarks enter the same-origin gate without loading the old bridge", async () => {
+   const source = readFileSync(new URL("../src/main.js", import.meta.url), "utf8")
+     .replace(/^import .*;\r?\n/gm, "")
+     .replaceAll("import(", "loadModule(");
+@@ -62,6 +62,7 @@ test("direct and hash bookmarks bootstrap the public app without loading login s
+   for (const path of oldPaths) {
+     for (const suffix of [path + "?customerCode=synthetic#saved", "/#" + path + "?returnTo=%2Fadmin"]) {
+       let location = new URL(suffix, "https://www.logisticspluscn.com");
++      location.replace = (target) => { location = new URL(target, location); };
+       const loaded = [];
+       const browser = {
+         get location() { return location; },
+@@ -76,19 +77,17 @@ test("direct and hash bookmarks bootstrap the public app without loading login s
+           return { default: page, publicRouter: router, publicNavigation: {} };
+         }
+       );
+-      assert.equal(location.pathname + location.search + location.hash, "/services/booking");
+-      assert.ok(loaded.includes("./PublicEntry.vue"));
+-      assert.ok(!loaded.includes("./ApplicationEntry.vue"));
+-      assert.ok(!loaded.some((specifier) => /booking|customerContext|adminApi/i.test(specifier)));
++      assert.equal(location.href, "https://www.logisticspluscn.com/oidc/booking");
++      assert.deepEqual(loaded, []);
+     }
+   }
+ });
+ 
+-test("all roles use the same LP native login URL without carrying main-site identity", () => {
++test("all public booking entries use the same-origin gate without carrying credentials", () => {
+   const booking = findPublicService("booking");
+   for (const role of [undefined, "CUSTOMER", "ADMIN", "BUSINESS", "OVERSEA_AGENT"]) {
+     assert.deepEqual(serviceEntry(booking, role, "/tracking/?token=synthetic"), {
+-      href: "https://booking.logisticspluscn.com/login", allowed: true, external: true
++      href: "/oidc/booking", allowed: true, external: true
+     });
+   }
+   for (const path of ["/customer-workspace/shipments", "/admin", "/admin/booking-quote-audit/other"]) {
+@@ -96,9 +95,32 @@ test("all roles use the same LP native login URL without carrying main-site iden
+   }
+   const detail = readFileSync(new URL("../src/components/public/ServiceDetailPage.vue", import.meta.url), "utf8");
+   assert.match(detail, /:href="service.entry"\s+target="_blank"\s+rel="noopener noreferrer"/);
+-  for (const component of ["PublicSiteHeader", "PublicMegaMenu"]) {
++  for (const component of ["PublicSiteHeader", "PublicMegaMenu", "PublicSiteFooter"]) {
+     const source = readFileSync(new URL(`../src/components/public/${component}.vue`, import.meta.url), "utf8");
+-    assert.match(source, /href="\/services\/booking"/);
++    assert.match(source, /href="\/oidc\/booking" target="_blank" rel="noopener noreferrer"/);
+     assert.doesNotMatch(source, /href="\/customer-workspace\/booking"/);
+   }
+ });
++
++test("the session-bound assistant, workbench and customer links share the booking action", () => {
++  const source = (file) => readFileSync(new URL("../src/" + file + ".vue", import.meta.url), "utf8");
++  assert.match(source("modules/shipments/pages/BusinessAssistantPage"), /<CopilotDesk\b[^>]*:key="session"/);
++  for (const [file, count] of [
++    ["components/WorkbenchPortal", 1],
++    ["components/workspace/WorkspaceNavigation", 1],
++    ["modules/customer-space/CustomerSurfaceHost", 2],
++    ["features/businessAssistant/CopilotDesk", 1],
++    ["features/businessAssistant/CopilotOutcome", 1]
++  ]) {
++    const component = source(file);
++    assert.match(component, /useBookingEntry\(\)/, file);
++    assert.match(component, /bookingConsent/, file);
++    const entries = component.match(/<(?:a|WorkbenchEntryCard)\b[^>]*href="\/oidc\/booking"[^>]*>/g);
++    assert.equal(entries?.length, count, file);
++    for (const entry of entries) {
++      assert.match(entry, /@click="openBooking"/, file);
++      assert.match(entry, /target="_blank"|new-tab/, file);
++    }
++    assert.doesNotMatch(component, /\/oidc\/booking\/receipt|\/sso\/start|https?:\/\/booking\./, file);
++  }
++});
+diff --git a/test/public-services.test.mjs b/test/public-services.test.mjs
+index a313e9c..8a91701 100644
+--- a/test/public-services.test.mjs
++++ b/test/public-services.test.mjs
+@@ -136,11 +136,12 @@ test("external booking entry contains no current-session data and explicitly ope
+     "ADMIN"
+   );
+   assert.deepEqual(result, {
+-    href: "https://booking.logisticspluscn.com/login",
++    href: "/oidc/booking",
+     allowed: true,
+     external: true
+   });
+-  const target = new URL(result.href);
++  const target = new URL(result.href, "https://example.org");
++  assert.equal(target.origin, "https://example.org");
+   assert.equal(target.search, "");
+   assert.equal(target.username, "");
+   assert.equal(target.password, "");

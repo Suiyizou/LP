@@ -55,7 +55,7 @@
           @click="handleReturnHome"
         >
           <el-icon><House /></el-icon>
-          <span>DrewesLogistics {{ t("landing.nav.home") }}</span>
+          <span>LogisticsPlus {{ t("landing.nav.home") }}</span>
         </a>
         <LanguageSwitcher class="topbar-language-switcher" />
         <el-tag effect="plain" type="primary">{{ pageTitle }}</el-tag>
@@ -110,6 +110,16 @@
               <span>02 计算方案</span>
             </el-menu-item>
           </el-sub-menu>
+          <el-menu-item index="/planner/rail" data-i18n-ignore>
+            <el-icon>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5" y="2.5" width="14" height="15" rx="3" />
+                <path d="M5 6h14M5 12h14M12 6v6M8 15h1m6 0h1M8 18l-3 4m11-4 3 4M7 20h10" />
+              </svg>
+            </el-icon>
+            <span>{{ railEntry.title }}</span>
+          </el-menu-item>
           <el-menu-item index="/algorithm">
             <el-icon><Document /></el-icon>
             <span>算法说明</span>
@@ -118,11 +128,17 @@
             <el-icon><DataAnalysis /></el-icon>
             <span>箱型资料</span>
           </el-menu-item>
+          <el-menu-item index="/planner/schedules">
+            <el-icon><Ship /></el-icon>
+            <span>{{ t("landing.capabilities.schedules.title") }}</span>
+          </el-menu-item>
         </el-menu>
 
       </aside>
 
       <section class="workspace">
+
+    <PackingRunControls v-if="activePage !== 'planner-rail'" :loading="loading" :elapsed-seconds="calcElapsedSeconds" :activity-age-seconds="packingActivityAgeSeconds" :phase="packingWorkerProgress?.phase" :eta="packingRemainingEstimate" :has-feasible="hasCurrentRunFeasible" :search-mode="searchMode" @fast="switchToFastPacking" @use-current="useCurrentPackingResult" @cancel="cancelUserPacking" />
 
     <Transition name="page-switch" mode="out-in">
     <HomePage
@@ -162,6 +178,7 @@
 
       <Transition name="planner-view" mode="out-in">
       <section v-if="plannerMode === 'config'" key="config-view" class="planner-section">
+        <PackingGoalControls v-model:goal="loadingGoal" v-model:search-mode="searchMode" :containers="containers" />
         <el-card class="planner-page-head" shadow="never">
           <div class="page-heading">
             <p>Calculation Setup</p>
@@ -206,7 +223,8 @@
                   <span class="field-label">货物间隙</span>
                   <el-tag type="info" effect="light">{{ globalGapCm }} cm</el-tag>
                 </div>
-                <el-slider v-model="globalGapCm" :min="0" :max="8" />
+                <el-slider v-model="globalGapCm" :min="0.1" :step="0.1" :max="8" />
+                <small>{{ ui("cargo.gapNote") }}</small>
               </div>
               <div class="slider-row">
                 <div>
@@ -222,7 +240,7 @@
                 </div>
                 <el-slider v-model="nonStackSupportRatioPercent" :min="80" :max="100" :step="0.5" />
               </div>
-              <div class="priority-container-box">
+              <div v-if="loadingGoal.mode !== 'fixed-capacity'" class="priority-container-box">
                 <div class="priority-container-head">
                   <div>
                     <span class="field-label">{{ t("planner.priorityContainers") }}</span>
@@ -368,6 +386,7 @@
       </section>
 
       <section v-else-if="plannerMode === 'cargos'" key="cargo-detail-view" class="planner-section">
+        <PackingGoalControls v-model:goal="loadingGoal" v-model:search-mode="searchMode" :containers="containers" />
         <el-card class="planner-page-head" shadow="never">
           <div class="page-heading">
             <p>Cargo Overview</p>
@@ -375,7 +394,7 @@
           </div>
           <div class="section-actions page-head-actions">
             <el-button :icon="ArrowLeft" @click="goPlannerStep('config')">返回配置</el-button>
-            <el-button class="page-head-cta" type="primary" :disabled="!cargos.length" @click="goPlannerStep('results')">进入计算方案</el-button>
+            <el-button class="page-head-cta" type="primary" :disabled="!cargos.length" @click="requestPackingCalculation('results')">{{ ui("planner.enterResults") }}</el-button>
           </div>
         </el-card>
 
@@ -439,7 +458,11 @@
             <div class="section-actions cargo-list-actions">
               <el-button type="primary" :icon="Plus" @click="openCargoModal()">{{ ui('app.manualEntry') }}</el-button>
               <el-button data-i18n-ignore :icon="Star" @click="smartImportOpen = !smartImportOpen">{{ smartImportOpen ? ui('app.hideSmartImport') : ui('excel.title') }}</el-button>
+              <el-button v-if="calculationCargos.length" data-i18n-ignore type="primary" plain
+                :title="railEntry.copyHint" @click="transferToRail">{{ railEntry.transfer }}</el-button>
               <el-button :icon="Delete" :disabled="!selectedCargoRows.length" @click="deleteSelectedCargos">{{ ui('app.batchDelete') }}</el-button>
+              <el-button v-if="loadingGoal.mode === 'fixed-capacity'" :disabled="!selectedCargoRows.length" @click="setSelectedLoadRequirement('required')">{{ goalUi('setRequired') }}</el-button>
+              <el-button v-if="loadingGoal.mode === 'fixed-capacity'" :disabled="!selectedCargoRows.length" @click="setSelectedLoadRequirement('optional')">{{ goalUi('setOptional') }}</el-button>
               <el-button type="danger" plain :icon="Delete" :disabled="!cargos.length" @click="clearCargos">{{ ui('app.clearAll') }}</el-button>
             </div>
           </div>
@@ -458,6 +481,28 @@
             :title="cargoImportNoticeText"
             @close="cargoImportNotice = null"
           />
+          <div
+            v-if="bulkPrepackCandidateCount"
+            class="bulk-prepack-banner"
+            :class="{
+              applied: Boolean(activeBulkPrepackPlan),
+              bypassed: bulkPrepackBypassed
+            }"
+          >
+            <div class="bulk-prepack-banner-icon"><el-icon><Box /></el-icon></div>
+            <div class="bulk-prepack-banner-copy">
+              <strong>{{ activeBulkPrepackPlan ? ui("prepack.bannerAppliedTitle") : goalUi('grouping') }}</strong>
+              <span v-if="activeBulkPrepackPlan">{{ ui("prepack.bannerAppliedDescription", {
+                source: activeBulkPrepackPlan.metrics.sourceUnitCount,
+                crates: activeBulkPrepackPlan.metrics.generatedHandlingUnitCount
+              }) }}</span>
+              <span v-else>{{ goalUi('groupingHint') }}</span>
+            </div>
+            <div class="bulk-prepack-banner-actions">
+              <el-button type="primary" plain @click="openBulkPrepackDialog(false)">{{ activeBulkPrepackPlan ? ui("prepack.edit") : goalUi('physical') }}</el-button>
+              <el-button v-if="activeBulkPrepackPlan || bulkPrepackBypassed" text @click="restoreSourceCargoBasis">{{ ui("prepack.restore") }}</el-button>
+            </div>
+          </div>
           <el-table
             v-if="cargos.length"
             :data="cargos"
@@ -479,6 +524,14 @@
             </el-table-column>
             <el-table-column prop="model" :label="ui('common.model')" width="92">
               <template #default="{ row }">{{ row.model || "-" }}</template>
+            </el-table-column>
+            <el-table-column v-if="loadingGoal.mode === 'fixed-capacity'" :label="goalUi('requirement')" width="205">
+              <template #default="{ row }">
+                <el-select v-model="row.loadRequirement" :aria-label="`${row.name} ${goalUi('requirement')}`" @change="touchCargoList">
+                  <el-option value="required" :label="goalUi('required')" />
+                  <el-option value="optional" :label="goalUi('optional')" />
+                </el-select>
+              </template>
             </el-table-column>
             <el-table-column :label="ui('common.dimensionsCm')" min-width="172">
               <template #default="{ row }">{{ row.lengthCm }} × {{ row.widthCm }} × {{ row.heightCm }}</template>
@@ -521,6 +574,30 @@
       </section>
 
       <section v-else key="results-view" class="planner-section">
+        <el-alert v-if="result?.searchStopped" :title="goalUi('stopped')" type="warning" :closable="false" />
+        <el-card v-if="selectedEvaluation?.loadingGoal?.mode === 'fixed-capacity'" shadow="never">
+          <el-alert :title="goalUi(selectedEvaluation.requiredFulfilled ? 'requiredMet' : 'requiredMiss')" :type="selectedEvaluation.requiredFulfilled ? 'success' : 'warning'" :closable="false" />
+          <el-table :data="goalCargoReconciliation" row-key="cargoId">
+            <el-table-column prop="name" :label="ui('common.cargo')" min-width="170" />
+            <el-table-column :label="goalUi('requirement')" min-width="145"><template #default="{ row }">{{ goalUi(row.requirement === 'optional' ? 'optional' : 'required') }}</template></el-table-column>
+            <el-table-column prop="requested" :label="goalUi('planned')" />
+            <el-table-column prop="loaded" :label="goalUi('loaded')" />
+            <el-table-column prop="unloaded" :label="goalUi('unloaded')" />
+          </el-table>
+        </el-card>
+        <div v-if="activeBulkPrepackPlan" class="bulk-prepack-banner applied result-prepack-banner">
+          <div class="bulk-prepack-banner-icon"><el-icon><Box /></el-icon></div>
+          <div class="bulk-prepack-banner-copy">
+            <strong>{{ ui("prepack.bannerAppliedTitle") }}</strong>
+            <span>{{ ui("prepack.bannerAppliedDescription", {
+              source: activeBulkPrepackPlan.metrics.sourceUnitCount,
+              crates: activeBulkPrepackPlan.metrics.generatedHandlingUnitCount
+            }) }}</span>
+          </div>
+          <div class="bulk-prepack-banner-actions">
+            <el-button type="primary" plain @click="openBulkPrepackDialog(true)">{{ ui("prepack.edit") }}</el-button>
+          </div>
+        </div>
         <section class="panel result-summary-panel">
           <div class="section-head">
             <div>
@@ -599,7 +676,7 @@
             <div class="view-actions">
               <el-tag :type="loading ? 'warning' : 'primary'" effect="light">{{ tr(apiStatus) }}</el-tag>
               <el-button :icon="ArrowLeft" @click="goPlannerStep('cargos')">{{ tr("返回货物总览") }}</el-button>
-              <el-button type="primary" :icon="Refresh" @click="recalculate(true)">{{ ui("result.recalculate") }}</el-button>
+              <el-button type="primary" :icon="Refresh" @click="requestPackingCalculation('recalculate')">{{ ui("result.recalculate") }}</el-button>
             </div>
           </div>
           <div class="container-grid">
@@ -632,6 +709,7 @@
           <div class="section-head">
             <div>
               <p>Interactive 3D Packing</p>
+              <button data-i18n-ignore type="button" v-if="seaAccess" @click="showLoadingSteps">{{ accessLabels.title }} ↓</button>
               <h2>{{ trContainerName(selectedContainer?.name || "请选择箱型") }} · {{ tr(`第 ${selectedBoxIndex} 货舱`) }}</h2>
             </div>
           </div>
@@ -647,6 +725,7 @@
             :waiting-for-result="sceneWaitingForResult"
             :exporting="exportingReport"
             :export-zip-label="exportZipLabel"
+            :diagnostic-pdf="seaAccess?.status === 'blocked' ? accessLabels.diagnostics : ''"
             :can-export="selectedPlanExportable"
             :can-export-zip="selectedPlanExportable && Boolean(selectedEvaluation?.packedBoxes?.length)"
             @render-state="handleSceneRenderState"
@@ -673,6 +752,15 @@
             </template>
           </ContainerScene>
         </section>
+                    <section id="loading-access-sea" data-i18n-ignore v-if="seaAccess"
+                      style="scroll-margin-top:90px;min-width:0;grid-column:1/-1">
+                      <LoadingAccessPanel v-model:settings="currentAccessSettings" :plan="seaAccess"
+                        :locale="currentLocale" :box-index="selectedBox?.index || selectedBoxIndex" />
+                      <div class="load-recheck">
+                        <span>{{ accessLabels.adjust }}</span>
+                        <el-button size="small" :disabled="loading" @click="recalculate(true)">{{ accessLabels.again }}</el-button>
+                      </div>
+                    </section>
         <section class="panel decision-flow-panel">
           <div class="section-head">
             <div>
@@ -723,6 +811,8 @@
       </Transition>
     </main>
 
+    <RailPackingPage v-else-if="activePage === 'planner-rail'" key="planner-rail" />
+    <SailingSchedulesPage v-else-if="activePage === 'planner-schedules'" key="planner-schedules" embedded />
     <AlgorithmPage
       v-else-if="activePage === 'algorithm'"
       key="algorithm"
@@ -738,6 +828,14 @@
     </div>
 
     <CargoModal v-if="cargoModalOpen" :cargo="editingCargo" @close="closeCargoModal" @save="saveCargo" />
+    <CargoPrepackingDialog
+      v-if="bulkPrepackDialogOpen"
+      :cargos="cargos"
+      :initial-settings="bulkPrepackSettings"
+      @close="closeBulkPrepackDialog"
+      @bypass="bypassBulkPrepack"
+      @apply="applyBulkPrepackPlan"
+    />
     <ContainerModal
       v-if="containerModalOpen"
       :container="editingContainer"
@@ -867,6 +965,7 @@ import {
   Plus,
   Refresh,
   Setting,
+  Ship,
   Star,
   Tickets,
   Upload
@@ -874,17 +973,32 @@ import {
 import AsyncPageError from "./components/AsyncPageError.vue";
 import LanguageSwitcher from "./components/LanguageSwitcher.vue";
 import SystemWaitOverlay from "./components/SystemWaitOverlay.vue";
+import CargoPrepackingDialog from "./components/CargoPrepackingDialog.vue";
+import PackingGoalControls from "./components/PackingGoalControls.vue";
+import PackingRunControls from "./components/PackingRunControls.vue";
+import { loadingGoalText } from "./i18n/loadingGoalText";
+import { retainPackingCandidates, markPackingSearchStopped } from "./utils/packingCandidate";
 import { assignCargoModels } from "./utils/cargoModels";
 import { buildPreviewInWorker, readWorkbookInWorker } from "./services/excelImportClient";
-import { calculatePacking, estimatePackingWorkload } from "./services/packingClient";
+import { calculatePacking, cancelPackingCalculation, stopPackingWithCurrentResult, estimateRemainingPackingTime, estimatePackingWorkload } from "./services/packingClient";
 import { cloneDefaultContainers, cloneReferenceOnlyContainers, defaultContainerForId, effectiveContainerHeight, isDefaultContainerId, mergeDefaultContainers, normalizeContainerHeightFields, restoreDefaultContainer, restoreDefaultContainerPrice } from "./services/localData";
 import { fetchAdminMe, logoutAdmin } from "./services/adminApi";
 import { clearSession, isSessionExpired, storedExpiresAt, storedToken, storedUser } from "./services/authSession";
 import { currentLocale, elementPlusLocale, t } from "./i18n";
+import LoadingAccessPanel from "./components/LoadingAccessPanel.vue";
+import { defaultAccessSettings, planLoadingAccess } from "./services/loadingAccess.js";
+import { loadingCopy } from "./i18n/loadingAccessText.js";
+import { railEntryText } from "./i18n/railEntryText.js";
+import { openRailWithCargo } from "./services/railHandoff.js";
 import { translateLegacyText } from "./i18n/legacyText";
 import { translateUiText } from "./i18n/uiText";
 import { cargoLabel, fmt, shortType, uid } from "./utils/format";
 import { cargoConstraintFlags, cargoHandlingUnitType, normalizeCargoConstraints } from "./utils/cargoConstraints";
+import {
+  DEFAULT_BULK_PREPACK_SETTINGS,
+  bulkCargoCandidates,
+  cargoPrepackFingerprint
+} from "./services/cargoPrepacking";
 
 const asyncPageLoading = {
   name: "AsyncPageLoading",
@@ -912,6 +1026,8 @@ const HomePage = lazyPage(() => import("./components/HomePage.vue"));
 const PublicLandingPage = lazyPage(() => import("./components/PublicLandingPage.vue"));
 const BusinessCustomerPage = lazyPage(() => import("./components/BusinessCustomerPage.vue"));
 const WorkbenchPortal = lazyPage(() => import("./components/WorkbenchPortal.vue"));
+const SailingSchedulesPage = lazyPage(() => import("./components/SailingSchedulesPage.vue"));
+const RailPackingPage = lazyPage(() => import("./components/RailPackingPage.vue"));
 const CargoModal = defineAsyncComponent(() => import("./components/CargoModal.vue"));
 const ContainerModal = defineAsyncComponent(() => import("./components/ContainerModal.vue"));
 const ContainerReferencePage = defineAsyncComponent(() => import("./components/ContainerReferencePage.vue"));
@@ -963,7 +1079,10 @@ const pageLeaving = ref(false);
 const loginRedirecting = ref(false);
 const loginRedirectText = ref("正在进入系统...");
 const routeName = computed(() => String(route.name || ""));
+const railEntry = computed(() => railEntryText(currentLocale.value));
 const activePage = computed(() => {
+  if (routeName.value === "planner-rail") return "planner-rail";
+  if (routeName.value === "planner-schedules") return "planner-schedules";
   if (routeName.value.startsWith("planner")) return "planner";
   if (routeName.value === "containers") return "containers";
   return routeName.value || "home";
@@ -984,16 +1103,21 @@ const activeMenuIndex = computed(() => {
   if (activePage.value === "planner") return activePlannerStep.value === "results" ? "/planner/results" : "/planner/config";
   if (activePage.value === "algorithm") return "/algorithm";
   if (activePage.value === "containers") return "/containers";
+  if (activePage.value === "planner-rail") return "/planner/rail";
+  if (activePage.value === "planner-schedules") return "/planner/schedules";
   return "/home";
 });
 const pageTitleRaw = computed(() => ({
   home: "工作台首页",
   planner: "装箱计算",
+  "planner-rail": railEntry.value.title,
   algorithm: "算法说明",
   containers: "箱型资料",
   admin: "管理后台"
 }[activePage.value] || "工作台"));
-const pageTitle = computed(() => tr(pageTitleRaw.value));
+const pageTitle = computed(() => activePage.value === "planner-schedules"
+  ? t("landing.capabilities.schedules.title")
+  : tr(pageTitleRaw.value));
 const userDisplayName = computed(() => {
   profileVersion.value;
   return currentUser.value?.displayName || currentUser.value?.username || "操作员";
@@ -1024,9 +1148,44 @@ const containers = ref([]);
 const result = ref(null);
 const selectedContainerId = ref("");
 const priorityContainerIds = ref<string[]>([]);
+const loadingGoal = ref({ mode: "all-cargo", containerId: "40hq", containerCount: 1, optionalObjective: "volume" });
+const searchMode = ref("standard");
 const selectedBoxIndex = ref(1);
 const utilizationPercent = ref(90);
+// Existing zero-clearance drafts get the same working allowance as a new plan.
+function planningGap(value) {
+  const gap = Number(value);
+  return Number.isFinite(gap) && gap >= 0.1 ? gap : 1;
+}
 const globalGapCm = ref(1);
+// Vehicle measurements stay in this session. Bind a manual opening only to
+// the type measured, never to a different container in a mixed shipment.
+const accessSettings = ref(defaultAccessSettings());
+const accessLabels = computed(() => loadingCopy(currentLocale.value));
+const currentAccessSettings = computed({
+  get() {
+    const settings = accessSettings.value;
+    if (!settings.doorContainerId || settings.doorContainerId === selectedContainer.value?.id) return settings;
+    return { ...settings, doorWidthCm: "", doorHeightCm: "" };
+  },
+  set(settings) {
+    accessSettings.value = { ...settings, doorContainerId: selectedContainer.value?.id };
+  }
+});
+watch(() => currentUser.value?.id, () => { accessSettings.value = defaultAccessSettings(); });
+const seaAccess = computed(() => {
+  if (!selectedPlacements.value.length || !selectedContainer.value) return null;
+  return planLoadingAccess(selectedContainer.value,selectedPlacements.value,{
+    ...currentAccessSettings.value,
+    gapCm: globalGapCm.value, cargos: calculationCargos.value,
+    baseBlocked: !selectedPlanExportable.value,
+    estimated: selectedEvaluation.value?.estimatedBoxes,
+    balanceSeverity: selectedBox.value?.balanceValidation?.severity
+  });
+});
+function showLoadingSteps() {
+  document.getElementById("loading-access-sea")?.scrollIntoView({ block:"start", behavior:"smooth" });
+}
 const supportRatioPercent = ref(80);
 const nonStackSupportRatioPercent = ref(98.5);
 const balanceSettings = ref(normalizeBalanceSettings());
@@ -1055,9 +1214,26 @@ const packingWorkerProgress = ref<any | null>(null);
 const packingTimeoutDialogOpen = ref(false);
 const packingTimeoutInfo = ref<any | null>(null);
 const calcElapsedSeconds = ref(0);
+const packingLastActivityAt = ref(0);
+const packingRunStartedAt = ref(0);
+const currentRunPartialResult = ref<any | null>(null);
+const packingActivityAgeSeconds = computed(() => Math.max(0, Math.floor((packingRunStartedAt.value + calcElapsedSeconds.value * 1000 - packingLastActivityAt.value) / 1000)));
+const packingRemainingEstimate = computed(() => estimateRemainingPackingTime(packingWorkerProgress.value, calcElapsedSeconds.value * 1000, packingActivityAgeSeconds.value * 1000));
+const hasCurrentRunFeasible = computed(() => Boolean(currentRunPartialResult.value?.evaluations?.some(item => isEvaluationExportable(item))));
+const goalCargoReconciliation = computed(() => calculationCargos.value.map(cargo => {
+  const loaded = (selectedEvaluation.value?.loadedByCargo || []).find(item => item.cargoId === cargo.id);
+  const unloaded = (selectedEvaluation.value?.unloadedByCargo || []).find(item => item.cargoId === cargo.id);
+  return { cargoId: cargo.id, name: cargo.name, requirement: cargo.loadRequirement || 'required', requested: cargo.quantity, loaded: loaded?.quantity || 0, unloaded: unloaded?.quantity || 0 };
+}));
+const bulkPrepackDialogOpen = ref(false);
+const bulkPrepackPlan = ref<any | null>(null);
+const bulkPrepackBypassFingerprint = ref("");
+const bulkPrepackPendingAction = ref<"" | "results" | "recalculate">("");
+const bulkPrepackSettings = ref({ ...DEFAULT_BULK_PREPACK_SETTINGS });
 
 let timer = 0;
 let calcSeq = 0;
+let pendingFastFallback = null;
 let calcElapsedTimer = 0;
 let pageLeaveTimer = 0;
 
@@ -1111,7 +1287,7 @@ const resultSummary = computed(() => {
       : evaluations.length ? ui("result.noFeasiblePlan") : "暂无计算结果"
   };
 });
-const resultOptimizationRows = computed(() => buildResultOptimizationRows(sortedEvaluations.value));
+const resultOptimizationRows = computed(() => loadingGoal.value.mode === 'fixed-capacity' ? [] : buildResultOptimizationRows(sortedEvaluations.value));
 const resultMixedHoldRows = computed(() => buildMixedHoldRows(sortedEvaluations.value.find((evaluation) => evaluation?.fitStatus === "fit")));
 const decisionFlowSteps = computed(() => {
   currentLocale.value;
@@ -1188,6 +1364,7 @@ const containerReferenceRows = computed(() => {
   ];
 });
 const calculationContainers = computed(() => {
+  if (loadingGoal.value.mode === "fixed-capacity") return containers.value.filter(container => container.id === loadingGoal.value.containerId);
   const selectedIds = new Set(priorityContainerIds.value);
   const selected = containers.value.filter((container: any) => selectedIds.has(container.id));
   return selected.length ? selected : defaultPriorityContainers();
@@ -1197,21 +1374,49 @@ const cargoTotalQuantity = computed(() =>
   cargos.value.reduce((sum, cargo) => sum + Number(cargo.quantity || 0), 0)
 );
 const cargoTotalWeightKg = computed(() =>
-  cargos.value.reduce((sum, cargo) => sum + Number(cargo.weightKg || 0) * Number(cargo.quantity || 0), 0)
+  cargos.value.reduce((sum, cargo) => {
+    const totalWeightKg = cargo.totalWeightKg == null ? Number.NaN : Number(cargo.totalWeightKg);
+    return sum + (Number.isFinite(totalWeightKg) && totalWeightKg >= 0
+      ? totalWeightKg
+      : Number(cargo.weightKg || 0) * Number(cargo.quantity || 0));
+  }, 0)
 );
 const cargoTotalVolumeM3 = computed(() =>
   cargos.value.reduce((sum, cargo) =>
     sum + Number(cargo.lengthCm || 0) * Number(cargo.widthCm || 0) * Number(cargo.heightCm || 0) * Number(cargo.quantity || 0) / 1000000,
   0)
 );
+const currentCargoPrepackFingerprint = computed(() => cargoPrepackFingerprint(cargos.value));
+const bulkPrepackCandidates = computed(() => bulkCargoCandidates(cargos.value, bulkPrepackSettings.value.threshold));
+const bulkPrepackCandidateCount = computed(() => bulkPrepackCandidates.value.length);
+const bulkPrepackCandidateQuantity = computed(() =>
+  bulkPrepackCandidates.value.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+);
+const activeBulkPrepackPlan = computed(() =>
+  bulkPrepackPlan.value?.sourceFingerprint === currentCargoPrepackFingerprint.value
+    ? bulkPrepackPlan.value
+    : null
+);
+const bulkPrepackBypassed = computed(() =>
+  Boolean(bulkPrepackCandidateCount.value)
+  && bulkPrepackBypassFingerprint.value === currentCargoPrepackFingerprint.value
+);
+const calculationCargos = computed(() => activeBulkPrepackPlan.value?.cargos || cargos.value);
+async function transferToRail() {
+  if (!(await openRailWithCargo(router, currentUser.value, calculationCargos.value, globalGapCm.value))) {
+    showToast(railEntry.value.failed);
+  }
+}
 const packingWorkloadHint = computed(() => estimatePackingWorkload({
-  cargos: cargos.value,
+  cargos: calculationCargos.value,
   containers: calculationContainers.value,
   utilizationPercent: utilizationPercent.value,
   globalGapCm: globalGapCm.value,
   supportRatioPercent: supportRatioPercent.value,
   nonStackSupportRatioPercent: nonStackSupportRatioPercent.value,
-  balanceSettings: balanceSettings.value
+  balanceSettings: balanceSettings.value,
+  loadingGoal: loadingGoal.value,
+  searchMode: searchMode.value
 }));
 const showPackingWorkloadHint = computed(() =>
   packingWorkloadHint.value.rawUnitCount >= 120
@@ -1277,10 +1482,14 @@ onUnmounted(() => {
   window.clearTimeout(pageLeaveTimer);
 });
 
-watch([cargos, containers, priorityContainerIds, utilizationPercent, globalGapCm, supportRatioPercent, nonStackSupportRatioPercent, balanceSettings], () => {
+watch([cargos, containers, priorityContainerIds, loadingGoal, searchMode, utilizationPercent, globalGapCm, supportRatioPercent, nonStackSupportRatioPercent, balanceSettings], () => {
   persistState();
+  const candidate = pendingFastFallback;
+  pendingFastFallback = null;
+  const fallback = candidate?.key === packingCacheKey({ ...buildPackingPayload(calculationContainers.value), searchMode: 'standard' }) ? candidate.result : null;
+  invalidatePackingRun();
   window.clearTimeout(timer);
-  timer = window.setTimeout(recalculate, 400);
+  timer = window.setTimeout(() => recalculate(false, [], fallback), 400);
 }, { deep: true });
 
 watch([showRemaining, showMassBalance], persistState);
@@ -1332,7 +1541,7 @@ async function handleLoggedIn(user) {
   const target = user?.role === "OVERSEA_AGENT" ? "/customers" : "/workbenches";
   loginRedirectText.value = t("portal.entering");
   loginRedirecting.value = true;
-  await router.replace(target);
+  if (!["planner-schedules", "planner-rail"].includes(activePage.value)) await router.replace(target);
   loginRedirecting.value = false;
 }
 
@@ -1366,7 +1575,7 @@ function restoreState() {
     cargos.value = saved.cargos || [];
     containers.value = mergeDefaultContainers(saved.containers || []);
     utilizationPercent.value = saved.utilizationPercent || 90;
-    globalGapCm.value = saved.globalGapCm ?? 1;
+    globalGapCm.value = planningGap(saved.globalGapCm);
     supportRatioPercent.value = clampNumber(saved.supportRatioPercent, 50, 100, 80);
     nonStackSupportRatioPercent.value = clampNumber(saved.nonStackSupportRatioPercent, 80, 100, 98.5);
     const savedBalanceSettings = (!saved.balancePreset || saved.balancePreset === "standard") && Number(saved.balanceSettings?.skipBelowWeightKg) === 10000
@@ -1378,6 +1587,12 @@ function restoreState() {
     showMassBalance.value = saved.showMassBalance ?? true;
     selectedContainerId.value = saved.selectedContainerId || "";
     priorityContainerIds.value = Array.isArray(saved.priorityContainerIds) ? saved.priorityContainerIds : [];
+    loadingGoal.value = {
+      mode: saved.loadingGoal?.mode === 'fixed-capacity' ? 'fixed-capacity' : 'all-cargo',
+      containerId: saved.loadingGoal?.containerId || '40hq', containerCount: 1,
+      optionalObjective: saved.loadingGoal?.optionalObjective === 'quantity' ? 'quantity' : 'volume'
+    };
+    searchMode.value = saved.searchMode === 'fast' ? 'fast' : 'standard';
   } catch {
     localStorage.removeItem(STORAGE_KEY);
     hasStoredWorkspace.value = false;
@@ -1397,7 +1612,9 @@ function persistState() {
     showRemaining: showRemaining.value,
     showMassBalance: showMassBalance.value,
     selectedContainerId: selectedContainerId.value,
-    priorityContainerIds: priorityContainerIds.value
+    priorityContainerIds: priorityContainerIds.value,
+    loadingGoal: loadingGoal.value,
+    searchMode: searchMode.value
   }));
 }
 
@@ -1451,12 +1668,88 @@ function goPlannerStep(stepKey) {
     router.push("/planner/cargos");
     return;
   }
+  if (stepKey === "results") {
+    requestPackingCalculation("results");
+    return;
+  }
   const routeMap = {
     config: "/planner/config",
     cargos: "/planner/cargos",
     results: "/planner/results"
   };
   router.push(routeMap[stepKey] || "/planner/config");
+}
+
+function requestPackingCalculation(action: "results" | "recalculate" = "results") {
+  if (!cargos.value.length) {
+    showToast("请先录入货物，再计算装箱方案。");
+    router.push("/planner/cargos");
+    return;
+  }
+  if (!calculationContainers.value.length) { showToast(goalUi('noFixed')); return; }
+  if (action === "results") {
+    router.push("/planner/results");
+    if (!result.value && !loading.value) recalculate(true);
+    return;
+  }
+  recalculate(true);
+}
+
+function openBulkPrepackDialog(recalculateAfterApply = false) {
+  bulkPrepackPendingAction.value = recalculateAfterApply ? "recalculate" : "";
+  bulkPrepackDialogOpen.value = true;
+}
+
+function closeBulkPrepackDialog() {
+  bulkPrepackDialogOpen.value = false;
+  bulkPrepackPendingAction.value = "";
+}
+
+function invalidatePackingRun() {
+  calcSeq += 1;
+  cancelPackingCalculation();
+  loading.value = false;
+  packingWorkerProgress.value = null;
+  currentRunPartialResult.value = null;
+  packingTimeoutDialogOpen.value = false;
+  stopPackingElapsedTimer();
+  result.value = null;
+  selectedBoxIndex.value = 1;
+}
+
+function applyBulkPrepackPlan(plan) {
+  if (!plan?.canApply || plan.sourceFingerprint !== currentCargoPrepackFingerprint.value) {
+    showToast(ui("prepack.awaiting"));
+    return;
+  }
+  const pendingAction = bulkPrepackPendingAction.value;
+  invalidatePackingRun();
+  bulkPrepackPlan.value = plan;
+  bulkPrepackSettings.value = { ...bulkPrepackSettings.value, ...(plan.settings || {}) };
+  bulkPrepackBypassFingerprint.value = "";
+  bulkPrepackDialogOpen.value = false;
+  bulkPrepackPendingAction.value = "";
+  apiStatus.value = ui("prepack.bannerAppliedTitle");
+  if (pendingAction === "results") router.push("/planner/results");
+  if (pendingAction) recalculate(true);
+}
+
+function bypassBulkPrepack() {
+  const pendingAction = bulkPrepackPendingAction.value;
+  invalidatePackingRun();
+  bulkPrepackPlan.value = null;
+  bulkPrepackBypassFingerprint.value = currentCargoPrepackFingerprint.value;
+  bulkPrepackDialogOpen.value = false;
+  bulkPrepackPendingAction.value = "";
+  if (pendingAction === "results") router.push("/planner/results");
+  if (pendingAction) recalculate(true);
+}
+
+function restoreSourceCargoBasis() {
+  invalidatePackingRun();
+  bulkPrepackPlan.value = null;
+  bulkPrepackBypassFingerprint.value = "";
+  apiStatus.value = goalUi('grouping');
 }
 
 function handleMenuSelect(index) {
@@ -1498,13 +1791,16 @@ function resetGlobalWaitState() {
 
 function buildPackingPayload(activeContainers = calculationContainers.value) {
   return {
-    cargos: cargos.value,
+    cargos: calculationCargos.value,
     containers: activeContainers,
     utilizationPercent: utilizationPercent.value,
-    globalGapCm: globalGapCm.value,
+    accessSettings: { ...accessSettings.value },
+      globalGapCm: globalGapCm.value,
     supportRatioPercent: supportRatioPercent.value,
     nonStackSupportRatioPercent: nonStackSupportRatioPercent.value,
-    balanceSettings: balanceSettings.value
+    balanceSettings: balanceSettings.value,
+    loadingGoal: loadingGoal.value,
+    searchMode: searchMode.value
   };
 }
 
@@ -1631,9 +1927,14 @@ function sumPlacementQuantity(placements = []) {
   return placements.reduce((sum, item) => sum + Number(item?.quantity || 1), 0);
 }
 
-async function recalculate(force = false, resumeEvaluations = []) {
+async function recalculate(force = false, resumeEvaluations = [], fallbackResult = null) {
   const activeContainers = calculationContainers.value;
   if (!cargos.value.length || !activeContainers.length) return;
+  if (cargos.value.some((row) => !(Number(row.weightKg) > 0 && Number.isFinite(Number(row.weightKg))))) {
+    result.value = null;
+    showToast(ui("cargo.missingWeight"));
+    return;
+  }
   const seq = ++calcSeq;
   const basePayload = buildPackingPayload(activeContainers);
   const resumableEvaluations = Array.isArray(resumeEvaluations)
@@ -1645,7 +1946,7 @@ async function recalculate(force = false, resumeEvaluations = []) {
   const cacheKey = packingCacheKey(basePayload);
   const cachedResult = force ? null : restorePackingResult(cacheKey);
   if (cachedResult) {
-    result.value = cachedResult;
+    result.value = normalizeResult(retainPackingCandidates(cachedResult, fallbackResult));
     apiStatus.value = ui("result.cacheHit");
     selectedContainerId.value = result.value.bestContainerId || result.value.evaluations[0]?.container.id || selectedContainerId.value;
     selectedBoxIndex.value = 1;
@@ -1656,8 +1957,12 @@ async function recalculate(force = false, resumeEvaluations = []) {
   }
 
   const startedAt = Date.now();
+  packingRunStartedAt.value = startedAt;
+  packingLastActivityAt.value = startedAt;
+  currentRunPartialResult.value = fallbackResult;
+  if (fallbackResult) result.value = normalizeResult(fallbackResult);
   const workload = estimatePackingWorkload(payload);
-  let partialResultForRun = null;
+  let partialResultForRun = fallbackResult;
   loading.value = true;
   startPackingElapsedTimer(startedAt);
   decisionLogs.value = [];
@@ -1669,6 +1974,12 @@ async function recalculate(force = false, resumeEvaluations = []) {
       maxDecisionEntries: 800,
       decisionBatchSize: 10,
       progressIntervalMs: 250,
+      onActivity(info) {
+        if (seq === calcSeq) packingLastActivityAt.value = info.lastActivityAt;
+      },
+      onLongRunning() {
+        if (seq === calcSeq) apiStatus.value = goalUi('longTitle');
+      },
       onDecision(decisions) {
         if (seq !== calcSeq) return;
         appendDecisionLogs(decisions);
@@ -1679,18 +1990,20 @@ async function recalculate(force = false, resumeEvaluations = []) {
       },
       onPartialResult(partialResult) {
         if (seq !== calcSeq || !partialResult) return;
-        partialResultForRun = partialResult;
-        result.value = normalizeResult(partialResult);
+        partialResultForRun = retainPackingCandidates(partialResult, partialResultForRun);
+        currentRunPartialResult.value = partialResultForRun;
+        result.value = normalizeResult(partialResultForRun);
         apiStatus.value = t("packingStatus.partialReady");
         selectedContainerId.value = result.value.bestContainerId || result.value.evaluations[0]?.container.id || selectedContainerId.value;
         selectedBoxIndex.value = 1;
       }
     });
     if (seq !== calcSeq) return;
-    const normalizedResult = normalizeResult(nextResult);
-    rememberPackingResult(cacheKey, normalizedResult);
+    const combinedResult = retainPackingCandidates(nextResult, partialResultForRun);
+    const normalizedResult = normalizeResult(nextResult.searchStopped ? markPackingSearchStopped(combinedResult) : combinedResult);
+    if (!normalizedResult.searchStopped) rememberPackingResult(cacheKey, normalizedResult);
     result.value = normalizedResult;
-    apiStatus.value = "本机计算";
+    apiStatus.value = normalizedResult.searchStopped ? goalUi('stopped') : goalUi('ready');
     selectedContainerId.value = result.value.bestContainerId || result.value.evaluations[0]?.container.id || selectedContainerId.value;
     selectedBoxIndex.value = 1;
   } catch (error) {
@@ -1702,7 +2015,8 @@ async function recalculate(force = false, resumeEvaluations = []) {
     } else if (error?.code !== "PACKING_CANCELLED") {
       showToast(error.message || "本机计算失败，请检查货物参数。");
     } else {
-      apiStatus.value = "本机计算";
+      result.value = partialResultForRun ? normalizeResult(markPackingSearchStopped(partialResultForRun)) : null;
+      apiStatus.value = partialResultForRun ? goalUi('stopped') : goalUi('ready');
     }
   } finally {
     if (seq === calcSeq) {
@@ -1722,6 +2036,33 @@ function appendDecisionLogs(decisions: any[]) {
     .filter((item) => item.text);
   if (!normalized.length) return;
   decisionLogs.value = [...decisionLogs.value, ...normalized].slice(-300);
+}
+
+function goalUi(key, params = {}) {
+  return loadingGoalText(key, currentLocale.value, params);
+}
+
+function switchToFastPacking() {
+  if (searchMode.value === 'fast') return;
+  pendingFastFallback = {
+    key: packingCacheKey({ ...buildPackingPayload(calculationContainers.value), searchMode: 'standard' }),
+    result: currentRunPartialResult.value
+  };
+  searchMode.value = 'fast';
+}
+
+function useCurrentPackingResult() {
+  if (!hasCurrentRunFeasible.value) return showToast(goalUi('currentMissing'));
+  if (!stopPackingWithCurrentResult()) cancelPackingCalculation();
+}
+
+function cancelUserPacking() {
+  cancelPackingCalculation();
+}
+
+function setSelectedLoadRequirement(requirement) {
+  const selected = new Set(selectedCargoRows.value.map(cargo => cargo.id));
+  cargos.value = cargos.value.map(cargo => selected.has(cargo.id) ? { ...cargo, loadRequirement: requirement } : cargo);
 }
 
 function clearDecisionLogs() {
@@ -1765,7 +2106,7 @@ function buildPackingProgressState({ current, progress, logTotal, loading: isLoa
   const percent = packingProgressPercent(activeStageKey, currentPhase, logTotal, isLoading, rendering, hasResult, workerProgress);
   const percentText = progressPercentText(percent);
   const timerText = t("decisionFlow.elapsedTimer", { value: durationText(elapsedSeconds || 0) });
-  const slowHint = isLoading && Number(elapsedSeconds || 0) >= 20 ? t("decisionFlow.slowHint") : "";
+  const slowHint = isLoading && Number(elapsedSeconds || 0) >= 300 ? goalUi('longTitle') : "";
   const enrichedStages = stages.map((stage, index) => ({
     ...stage,
     status: hasResult && !isLoading && !rendering
@@ -2513,7 +2854,7 @@ function clampNumber(value, min, max, fallback) {
 
 function applyUserSettings(settings) {
   utilizationPercent.value = Number(settings.utilizationPercent || utilizationPercent.value);
-  globalGapCm.value = Number(settings.globalGapCm ?? globalGapCm.value);
+  globalGapCm.value = planningGap(settings.globalGapCm ?? globalGapCm.value);
   supportRatioPercent.value = clampNumber(settings.supportRatioPercent, 50, 100, supportRatioPercent.value);
   nonStackSupportRatioPercent.value = clampNumber(settings.nonStackSupportRatioPercent, 80, 100, nonStackSupportRatioPercent.value);
   const nextDisplayName = String(settings.displayName || "").trim();
@@ -2599,13 +2940,14 @@ function templateQuantity(template) {
 }
 
 function exportCsv() {
-  const header = ["name", "model", "lengthCm", "widthCm", "heightCm", "quantity", "weightKg", "type", "nonStack", "keepUpright", "color"];
+  const header = ["name", "model", "lengthCm", "widthCm", "heightCm", "quantity", "weightKg", "type", "nonStack", "keepUpright", "color", "noRotate"];
   const rows = cargos.value.map((cargo) => {
     const flags = cargoConstraintFlags(cargo);
     const normalized = {
       ...cargo,
       type: cargoHandlingUnitType(cargo),
       nonStack: flags.nonStack,
+      noRotate: flags.noRotate,
       keepUpright: flags.keepUpright
     };
     return header.map((key) => normalized[key]).join(",");
@@ -2639,9 +2981,11 @@ async function exportCurrentReport(format) {
       container: selectedContainer.value,
       evaluation: normalizeEvaluationForExport(selectedEvaluation.value),
       placements: selectedPlacements.value,
-      cargos: cargos.value,
+      cargos: calculationCargos.value,
+      prepackingPlan: activeBulkPrepackPlan.value,
       boxIndex: selectedBoxIndex.value,
       utilizationPercent: utilizationPercent.value,
+      accessSettings: { ...accessSettings.value },
       globalGapCm: globalGapCm.value,
       showMassBalance: showMassBalance.value,
       locale: currentLocale.value,
@@ -2675,7 +3019,8 @@ async function exportRemainingReport() {
       container: selectedContainer.value,
       evaluation: normalizeEvaluationForExport(selectedEvaluation.value),
       placements: selectedPlacements.value,
-      cargos: cargos.value,
+      cargos: calculationCargos.value,
+      prepackingPlan: activeBulkPrepackPlan.value,
       boxIndex: selectedBoxIndex.value,
       locale: currentLocale.value,
       userName: userDisplayName.value,
@@ -2706,8 +3051,10 @@ async function exportAllReportsZip() {
     await exportPackingReportsZip({
       container: selectedContainer.value,
       evaluation: normalizeEvaluationForExport(selectedEvaluation.value),
-      cargos: cargos.value,
+      cargos: calculationCargos.value,
+      prepackingPlan: activeBulkPrepackPlan.value,
       utilizationPercent: utilizationPercent.value,
+      accessSettings: { ...accessSettings.value },
       globalGapCm: globalGapCm.value,
       showMassBalance: showMassBalance.value,
       locale: currentLocale.value,
@@ -2724,16 +3071,10 @@ async function exportAllReportsZip() {
   }
 }
 
-function printCurrentPlan() {
-  if (!selectedContainer.value || !selectedPlacements.value.length) {
-    showToast("当前没有可打印的装箱方案。");
-    return;
-  }
-  if (!isEvaluationExportable(selectedEvaluation.value)) {
-    showToast("当前方案被偏载校验拦截，仅可预览调载参考，不能打印正式图纸。");
-    return;
-  }
-  window.print();
+async function printCurrentPlan() {
+  // The PDF export is the canonical print layout and includes the complete
+  // pre-aggregation page before the per-container loading sheets.
+  await exportCurrentReport("pdf");
 }
 
 function currentExportTaskId() {
@@ -2789,6 +3130,7 @@ function importCsvFile(file: Blob) {
         weightKg: Number(item.weightKg || 0),
         type: item.type || "normal",
         nonStack: item.nonStack,
+        noRotate: cargoConstraintFlags(item).noRotate,
         keepUpright: item.keepUpright,
         color: item.color || ""
       };
@@ -3041,6 +3383,8 @@ function trPlanSummary(value) {
 }
 
 function evaluationFitText(evaluation) {
+  if (evaluation?.requiredFulfilled === false) return goalUi('requiredShort');
+  if (evaluation?.goalStatus === 'partial') return goalUi('optionalLeft');
   const boxes = Number(evaluation?.boxes || 0);
   if (boxes <= 0 || evaluation?.fitStatus === "oversize") return "不可装";
   const boxText = `${evaluation?.estimatedBoxes ? "约 " : ""}${boxes} 箱`;
@@ -3123,7 +3467,7 @@ function evaluationStatusRank(evaluation) {
 }
 
 function evaluationBalanceLevel(evaluation) {
-  if (!evaluation || evaluation.fitStatus === "oversize") return "oversize";
+  if (!evaluation || evaluation.fitStatus === "oversize" || evaluation.requiredFulfilled === false) return "oversize";
   if (evaluation.fitStatus === "balance-blocked") return "red";
   if (evaluation.fitStatus === "estimated") return "estimated";
   const severities = (evaluation.packedBoxes || []).map((box) => box.balanceValidation?.severity).filter(Boolean);
@@ -3138,7 +3482,7 @@ function normalizedEvaluationBoxes(evaluation) {
 }
 
 function isEvaluationExportable(evaluation) {
-  return Boolean(evaluation && evaluation.fitStatus === "fit");
+  return Boolean(evaluation && evaluation.fitStatus === "fit" && evaluation.requiredFulfilled !== false);
 }
 
 function normalizeImportedCargo(cargo, index = 0) {
@@ -3150,14 +3494,19 @@ function normalizeImportedCargo(cargo, index = 0) {
     widthCm: round2(cargo.widthCm),
     heightCm: round2(cargo.heightCm),
     quantity: Math.max(1, Math.round(Number(cargo.quantity || 1))),
-    weightKg: round2(cargo.weightKg),
+    weightKg: round6(cargo.weightKg),
+    totalWeightKg: cargo.totalWeightKg == null ? null : round6(cargo.totalWeightKg),
     type: cargo.type || "normal",
     color: cargo.color || systemColorFor(index),
     sku: cargo.sku || "",
     remark: String(cargo.remark || "").trim(),
     packageInfo: cargo.packageInfo || null,
     nonStack: cargo.nonStack,
-    keepUpright: cargo.keepUpright
+    noRotate: cargo.noRotate ?? cargo.constraints?.noRotate,
+    rotatable: cargo.rotatable,
+    keepUpright: cargo.keepUpright,
+    loadRequirement: cargo.loadRequirement === 'optional' ? 'optional' : 'required',
+    batchId: cargo.batchId || ''
   });
 }
 
@@ -3187,6 +3536,10 @@ function round2(value) {
   return Math.round(Number(value || 0) * 100) / 100;
 }
 
+function round6(value) {
+  return Math.round(Number(value || 0) * 1_000_000) / 1_000_000;
+}
+
 function cargoDisplayName(cargo) {
   return cargoLabel(cargo);
 }
@@ -3199,7 +3552,8 @@ function cargoRuleTags(cargo) {
     type: "info"
   }];
   if (flags.nonStack) tags.push({ key: "non-stack", label: ui("cargo.nonstack"), type: "warning" });
-  if (flags.keepUpright) tags.push({ key: "keep-upright", label: ui("cargo.upright"), type: "primary" });
+  if (flags.noRotate) tags.push({key: "no-rotate", label: ui("cargo.noRotate"), type: "primary"});
+  else if (flags.keepUpright) tags.push({ key: "keep-upright", label: ui("cargo.upright"), type: "primary" });
   return tags;
 }
 
@@ -3215,6 +3569,7 @@ function normalizeCargoForRuntime(cargo = {}) {
   const normalized = normalizeCargoConstraints(cargo);
   return {
     ...normalized,
+    loadRequirement: normalized.loadRequirement === 'optional' ? 'optional' : 'required',
     type: cargoHandlingUnitType(normalized)
   };
 }
@@ -3225,3 +3580,7 @@ function showToast(message) {
   showToast.timer = window.setTimeout(() => (toast.value = ""), 2200);
 }
 </script>
+<style scoped>
+.load-recheck { display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; margin:9px 0; font-size:12px; color:#546984; }
+a.load-warning {color:#ac401d!important}
+</style>

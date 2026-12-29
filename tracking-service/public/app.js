@@ -1,3 +1,6 @@
+import { recentMovements, seaJourney } from "./shipment-milestones.mjs";
+import { createProgressFilter, createProgressSummary } from "./shipment-progress.mjs";
+
 const form = document.querySelector("#tracking-form");
 const submitButton = document.querySelector("#submit-button");
 const carrierSelect = document.querySelector("#carrier-select");
@@ -416,7 +419,7 @@ const MESSAGES = {
     "history.emptyDescription": "Your successful searches will appear here.",
     "history.accountEmptyTitle": "No shipments are bound to this account yet",
     "history.accountEmptyDescription": "Assigned shipments will appear here.",
-    "history.searchPlaceholder": "Search shipment, job, port or status",
+    "history.searchPlaceholder": "Bill, box, vessel or port on page",
     "history.searchLabel": "Search shipments",
     "history.searchClear": "Clear shipment search",
     "history.previousPage": "Previous",
@@ -637,7 +640,7 @@ const MESSAGES = {
     "wait.history": "Retrieving the shipment record from the database…",
     "wait.tracking": "Retrieving the latest shipment data…",
     "wait.channels": "Checking carrier channels…",
-    "wait.home": "Returning to the DrewesLogistics home page…",
+    "wait.home": "Returning to the LogisticsPlus home page…",
     "wait.batch": "Processing the imported shipment queue…",
     "wait.complete": "Request completed",
     "batch.title": "Batch tracking import",
@@ -657,7 +660,7 @@ const MESSAGES = {
     "batch.workspaceClose": "Close batch tracking",
     "batch.file": "Imported file",
     "batch.success": "Succeeded",
-    "batch.core": "Core saved",
+    "batch.core": "Main saved / details pending",
     "batch.failed": "Failed",
     "batch.manual": "Manual entry",
     "batch.pending": "Pending",
@@ -680,10 +683,11 @@ const MESSAGES = {
     "batch.limit": "Found {found} unique rows. The first {limit} were imported to keep this browser responsive.",
     "batch.ready": "{count} unique shipment numbers imported.",
     "batch.running": "Querying {current} of {total}: {number}",
-    "batch.completed": "Batch complete: {success} tracked, {manual} saved for manual entry and {failed} failed.",
+    "batch.completed": "Batch complete: {success} fully tracked, {core} main-query successes awaiting details, {manual} saved for manual entry and {failed} failed.",
     "batch.restored": "The locally saved queue is ready to continue.",
     "batch.importFailed": "The spreadsheet could not be read: {message}",
     "batch.backgroundFailed": "The background task could not be refreshed: {message}",
+    "batch.pausedDetailed": "The batch paused and kept the remaining rows pending: {message}",
     "batch.requiresBusiness": "Sign in as a business operator or administrator to start a batch task.",
     "batch.itemPending": "Pending",
     "batch.itemRunning": "Querying",
@@ -702,6 +706,20 @@ const MESSAGES = {
     "batch.childAttempts": "{count} attempts",
     "batch.childRetryAt": "Retry at {time}",
     "batch.childError": "Reason: {message}",
+    "batch.failureDetailed": "Main query failed ({code}): {message}. {diagnostics}. {advice}",
+    "batch.failureAttempts": "{count} main-query attempts",
+    "batch.failureProxyAttempts": "{count} proxy exits tried",
+    "batch.failureRoute": "route {route}",
+    "batch.failureUpstream": "upstream HTTP {status}",
+    "batch.failureRetryAfter": "retry in at least {minutes} minutes",
+    "batch.failureNoDiagnostics": "No additional diagnostics were returned",
+    "batch.failureAdviceRateLimited": "The carrier is limiting this outbound route; retry after cooldown or switch to a healthy proxy.",
+    "batch.failureAdviceInvalid": "Verify the carrier, booking-number format, and whether the reference is available for tracking.",
+    "batch.failureAdviceNoData": "Verify the reference; if it is correct, retry after the carrier publishes its first movement.",
+    "batch.failureAdviceProxy": "Check proxy-pool configuration, node health, and internal authorization.",
+    "batch.failureAdviceSession": "Renew the carrier browser session, then retry.",
+    "batch.failureAdviceUnavailable": "The tracking service or carrier is temporarily unavailable; retry later and check Node/proxy health if it persists.",
+    "batch.failureAdviceGeneric": "Review the error code and diagnostics before retrying.",
     "batch.listAria": "Imported shipment queue",
     "batch.openItem": "Open saved details for {type} {number}",
     "batch.detailUnavailable": "This task does not have a saved shipment result yet.",
@@ -777,6 +795,10 @@ const MESSAGES = {
     "references.masterBill": "Master bill",
     "references.booking": "Booking number",
     "references.external": "Other carrier references",
+    "inlandTracking.title": "Inland tracking",
+    "inlandTracking.open": "View inland tracking",
+    "inlandTracking.container": "Container {number}",
+    "inlandTracking.load": "Load {number}",
     "business.kicker": "BUSINESS REFERENCES",
     "business.edit": "Edit business references",
     "business.dialogTitle": "Edit shipment identifiers",
@@ -974,7 +996,7 @@ const MESSAGES = {
     "history.paginationLabel": "票单分页",
     "history.pageSize": "每页",
     "history.pageInfo": "第 {page} / {pages} 页 · 共 {total} 张票单",
-    "history.searchPlaceholder": "搜索单号、Job、港口或状态",
+    "history.searchPlaceholder": "本页搜单号、箱号、船名或港口",
     "history.searchLabel": "搜索票单",
     "history.searchClear": "清除票单搜索",
     "history.searchEmptyTitle": "没有匹配的票单",
@@ -1190,7 +1212,7 @@ const MESSAGES = {
     "wait.history": "正在从数据库获取票单记录…",
     "wait.tracking": "正在获取最新货物信息…",
     "wait.channels": "正在检测船司查询通道…",
-    "wait.home": "正在返回 DrewesLogistics 首页…",
+    "wait.home": "正在返回 LogisticsPlus 首页…",
     "wait.batch": "正在逐条处理导入的货物队列…",
     "wait.complete": "请求已完成",
     "batch.title": "批量导入查询",
@@ -1210,7 +1232,7 @@ const MESSAGES = {
     "batch.workspaceClose": "关闭批量追踪",
     "batch.file": "导入文件",
     "batch.success": "成功",
-    "batch.core": "主票已完成",
+    "batch.core": "主查询成功/详情待补全",
     "batch.failed": "失败",
     "batch.manual": "待手工补录",
     "batch.pending": "待处理",
@@ -1233,10 +1255,11 @@ const MESSAGES = {
     "batch.limit": "共识别 {found} 条唯一记录。为保持页面流畅，本次导入前 {limit} 条。",
     "batch.ready": "已导入 {count} 条唯一运输单号。",
     "batch.running": "正在查询第 {current}/{total} 条：{number}",
-    "batch.completed": "批量任务完成：查询成功 {success} 条，已收录待手工补录 {manual} 条，失败 {failed} 条。",
+    "batch.completed": "批量任务完成：完整成功 {success} 条，主查询成功/详情待补全 {core} 条，已收录待手工补录 {manual} 条，失败 {failed} 条。",
     "batch.restored": "本设备保存的队列已恢复，可以继续处理。",
     "batch.importFailed": "无法读取表格：{message}",
     "batch.backgroundFailed": "无法刷新后台任务状态：{message}",
+    "batch.pausedDetailed": "批次已暂停，剩余记录保持待处理：{message}",
     "batch.requiresBusiness": "请使用业务员或管理员账号登录后再启动批量任务。",
     "batch.itemPending": "待处理",
     "batch.itemRunning": "查询中",
@@ -1255,6 +1278,20 @@ const MESSAGES = {
     "batch.childAttempts": "已尝试 {count} 次",
     "batch.childRetryAt": "预计重试：{time}",
     "batch.childError": "原因：{message}",
+    "batch.failureDetailed": "主查询失败（{code}）：{message}。{diagnostics}。{advice}",
+    "batch.failureAttempts": "主查询已尝试 {count} 次",
+    "batch.failureProxyAttempts": "已尝试 {count} 个代理出口",
+    "batch.failureRoute": "通道 {route}",
+    "batch.failureUpstream": "上游 HTTP {status}",
+    "batch.failureRetryAfter": "建议至少 {minutes} 分钟后重试",
+    "batch.failureNoDiagnostics": "未返回更多诊断信息",
+    "batch.failureAdviceRateLimited": "船司正在限制当前出口，请等待冷却结束后再试或切换可用代理。",
+    "batch.failureAdviceInvalid": "请核对船司、订舱号格式以及该单号是否已开放查询。",
+    "batch.failureAdviceNoData": "请核对单号；若单号正确，可等船司产生首条运输动态后重试。",
+    "batch.failureAdviceProxy": "请检查代理池配置、节点健康状态和内部授权。",
+    "batch.failureAdviceSession": "请更新有效的船司浏览器会话后重试。",
+    "batch.failureAdviceUnavailable": "追踪服务或船司暂时不可用，请稍后重试；若持续出现，请检查 Node 服务和代理健康状态。",
+    "batch.failureAdviceGeneric": "请根据错误码和诊断信息检查后重试。",
     "batch.listAria": "已导入的货物查询队列",
     "batch.openItem": "查看{type} {number}的已保存详情",
     "batch.detailUnavailable": "该任务暂时没有可查看的已保存结果。",
@@ -1330,6 +1367,10 @@ const MESSAGES = {
     "references.masterBill": "主提单号",
     "references.booking": "订舱号",
     "references.external": "其他船司参考号",
+    "inlandTracking.title": "陆运追踪",
+    "inlandTracking.open": "查看陆运轨迹",
+    "inlandTracking.container": "箱号 {number}",
+    "inlandTracking.load": "陆运订单 {number}",
     "business.kicker": "业务参考号",
     "business.edit": "编辑业务参考号",
     "business.dialogTitle": "编辑票单识别信息",
@@ -1539,6 +1580,8 @@ const elements = Object.fromEntries(
     "route-summary-marker",
     "master-bill",
     "master-bill-reference",
+    "inland-tracking-reference",
+    "inland-tracking-links",
     "booking-numbers",
     "booking-number-reference",
     "external-references",
@@ -1617,6 +1660,7 @@ let agentUpdateTask = null;
 const supplementalDetailRequests = new Map();
 let supplementalStatusTimer = null;
 const expandedHistoryKeys = new Set();
+const filterByProgress = createProgressFilter(historyTableWrap, renderHistory);
 let relatedFilesShipmentId = null;
 let relatedFilesShipmentNumber = "";
 let relatedFilesItems = [];
@@ -1889,6 +1933,11 @@ function clearSensitiveRelatedFilesDom() {
 }
 
 function resetRelatedFilesSessionState({ expiredKind = "" } = {}) {
+  if (currentPayload?.snapshot) currentPayload.snapshot.inlandTrackingLinks = [];
+  for (const entry of [...customerAssignedHistory, ...internalTrackedHistory]) {
+    if (entry.snapshot) entry.snapshot.inlandTrackingLinks = [];
+  }
+  renderInlandTrackingLinks(null);
   relatedFilesRequestSequence += 1;
   relatedFileCommentsRequestSequence += 1;
   relatedFilesItems = [];
@@ -2488,7 +2537,7 @@ function renderOverseaAgentWorkspace(session = readFileSession()) {
   );
   setLocalizedElement(
       "overview-title",
-      managed ? "overview.agentTitle" : "overview.title"
+      managed ? "overview.agentKicker" : session.token ? "overview.kicker" : "overview.title"
   );
   setLocalizedElement(
       "overview-description",
@@ -4136,6 +4185,12 @@ function trackingTypeLabel(type) {
   return t(TYPE_KEYS[type] ?? "type.booking");
 }
 
+function historyTrackingTypeLabel(entry) {
+  return trackingTypeLabel(
+    entry.snapshot?.tracking?.type ?? entry.shipmentRecord?.referenceType ?? entry.query?.type
+  );
+}
+
 const IMPORT_DETAIL_LIMITS = Object.freeze({
   carrierPrefix: 8,
   originalBillOfLading: 64,
@@ -4247,6 +4302,56 @@ function renderBusinessReferences(snapshot) {
 
 function hasText(value) {
   return value !== null && value !== undefined && String(value).trim() !== "";
+}
+
+function inlandTrackingUrl(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  try {
+    const url = new URL(trimmed);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
+      return null;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function renderInlandTrackingLinks(snapshot) {
+  const container = elements["inland-tracking-links"];
+  container.replaceChildren();
+  const session = readFileSession();
+  const links = session.token && ["CUSTOMER", "INTERNAL"].includes(session.kind)
+    && Array.isArray(snapshot?.inlandTrackingLinks)
+    ? snapshot.inlandTrackingLinks
+    : [];
+  for (const link of links) {
+    const url = inlandTrackingUrl(link?.url);
+    if (!url) continue;
+    const row = document.createElement("div");
+    row.className = "inland-tracking-link";
+    const labels = [
+      hasText(link.containerNumber) ? t("inlandTracking.container", { number: link.containerNumber }) : "",
+      hasText(link.loadNumber) ? t("inlandTracking.load", { number: link.loadNumber }) : "",
+      link.carrierName
+    ].filter(hasText);
+    if (labels.length) {
+      const label = document.createElement("span");
+      label.textContent = labels.join(" · ");
+      row.append(label);
+    }
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    anchor.textContent = t("inlandTracking.open");
+    row.append(anchor);
+    container.append(row);
+  }
+  elements["inland-tracking-reference"].hidden = !container.childElementCount;
+  elements["reference-core"].hidden = [...elements["reference-core"].children]
+    .every((row) => row.hidden);
 }
 
 function hasArrayField(snapshot, collections, fields) {
@@ -4684,6 +4789,7 @@ async function loadCustomerAssignedHistory() {
       headers: { "X-Customer-Token": session.token }
     });
     const payload = await response.json().catch(() => ({}));
+    if (fileSessionFingerprint(session) !== fileSessionFingerprint()) return;
     if (response.status === 401) {
       clearFileSession(session, { expired: true });
       customerAssignedHistory = [];
@@ -4819,6 +4925,7 @@ async function loadInternalTrackedHistory() {
       headers: { "X-Auth-Token": session.token }
     });
     const payload = await response.json().catch(() => ({}));
+    if (fileSessionFingerprint(session) !== fileSessionFingerprint()) return;
     if (response.status === 401) {
       clearFileSession(session, { expired: true });
       internalTrackedHistory = [];
@@ -5018,8 +5125,8 @@ function batchCounts() {
   return items.reduce(
     (counts, item) => {
       if (item.status === "success") counts.success += 1;
-      else if (item.status === "core") counts.core += 1;
-      else if (item.status === "failed" || item.status === "partial") counts.failed += 1;
+      else if (item.status === "core" || item.status === "partial") counts.core += 1;
+      else if (item.status === "failed") counts.failed += 1;
       else if (item.status === "manual") counts.manual += 1;
       else counts.pending += 1;
       return counts;
@@ -5063,7 +5170,7 @@ function restoreBatchState() {
           .toUpperCase();
         if (!isRestorableBatchNumber(number)) return null;
         const manualOnly = item?.manualOnly === true || item?.status === "manual";
-        const status = ["success", "failed", "manual"].includes(item?.status)
+        const status = ["success", "core", "partial", "failed", "manual"].includes(item?.status)
           ? item.status
           : manualOnly
             ? "manual"
@@ -5076,16 +5183,29 @@ function restoreBatchState() {
           displayNumber: String(item?.displayNumber ?? number).trim().slice(0, 64),
           importedDetails: normalizeImportedDetails(item?.importedDetails),
           status,
-          source: status === "success"
+          source: ["success", "core", "partial"].includes(status)
             ? String(item?.source ?? "live")
             : status === "manual"
               ? "manual"
               : null,
-          error: status === "failed" ? String(item?.error ?? "") : null,
+          error: ["failed", "partial"].includes(status) ? String(item?.error ?? "") : null,
+          errorCode: ["failed", "partial"].includes(status)
+            ? String(item?.errorCode ?? "")
+            : null,
+          mainError: status === "failed" ? String(item?.mainError ?? "") : null,
+          mainErrorCode: status === "failed" ? String(item?.mainErrorCode ?? "") : null,
+          errorDetails: item?.errorDetails && typeof item.errorDetails === "object"
+            ? item.errorDetails
+            : {},
           manualOnly,
           submitted: item?.submitted === true,
           shipmentId: item?.shipmentId ?? null,
           attempts: Number.isFinite(item?.attempts) ? item.attempts : 0,
+          proxyAttempts: Number.isFinite(item?.proxyAttempts) ? item.proxyAttempts : 0,
+          proxyNode: item?.proxyNode ? String(item.proxyNode) : null,
+          triedProxyNodes: Array.isArray(item?.triedProxyNodes)
+            ? item.triedProxyNodes.map(String).slice(0, 12)
+            : [],
           subtasks: normalizeBatchSubtasks(item?.subtasks),
           updatedAt: item?.updatedAt ?? null
         };
@@ -5126,6 +5246,12 @@ function setBatchImportNotice(key = null, variables = {}, variant = "info") {
   batchImportMessage.textContent = t(key, variables);
   batchImportMessage.dataset.variant = variant;
   batchImportMessage.hidden = false;
+}
+
+function clearRecoveredBatchNotice() {
+  if (["batch.backgroundFailed", "batch.pausedDetailed"].includes(batchImportNotice?.key)) {
+    setBatchImportNotice();
+  }
 }
 
 function batchStatusKey(item) {
@@ -5177,6 +5303,51 @@ function batchSubtaskStatusLabel(subtask) {
   return t("batch.itemPending");
 }
 
+function batchFailureAdvice(codeValue) {
+  const code = String(codeValue ?? "").trim().toUpperCase();
+  if (/RATE_LIMIT|BLOCKED|HTTP_429/.test(code)) return t("batch.failureAdviceRateLimited");
+  if (/INVALID|FORMAT|HTTP_400/.test(code)) return t("batch.failureAdviceInvalid");
+  if (/UPSTREAM_EMPTY|NOT_FOUND|HTTP_404/.test(code)) return t("batch.failureAdviceNoData");
+  if (/PROXY/.test(code)) return t("batch.failureAdviceProxy");
+  if (/DATADOME|SESSION/.test(code)) return t("batch.failureAdviceSession");
+  if (/UNAVAILABLE|TIMEOUT|HTTP_5|ADAPTER|QUEUE/.test(code)) {
+    return t("batch.failureAdviceUnavailable");
+  }
+  return t("batch.failureAdviceGeneric");
+}
+
+function batchFailureMessage(item) {
+  const details = item?.errorDetails && typeof item.errorDetails === "object"
+    ? item.errorDetails
+    : {};
+  const code = String(
+    item?.mainErrorCode || item?.errorCode || details.code || "TRACKING_FAILED"
+  );
+  const diagnostics = [
+    Number(item?.attempts || 0) > 0
+      ? t("batch.failureAttempts", { count: Number(item.attempts) })
+      : null,
+    Number(item?.proxyAttempts || 0) > 0
+      ? t("batch.failureProxyAttempts", { count: Number(item.proxyAttempts) })
+      : null,
+    details.route ? t("batch.failureRoute", { route: details.route }) : null,
+    details.upstreamStatus
+      ? t("batch.failureUpstream", { status: details.upstreamStatus })
+      : null,
+    Number(details.retryAfterMs || 0) > 0
+      ? t("batch.failureRetryAfter", {
+          minutes: Math.max(1, Math.ceil(Number(details.retryAfterMs) / 60_000))
+        })
+      : null
+  ].filter(Boolean).join(", ");
+  return t("batch.failureDetailed", {
+    code,
+    message: item?.mainError || item?.error || t("error.generic"),
+    diagnostics: diagnostics || t("batch.failureNoDiagnostics"),
+    advice: batchFailureAdvice(code)
+  });
+}
+
 function renderBatchState() {
   if (!batchImportEmpty || !batchImportSummary) return;
   const items = batchState?.items ?? [];
@@ -5205,7 +5376,7 @@ function renderBatchState() {
   }
 
   const counts = batchCounts();
-  const processed = counts.success + counts.failed + counts.manual;
+  const processed = counts.success + counts.core + counts.failed + counts.manual;
   const progress = Math.round((processed / items.length) * 100);
   const runningIndex = items.findIndex((item) => item.status === "running");
   batchFileName.textContent = batchState.fileName;
@@ -5279,20 +5450,23 @@ function renderBatchState() {
     const statusCopy = document.createElement("b");
     statusCopy.textContent = t(batchStatusKey(item));
     status.append(statusDot, statusCopy);
-    if (item.error) {
+    const itemIssue = item.status === "failed" ? batchFailureMessage(item) : item.error;
+    if (itemIssue) {
       status.title = canManageFileVisibility(readFileSession())
-        ? item.error
+        ? itemIssue
         : customerFacingTrackingError();
     }
     row.append(identity, status);
     row.addEventListener("click", () => void openBatchItem(item));
     group.append(row);
-    if (item.error) {
+    if (itemIssue) {
       const issue = document.createElement("p");
-      issue.className = "batch-result-error";
+      issue.className = item.status === "partial"
+        ? "batch-result-error is-warning"
+        : "batch-result-error";
       issue.textContent = t("batch.childError", {
         message: canManageFileVisibility(readFileSession())
-          ? item.error
+          ? itemIssue
           : customerFacingTrackingError()
       });
       group.append(issue);
@@ -5543,14 +5717,20 @@ function startImportedBatch(fileName, imported) {
     ? carrierSelect.value
     : "COSCO";
   const items = Array.isArray(imported?.items)
-    ? imported.items.map((item) => ({
-        ...item,
-        carrier: item.carrier ?? selectedCarrier,
-        type: "BOOKING",
-        manualOnly: false,
-        status: item.status === "manual" ? "pending" : item.status,
-        source: null
-      }))
+    ? imported.items.map((item) => {
+        const manualOnly = item.manualOnly === true || item.status === "manual";
+        return {
+          ...item,
+          // Non-COSCO booking numbers are retained as one manual shipment. Do not
+          // relabel them as the selected carrier and send them through three doomed
+          // carrier retries.
+          carrier: manualOnly ? null : item.carrier ?? selectedCarrier,
+          type: "BOOKING",
+          manualOnly,
+          status: manualOnly ? "manual" : item.status,
+          source: manualOnly ? "manual" : null
+        };
+      })
     : [];
   batchState = {
     version: BATCH_VERSION,
@@ -5652,9 +5832,24 @@ async function cancelBatchTask(taskId) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(relatedFilesApiMessage(payload, response));
+    throw businessBatchApiError(payload, response);
   }
   return payload;
+}
+
+function businessBatchApiError(payload, response) {
+  const error = new Error(trackingDiagnosticMessage(payload, response));
+  error.status = response?.status;
+  error.code = String(
+    payload?.code ?? payload?.errorCode ?? payload?.error?.details?.code ?? ""
+  ).trim() || null;
+  error.details = payload?.details && typeof payload.details === "object"
+    ? payload.details
+    : payload?.error?.details && typeof payload.error.details === "object"
+      ? payload.error.details
+      : {};
+  error.retryAfterMs = Number(payload?.retryAfterMs ?? error.details.retryAfterMs) || null;
+  return error;
 }
 
 async function requestBusinessBatchTask(path, options = {}) {
@@ -5675,9 +5870,7 @@ async function requestBusinessBatchTask(path, options = {}) {
   const payload = await response.json().catch(() => ({}));
   if (response.status === 401) clearFileSession(session, { expired: true });
   if (!response.ok) {
-    const error = new Error(relatedFilesApiMessage(payload, response));
-    error.status = response.status;
-    throw error;
+    throw businessBatchApiError(payload, response);
   }
   return payload;
 }
@@ -5695,6 +5888,8 @@ function batchItemStatusFromServer(value) {
 
 function applyBusinessBatchTask(snapshot) {
   if (!batchState || !snapshot || typeof snapshot !== "object") return false;
+  clearRecoveredBatchNotice();
+  const taskStatus = String(snapshot.status ?? "").trim().toUpperCase();
   const remoteItems = new Map(
     (Array.isArray(snapshot.items) ? snapshot.items : [])
       .map((item) => [String(item?.id ?? ""), item])
@@ -5705,6 +5900,8 @@ function applyBusinessBatchTask(snapshot) {
     if (!remote) return item;
     const manualOnly = remote.manualOnly === true || item.manualOnly === true;
     const status = batchItemStatusFromServer(remote.status);
+    const retryablePending = taskStatus === "PAUSED"
+      && ["pending", "running"].includes(status);
     return {
       ...item,
       carrier: remote.carrier ?? item.carrier,
@@ -5712,20 +5909,38 @@ function applyBusinessBatchTask(snapshot) {
       displayNumber: String(remote.displayNumber ?? item.displayNumber ?? item.number),
       importedDetails: normalizeImportedDetails(remote.importedDetails ?? item.importedDetails),
       manualOnly,
-      submitted: true,
-      status,
+      submitted: !retryablePending,
+      status: retryablePending ? "pending" : status,
       source: status === "manual" ? "manual" : remote.source ?? item.source ?? null,
-      error: status === "failed" ? String(remote.error ?? t("error.generic")) : null,
+      error: ["failed", "partial"].includes(status)
+        ? String(remote.error ?? (status === "failed" ? t("error.generic") : ""))
+        : null,
+      errorCode: ["failed", "partial"].includes(status)
+        ? String(remote.errorCode ?? "")
+        : null,
+      mainError: status === "failed" ? String(remote.mainError ?? "") : null,
+      mainErrorCode: status === "failed" ? String(remote.mainErrorCode ?? "") : null,
+      errorDetails: remote.errorDetails && typeof remote.errorDetails === "object"
+        ? remote.errorDetails
+        : {},
       attempts: Number.isFinite(remote.attempts) ? remote.attempts : item.attempts,
+      proxyAttempts: Number.isFinite(remote.proxyAttempts)
+        ? remote.proxyAttempts
+        : item.proxyAttempts,
+      proxyNode: remote.proxyNode ?? item.proxyNode ?? null,
+      triedProxyNodes: Array.isArray(remote.triedProxyNodes)
+        ? remote.triedProxyNodes.map(String).slice(0, 12)
+        : item.triedProxyNodes ?? [],
       shipmentId: remote.shipmentId ?? item.shipmentId ?? null,
       subtasks: normalizeBatchSubtasks(remote.subtasks ?? item.subtasks),
       updatedAt: remote.updatedAt ?? item.updatedAt ?? null
     };
   });
 
-  const taskStatus = String(snapshot.status ?? "").trim().toUpperCase();
   const active = ["QUEUED", "RUNNING", "COOLDOWN", "STOPPING"].includes(taskStatus);
-  batchState.taskId = String(snapshot.taskId ?? batchState.taskId ?? "").trim() || null;
+  batchState.taskId = taskStatus === "PAUSED"
+    ? null
+    : String(snapshot.taskId ?? batchState.taskId ?? "").trim() || null;
   batchState.status = taskStatus === "COMPLETED"
     ? "complete"
     : taskStatus === "STOPPED"
@@ -5738,6 +5953,18 @@ function applyBusinessBatchTask(snapshot) {
   batchTaskId = batchState.taskId;
   batchRunning = active;
   batchStopRequested = taskStatus === "STOPPING";
+  if (taskStatus === "PAUSED") {
+    setBatchImportNotice(
+      "batch.pausedDetailed",
+      {
+        message: snapshot.stopMessage
+          || snapshot.circuitErrorCode
+          || snapshot.stopReason
+          || t("error.generic")
+      },
+      "warning"
+    );
+  }
   persistBatchState();
   renderBatchState();
   return active;
@@ -6460,12 +6687,17 @@ async function loadSupplementalDetails(payload) {
         throw new Error(trackingResponseMessage(details, response));
       }
       if (!details?.snapshot) throw new Error("Supplemental snapshot is missing");
+      if (fileSessionFingerprint(session) !== fileSessionFingerprint()) return;
       if (String(currentPayload?.shipmentId ?? "") !== shipmentId) return;
 
       currentPayload = {
         ...requestPayload,
         ...details,
-        snapshot: details.snapshot,
+        snapshot: {
+          ...details.snapshot,
+          inlandTrackingLinks: details.snapshot.inlandTrackingLinks
+            ?? currentPayload.snapshot?.inlandTrackingLinks ?? []
+        },
         raw: requestPayload.raw ?? null
       };
       renderResult(currentPayload);
@@ -6490,7 +6722,7 @@ async function loadSupplementalDetails(payload) {
 
 function renderResult(payload) {
   const snapshot = payload.snapshot;
-  const summary = snapshot.summary;
+  const summary = snapshot.summary ?? {};
   const keyTimes = snapshot.keyTimes ?? {};
   const latest = summary.latestEvent;
   const providerCode = snapshot.provider?.code ?? "COSCO";
@@ -6632,6 +6864,7 @@ function renderResult(payload) {
   renderJourney(snapshot);
   renderRoutingLegs(routingLegs);
   renderReferences(snapshot);
+  renderInlandTrackingLinks(snapshot);
   renderBusinessReferences(snapshot);
   renderExtraInformation(snapshot);
   renderContainers(containers);
@@ -6657,136 +6890,16 @@ function renderResult(payload) {
   void loadSupplementalDetails(payload);
 }
 
-function formatShipmentDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10) || "—";
-  return new Intl.DateTimeFormat(locale(), {
-    year: "numeric",
-    month: "short",
-    day: "2-digit"
-  }).format(date);
-}
-
-function portCode(value) {
-  return String(value ?? "")
-    .toUpperCase()
-    .match(/\b[A-Z]{5}\b/)?.[0] ?? "";
-}
-
-function historyPort(snapshot, side) {
-  const route = snapshot.route ?? [];
-  const isOrigin = side === "origin";
-  const preferredTypes = isOrigin ? ["FPOL", "POR"] : ["LPOD", "FND"];
-  const node = preferredTypes
-    .map((type) => route.find((item) => item.locationType === type))
-    .find(Boolean) ?? (isOrigin ? route[0] : route.at(-1));
-  const summary = snapshot.summary?.[side] ?? {};
-  const name = node?.city ?? summary.name ?? t("route.unknownLocation");
-  const code = portCode(node?.facilityCode) || portCode(name);
-
-  return {
-    name,
-    code,
-    countryCode: node?.countryCode ?? summary.countryCode ?? ""
-  };
-}
-
 function historyTiming(snapshot) {
-  const keyTimes = snapshot.keyTimes ?? {};
-  const legs = snapshot.routingLegs ?? [];
-  const firstLeg = legs[0] ?? {};
-  const lastLeg = legs.at(-1) ?? {};
-  const oceanLegs = legs.filter((leg) => String(leg.mode ?? "").toUpperCase() === "SEA");
-  const firstOceanLeg = oceanLegs[0] ?? firstLeg;
-  const lastOceanLeg = oceanLegs.at(-1) ?? lastLeg;
-  const actualDeparture = firstOceanLeg.actualDeparture ?? keyTimes.actualDeparture?.time ?? null;
-  const estimatedDeparture = firstOceanLeg.estimatedDeparture ?? null;
-  const actualArrival =
-    lastOceanLeg.actualArrival ??
-    keyTimes.actualArrival?.time ??
-    keyTimes.estimatedDelivery?.actualTime ??
-    null;
-  const estimatedArrival =
-    lastOceanLeg.estimatedArrival ??
-    keyTimes.estimatedFinalArrival?.time ??
-    keyTimes.estimatedArrival?.time ??
-    keyTimes.estimatedDelivery?.time ??
-    null;
-
-  return {
-    departureTime: actualDeparture ?? estimatedDeparture,
-    departureIsActual: Boolean(actualDeparture),
-    arrivalTime: actualArrival ?? estimatedArrival,
-    arrivalIsActual: Boolean(actualArrival),
-    actualDeparture,
-    actualArrival,
-    estimatedArrival
-  };
-}
-
-function historyProgress(snapshot, timing) {
-  if (timing.arrivalIsActual) return 100;
-  if (!timing.actualDeparture) return 8;
-
-  const departure = Date.parse(timing.actualDeparture);
-  const arrival = Date.parse(timing.estimatedArrival ?? "");
-  if (Number.isFinite(departure) && Number.isFinite(arrival) && arrival > departure) {
-    const elapsed = (Date.now() - departure) / (arrival - departure);
-    return Math.round(Math.min(92, Math.max(18, elapsed * 84 + 8)));
-  }
-
-  return snapshot.keyTimes?.actualArrival?.time ? 78 : 52;
+  const { arrival } = seaJourney(snapshot);
+  return { arrivalTime: arrival.actual ?? arrival.estimated };
 }
 
 function historyTimeline(snapshot) {
-  const keyTimes = snapshot.keyTimes ?? {};
-  const latest = snapshot.summary?.latestEvent;
-  const items = [];
-  const seen = new Set();
-  const add = (name, time, location) => {
-    if (!name || !time) return;
-    const identity = `${time}|${location ?? ""}`;
-    if (seen.has(identity)) return;
-    seen.add(identity);
-    items.push({ name, time, location });
-  };
-
-  add(latest?.name, latest?.occurredAt, latest?.location);
-  for (const node of snapshot.route ?? []) {
-    add(node.event ?? node.locationType, node.actualTime, node.city);
-  }
-  for (const status of snapshot.transportStatuses ?? []) {
-    if (!status || typeof status !== "object") continue;
-    add(
-      status.eventName ?? status.event ?? status.status ?? status.description,
-      status.actualEventDateTime ?? status.actualTime ?? status.eventTime ?? status.dateTime,
-      status.eventLocation ?? status.location ?? status.city
-    );
-  }
-  add(t("metrics.actualArrival"), keyTimes.actualArrival?.time, keyTimes.actualArrival?.location);
-  add(t("metrics.actualDeparture"), keyTimes.actualDeparture?.time, keyTimes.actualDeparture?.location);
-
-  return items
-    .sort((left, right) => Date.parse(right.time) - Date.parse(left.time))
-    .slice(0, 3);
-}
-
-function createHistoryPort(port, side) {
-  const wrapper = document.createElement("span");
-  wrapper.className = `shipment-port shipment-${side}-port`;
-  const flag = createCountryFlag(port.countryCode);
-  const copy = document.createElement("span");
-  const label = document.createElement("small");
-  label.className = "shipment-field-label";
-  label.textContent = t(side === "origin" ? "history.originPort" : "history.destinationPort");
-  const primary = document.createElement("strong");
-  primary.textContent = port.code || port.name;
-  const secondary = document.createElement("small");
-  secondary.textContent = port.code ? port.name : port.countryCode || "—";
-  copy.append(label, primary, secondary);
-  wrapper.append(flag, copy);
-  return wrapper;
+  return recentMovements(snapshot, {
+    actualDeparture: t("metrics.actualDeparture"),
+    actualArrival: t("metrics.actualArrival")
+  });
 }
 
 function setHistoryDetailsExpanded({ item, toggle, details, entryKey, expanded, animate = true }) {
@@ -6964,6 +7077,13 @@ function historySearchText(entry) {
     businessReferences.clientNameCode,
     businessReferences.clientPoNumber,
     businessReferences.forwarderJobNumber,
+    ...(Array.isArray(snapshot.containers) ? snapshot.containers : []).map(box => box?.number),
+    ...(Array.isArray(snapshot.routingLegs) ? snapshot.routingLegs : []).flatMap(leg => [
+      leg?.vesselName, leg?.voyage, leg?.loadPort, leg?.dischargePort
+    ]),
+    snapshot.sourceDetails?.vessel,
+    snapshot.sourceDetails?.voyage,
+    summary.vesselVoyage,
     summary.origin?.name,
     summary.origin?.countryCode,
     summary.destination?.name,
@@ -6993,8 +7113,17 @@ function isHistoryFinished(entry) {
     entry?.snapshot?.summary?.latestEvent?.name
   ]
     .filter(Boolean)
-    .map((value) => String(value).toUpperCase().replace(/[^A-Z0-9]+/g, "_"));
-  return terminalStatus.some((status) => status.includes("EMPTY_RETURN"));
+    .map((value) => String(value).trim().toUpperCase().replace(/[\s_-]+/g, " "));
+  return terminalStatus.some((status) => [
+    "COMPLETED",
+    "BUSINESS COMPLETED",
+    "BUSINESS CLOSED",
+    "CLOSED",
+    "业务结束",
+    "业务完成",
+    "已结束",
+    "已完成"
+  ].includes(status));
 }
 
 async function setOverseaAgentShipmentFollowing(entry, following) {
@@ -7147,7 +7276,7 @@ function renderAgentShipmentManagement(history) {
     const referenceMeta = document.createElement("small");
     referenceMeta.textContent = [
       entry.query?.carrier,
-      trackingTypeLabel(entry.query?.type)
+      historyTrackingTypeLabel(entry)
     ].filter(Boolean).join(" · ");
     identity.append(reference, referenceMeta);
 
@@ -7714,7 +7843,6 @@ function renderHistory() {
 
   if (overviewTotalCount) overviewTotalCount.textContent = String(historyAllTotal);
   if (overviewActiveCount) overviewActiveCount.textContent = String(historyUnfinishedTotal);
-  if (overviewVisibleCount) overviewVisibleCount.textContent = String(history.length);
 
   historyTitle.textContent = t(
     agentManagement
@@ -7796,32 +7924,37 @@ function renderHistory() {
   historyTableBody.classList.remove("agent-shipment-table");
   renderAgentShipmentManagementView(searchedHistory, session);
 
+  const visibleRows = filterByProgress(history, currentLanguage, historyLoadingState);
+  if (overviewVisibleCount) overviewVisibleCount.textContent = String(visibleRows.length);
   let rowIndex = 0;
-  for (const entry of history) {
+  for (const { entry, progress } of visibleRows) {
     const item = document.createElement("article");
     item.className = "shipment-history-item";
     item.style.setProperty("--row-index", Math.min(rowIndex, 5));
     rowIndex += 1;
     const snapshot = entry.snapshot;
-    const summary = snapshot.summary;
+    const summary = snapshot.summary ?? {};
     const businessReferences = businessReferencesForSnapshot(snapshot);
-    const origin = historyPort(snapshot, "origin");
-    const destination = historyPort(snapshot, "destination");
-    const timing = historyTiming(snapshot);
-    const progress = historyProgress(snapshot, timing);
     const detailId = `shipment-history-detail-${rowIndex}`;
     const entryKey = trackingQueryKey(entry.query);
     const initiallyExpanded = expandedHistoryKeys.has(entryKey);
 
     item.dataset.shipmentNumber = entry.query.number;
-    item.classList.add(
-      timing.arrivalIsActual ? "is-arrived" : timing.actualDeparture ? "is-in-transit" : "is-planned"
-    );
-    item.style.setProperty("--shipment-progress", `${progress}%`);
-
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "shipment-row-toggle";
+    const { head, toggle } = createProgressSummary({
+      entry,
+      progress,
+      language: currentLanguage,
+      reference: entry.query.number,
+      type: historyTrackingTypeLabel(entry),
+      business: [
+        businessReferences.clientNameCode,
+        businessReferences.clientPoNumber && `${t("business.clientPo")} ${businessReferences.clientPoNumber}`,
+        businessReferences.forwarderJobNumber && `${t("business.forwarderJob")} ${businessReferences.forwarderJobNumber}`,
+        normalizeHistoryBoundCustomers(entry.boundCustomers).map(historyCustomerLabel).join(" / ")
+      ].filter(Boolean).join(" · "),
+      onOpen: () => openHistoryEntry(entry)
+    });
+    item.append(head);
     toggle.setAttribute("aria-expanded", String(initiallyExpanded));
     toggle.setAttribute("aria-controls", detailId);
     toggle.setAttribute(
@@ -7829,73 +7962,6 @@ function renderHistory() {
       t(initiallyExpanded ? "history.collapse" : "history.expand", {
         number: entry.query.number
       })
-    );
-
-    const transportIcon = document.createElement("span");
-    transportIcon.className = "shipment-transport-icon";
-    transportIcon.setAttribute("aria-hidden", "true");
-    transportIcon.innerHTML =
-      '<svg viewBox="0 0 24 24" focusable="false"><path d="M4 13h16l-2.2 6H7L4 13Z"/><path d="M7 13V8h10v5M10 8V5h4v3M8.5 10.5h2M13.5 10.5h2"/><path d="M3 21c1.5-.8 3-.8 4.5 0 1.5-.8 3-.8 4.5 0 1.5-.8 3-.8 4.5 0 1.5-.8 3-.8 4.5 0"/></svg>';
-
-    const identity = document.createElement("span");
-    identity.className = "shipment-identity";
-    const identityLabel = document.createElement("small");
-    identityLabel.className = "shipment-field-label";
-    identityLabel.textContent = businessReferences.clientNameCode
-      ? `${t("business.clientCode")} · ${businessReferences.clientNameCode}`
-      : t("history.reference");
-    const number = document.createElement("strong");
-    number.textContent = entry.query.number;
-    const identityMeta = document.createElement("small");
-    identityMeta.textContent = [
-      businessReferences.clientPoNumber
-        ? `${t("business.clientPo")} ${businessReferences.clientPoNumber}`
-        : null,
-      businessReferences.forwarderJobNumber
-        ? `${t("business.forwarderJob")} ${businessReferences.forwarderJobNumber}`
-        : null,
-      normalizeHistoryBoundCustomers(entry.boundCustomers)
-        .map(historyCustomerLabel)
-        .join(" / "),
-      trackingTypeLabel(entry.query.type),
-      entry.query.carrier
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    identity.append(identityLabel, number, identityMeta);
-
-    const journey = document.createElement("span");
-    journey.className = "shipment-journey-dates";
-    const dateLabels = document.createElement("span");
-    dateLabels.className = "shipment-date-labels";
-    const departureDate = document.createElement("span");
-    departureDate.innerHTML = `<b>${t(timing.departureIsActual ? "history.departed" : "history.etd")}</b><small>${formatShipmentDate(timing.departureTime)}</small>`;
-    const arrivalDate = document.createElement("span");
-    arrivalDate.innerHTML = `<b>${t(timing.arrivalIsActual ? "history.arrived" : "history.eta")}</b><small>${formatShipmentDate(timing.arrivalTime)}</small>`;
-    dateLabels.append(departureDate, arrivalDate);
-    const progressTrack = document.createElement("span");
-    progressTrack.className = "shipment-progress-track";
-    progressTrack.append(document.createElement("i"));
-    journey.append(dateLabels, progressTrack);
-
-    const current = document.createElement("span");
-    current.className = "shipment-current-status";
-    const currentLabel = document.createElement("span");
-    currentLabel.className = "shipment-field-label";
-    currentLabel.textContent = t("history.latestStatus");
-    const currentName = document.createElement("strong");
-    currentName.textContent = valueOrDash(summary.latestEvent?.name, t("metrics.noLatestEvent"));
-    const currentTime = document.createElement("small");
-    currentTime.textContent = formatLocalDateTime(summary.latestEvent?.occurredAt);
-    current.append(currentLabel, currentName, currentTime);
-
-    toggle.append(
-      transportIcon,
-      identity,
-      createHistoryPort(origin, "origin"),
-      journey,
-      createHistoryPort(destination, "destination"),
-      current
     );
 
     const details = document.createElement("div");
@@ -8667,6 +8733,7 @@ form.addEventListener("submit", async (event) => {
   }
 
   const requestSequence = ++trackingRequestSequence;
+  const requestSessionFingerprint = fileSessionFingerprint();
   setLoading(true);
   const waitToken = beginSystemWait("tracking", "wait.tracking");
   let completed = false;
@@ -8690,6 +8757,7 @@ form.addEventListener("submit", async (event) => {
     else if (readFileSession().kind === "CUSTOMER") await loadCustomerAssignedHistory();
     else renderHistory();
     if (requestSequence !== trackingRequestSequence) return;
+    if (requestSessionFingerprint !== fileSessionFingerprint()) return;
     renderResult(payload);
     completed = true;
   } catch (error) {

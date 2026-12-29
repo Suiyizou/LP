@@ -1,4 +1,7 @@
 import * as XLSX from "xlsx";
+import { translateUiText } from "../i18n/uiText.js";
+import { handlingColumns, taggedTemplate } from "../i18n/cargoHandlingTerms.js";
+import { handlingFromRow, applySourceHandling, completeHandlingMapping } from "./importHandling.js";
 import { normalizeCargoConstraints } from "../utils/cargoConstraints.js";
 import { assignCargoModels } from "../utils/cargoModels.js";
 
@@ -16,6 +19,7 @@ const STANDARD_FIELDS = [
   { key: "type", label: "货物类型", required: false },
   { key: "nonStack", label: "\u4e0d\u53ef\u91cd\u538b", required: false },
   { key: "keepUpright", label: "\u4fdd\u6301\u671d\u4e0a", required: false },
+  { key: "noRotate", label: "\u56fa\u5b9a\u671d\u5411", required: false },
   { key: "color", label: "颜色", required: false },
   { key: "id", label: "货物 ID/SKU", required: false },
   { key: "remark", label: "备注", required: false },
@@ -32,8 +36,9 @@ const FIELD_ALIASES = {
   weightKg: ["weightKg", "unitWeight", "unitWeightKg", "weight", "单重", "单件重量", "每件重量", "重量kg", "单重kg", "单件重量kg", "毛重kg", "净重kg"],
   totalWeightKg: ["totalWeight", "totalWeightKg", "grossWeight", "总重", "总重量", "总毛重", "毛重", "总净重", "总重量kg"],
   type: ["type", "cargoType", "rule", "货物类型", "类型", "规则", "摆放规则", "堆叠规则", "属性"],
-  nonStack: ["nonStack", "nonStackable", "\u4e0d\u53ef\u91cd\u538b", "\u4e0d\u80fd\u91cd\u538b", "\u7981\u6b62\u91cd\u538b", "\u6613\u788e", "\u627f\u538b\u9650\u5236", "\u5806\u53e0\u9650\u5236", "\u5806\u7801\u9650\u5236"],
-  keepUpright: ["keepUpright", "upright", "\u4fdd\u6301\u671d\u4e0a", "\u671d\u4e0a", "\u4e0d\u53ef\u5012\u7f6e", "\u65b9\u5411\u9650\u5236", "\u671d\u5411\u8981\u6c42", "\u65b9\u5411\u8981\u6c42", "\u6446\u653e\u65b9\u5411"],
+  noRotate: handlingColumns.noRotate,
+  nonStack: [...handlingColumns.nonStack, "nonStack", "nonStackable", "\u4e0d\u53ef\u91cd\u538b", "\u4e0d\u80fd\u91cd\u538b", "\u7981\u6b62\u91cd\u538b", "\u6613\u788e", "\u627f\u538b\u9650\u5236", "\u5806\u53e0\u9650\u5236", "\u5806\u7801\u9650\u5236"],
+  keepUpright: [...handlingColumns.keepUpright, "keepUpright", "upright", "\u4fdd\u6301\u671d\u4e0a", "\u671d\u4e0a", "\u4e0d\u53ef\u5012\u7f6e", "\u65b9\u5411\u9650\u5236", "\u671d\u5411\u8981\u6c42", "\u65b9\u5411\u8981\u6c42", "\u6446\u653e\u65b9\u5411"],
   color: ["color", "颜色", "色值", "显示颜色"],
   id: ["id", "sku", "code", "cargoId", "goodsId", "productId", "货物ID", "货物编号", "货号", "编号", "物料编码", "产品编号", "条码"],
   remark: ["remark", "remarks", "note", "notes", "备注", "说明", "特殊要求", "装箱要求"],
@@ -49,8 +54,20 @@ const TYPE_ALIASES = [
 
 export const importFields = STANDARD_FIELDS;
 
+export function buildTaggedTemplate(language = "zh", rows = []) {
+  const worksheet = XLSX.utils.aoa_to_sheet([taggedTemplate[language] || taggedTemplate.zh, ...rows]);
+  worksheet["!cols"] = [24, 16, 13, 13, 13, 11, 18, 16, 15, 16, 16, 34].map((wch) => ({ wch }));
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "cargo-template");
+  return workbook;
+}
+
+export function downloadTaggedTemplate(locale) {
+  XLSX.writeFile(buildTaggedTemplate(locale === "en-US" ? "en" : "zh"), "cargo-tagged-template.xlsx");
+}
+
 export function downloadTemplateWorkbook(rows) {
-  const headers = ["name", "model", "lengthCm", "widthCm", "heightCm", "quantity", "weightKg", "type", "nonStack", "keepUpright", "color", "remark"];
+  const headers = ["name", "model", "lengthCm", "widthCm", "heightCm", "quantity", "weightKg", "type", "nonStack", "keepUpright", "color", "noRotate", "remark"];
   const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers });
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "cargo-template");
@@ -223,7 +240,15 @@ export function detectFinalHandlingUnitCandidates(sheet) {
     candidate
   ])).values()].sort((left, right) => left.sourceRowNumber - right.sourceRowNumber);
   if (!uniqueCandidates.length) return [];
-  return finalizeHandlingUnitCandidates(uniqueCandidates);
+  return attachPackageHandling(finalizeHandlingUnitCandidates(uniqueCandidates), sheet);
+}
+
+function attachPackageHandling(packages, sheet) {
+  const source = sheet.mapping ? sheet : { ...sheet, mapping: guessMapping(sheet.headers || []) };
+  return packages.map((item) => ({
+    ...item,
+    cargo: applySourceHandling(item.cargo, source, item.sourceRowNumbers)
+  }));
 }
 
 function buildFinalHandlingUnitPreview(candidates) {
@@ -684,8 +709,6 @@ function finalizeHandlingUnitCandidates(candidates) {
       quantity,
       weightKg: packageGrossWeightKg,
       type: "pallet",
-      nonStack: false,
-      keepUpright: false,
       color: "",
       sku: "",
       remark: notes.join("；"),
@@ -768,6 +791,7 @@ function candidateForRecognition(candidate) {
     type: candidate.cargo.type,
     nonStack: candidate.cargo.nonStack,
     keepUpright: candidate.cargo.keepUpright,
+    noRotate: candidate.cargo.noRotate,
     remark: candidate.cargo.remark,
     packageInfo: candidate.cargo.packageInfo
   };
@@ -892,7 +916,9 @@ export function guessMapping(headers) {
   const normalized = headers.map((header) => normalizeHeader(header));
   const mapping = {};
   for (const field of STANDARD_FIELDS) {
-    const aliases = FIELD_ALIASES[field.key] || [];
+    const aliases = field.key === "remark"
+      ? [...FIELD_ALIASES.remark, ...handlingColumns.remark]
+      : FIELD_ALIASES[field.key] || [];
     const normalizedAliases = aliases.map(normalizeHeader);
     let matchIndex = normalized.findIndex((header) => normalizedAliases.includes(header));
     if (matchIndex < 0) {
@@ -903,7 +929,7 @@ export function guessMapping(headers) {
     mapping[field.key] = matchIndex >= 0 ? headers[matchIndex] : "";
   }
   if (!mapping.name && mapping.id) mapping.name = mapping.id;
-  return refineMapping(headers, mapping);
+  return completeHandlingMapping(headers, refineMapping(headers, mapping));
 }
 
 function refineMapping(headers, mapping) {
@@ -1201,7 +1227,6 @@ function parseCargoTextLine(line, rowNumber, options = {}) {
   if (dimension) notes.push(`识别尺寸：${dimension.values.join(" × ")} cm`);
   if (quantity.raw) notes.push(`识别数量：${quantity.value} 件`);
   if (weight.fromTotal) notes.push("已用总重量 / 数量换算单件重量");
-  if (!weight.raws.length) notes.push("未识别单件重量，暂按 0 kg 导入，请确认重心计算是否需要补重");
   if (nameModel.model && !explicitModel) notes.push(`从名称尾部识别型号：${nameModel.model}`);
   if (type !== "normal") notes.push(`识别堆叠规则：${type}`);
 
@@ -1212,15 +1237,17 @@ function parseCargoTextLine(line, rowNumber, options = {}) {
     widthCm: dimension?.values[1] || 0,
     heightCm: dimension?.values[2] || 0,
     quantity: quantity.value || 0,
-    weightKg: weight.value ?? 0,
+    weightKg: weight.value ?? null,
+    totalWeightKg: weight.totalWeightKg,
     type,
     nonStack: constraints.nonStack,
     keepUpright: constraints.keepUpright,
+    noRotate: constraints.noRotate,
     color: "",
     sku: "",
     remark: notes.join("；")
   });
-  const errors = validateCargo(cargo).filter((error) => !error.includes("重量"));
+  const errors = validateCargo(cargo);
   const confidence = textConfidence({ name: cargo.name, dimension, quantity, weight, errors });
 
   return {
@@ -1247,6 +1274,7 @@ function normalizeTextSymbols(value) {
   return cleanCell(value)
     .replace(/[＊Ｘｘ]/g, "*")
     .replace(/[×X]/g, "*")
+    .replace(/(?<=\d)\s*x\s*(?=\d)/g, "*")
     .replace(/[，、。]/g, " ")
     .replace(/\s+/g, " ");
 }
@@ -1298,7 +1326,8 @@ function extractTextWeight(text, quantity, defaultUnit) {
     return {
       raws: [total[0]],
       index: total.index ?? -1,
-      value: quantity ? round2(totalKg / quantity) : round2(totalKg),
+      value: quantity ? round6(totalKg / quantity) : round6(totalKg),
+      totalWeightKg: quantity ? round6(totalKg) : null,
       fromTotal: Boolean(quantity)
     };
   }
@@ -1306,11 +1335,12 @@ function extractTextWeight(text, quantity, defaultUnit) {
   const labeled = text.match(/(?:单重|单件重量|每件重量|每件|重量|净重|毛重|重)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(kg|公斤|千克|g|克|t|吨)(?:\s*(?:\/|／)\s*(?:件|箱|pcs))?/i);
   const perPiece = text.match(/(\d+(?:\.\d+)?)\s*(kg|公斤|千克|g|克|t|吨)\s*(?:\/|／)?\s*(?:件|箱|pcs|每件)/i);
   const match = labeled || perPiece;
-  if (!match) return { raws: [], index: -1, value: 0, fromTotal: false };
+  if (!match) return { raws: [], index: -1, value: null, totalWeightKg: null, fromTotal: false };
   return {
     raws: [match[0]],
     index: match.index ?? -1,
-    value: round2(convertWeight(Number(match[1]), normalizeWeightUnit(match[2] || defaultUnit || "kg"))),
+    value: round6(convertWeight(Number(match[1]), normalizeWeightUnit(match[2] || defaultUnit || "kg"))),
+    totalWeightKg: null,
     fromTotal: false
   };
 }
@@ -1355,10 +1385,11 @@ function buildTextSuggestion(line, cargo, errors, rowNumber) {
     widthCm: cargo.widthCm || fallbackDimensions?.[1] || "",
     heightCm: cargo.heightCm || fallbackDimensions?.[2] || "",
     quantity: cargo.quantity || 1,
-    weightKg: cargo.weightKg || 0,
+    weightKg: cargo.weightKg > 0 ? cargo.weightKg : "",
     type: cargo.type || normalizeType("", line),
     nonStack: cargo.nonStack,
     keepUpright: cargo.keepUpright,
+    noRotate: cargo.noRotate,
     color: "",
     sku: "",
     remark: cargo.remark || ""
@@ -1447,13 +1478,7 @@ function parseCargoRow(raw, mapping, context) {
   const inferredType = normalizeType(rawType, remark);
   let type = inferredType === "pallet" ? "pallet" : "normal";
   if (packageUnitFromMapping(mapping) === "pallet") type = "pallet";
-  const constraints = normalizeCargoConstraints({
-    type,
-    remark,
-    constraintText: rawType,
-    nonStack: constraintFieldValue(valueFor(raw, mapping.nonStack)),
-    keepUpright: constraintFieldValue(valueFor(raw, mapping.keepUpright))
-  });
+  const constraints = handlingFromRow(raw, mapping);
   const color = normalizeColor(valueFor(raw, mapping.color));
   const sku = cleanCell(valueFor(raw, mapping.id));
 
@@ -1462,7 +1487,7 @@ function parseCargoRow(raw, mapping, context) {
   if (!widthCm) errors.push("宽度必须大于 0");
   if (!heightCm) errors.push("高度必须大于 0");
   if (!quantity) errors.push("数量必须是正整数");
-  if (weightKg == null) errors.push("单件重量必须大于等于 0");
+  if (!(weightKg > 0)) errors.push(translateUiText("excel.importPositiveWeight"));
   if (dimensionText && !dimensions) notes.push("合并尺寸未识别，已尝试使用独立长宽高字段");
   if (totalWeightKg != null && !weightSource) notes.push("已用总重量 / 数量换算单件重量");
 
@@ -1488,9 +1513,11 @@ function parseCargoRow(raw, mapping, context) {
     heightCm,
     quantity,
     weightKg,
+    totalWeightKg,
     type,
     nonStack: constraints.nonStack,
     keepUpright: constraints.keepUpright,
+    noRotate: constraints.noRotate,
     color,
     sku,
     remark,
@@ -1521,6 +1548,7 @@ export function aggregateCargos(cargos) {
       cargo.type,
       Boolean(cargo.nonStack),
       Boolean(cargo.keepUpright),
+      Boolean(cargo.noRotate),
       cargo.color
     ].join("|");
     const existing = map.get(key);
@@ -1583,7 +1611,7 @@ export function validateCargo(cargo) {
   if (!(Number(cargo.widthCm) > 0)) errors.push("宽度必须大于 0");
   if (!(Number(cargo.heightCm) > 0)) errors.push("高度必须大于 0");
   if (!(Number(cargo.quantity) > 0 && Number.isInteger(Number(cargo.quantity)))) errors.push("数量必须是正整数");
-  if (!(Number(cargo.weightKg) >= 0)) errors.push("单件重量必须大于等于 0");
+  if (!(Number(cargo.weightKg) > 0 && Number.isFinite(Number(cargo.weightKg)))) errors.push(translateUiText("excel.importPositiveWeight"));
   return errors;
 }
 
@@ -1596,10 +1624,11 @@ function buildRowSuggestion(raw, cargo, errors, rowNumber) {
     widthCm: cargo.widthCm || fallbackDimensions?.[1] || "",
     heightCm: cargo.heightCm || fallbackDimensions?.[2] || "",
     quantity: cargo.quantity || 1,
-    weightKg: cargo.weightKg || 0,
+    weightKg: cargo.weightKg > 0 ? cargo.weightKg : "",
     type: cargo.type || normalizeType("", cargo.remark),
     nonStack: Boolean(cargo.nonStack),
     keepUpright: Boolean(cargo.keepUpright),
+    noRotate: Boolean(cargo.noRotate),
     color: cargo.color || "",
     sku: cargo.sku || "",
     remark: cargo.remark || ""
@@ -1607,7 +1636,6 @@ function buildRowSuggestion(raw, cargo, errors, rowNumber) {
   const notes = [];
   if (errors.some((error) => error.includes("名称"))) notes.push("名称缺失，已用原始行文本或行号生成临时名称");
   if (errors.some((error) => error.includes("数量"))) notes.push("数量缺失，建议先按 1 件导入，请确认");
-  if (errors.some((error) => error.includes("重量"))) notes.push("重量缺失，建议先按 0 kg 导入，请确认");
   if (errors.some((error) => error.includes("长度") || error.includes("宽度") || error.includes("高度"))) {
     notes.push(fallbackDimensions ? "已从整行文本中重新识别长宽高" : "尺寸仍未识别，需要手动补充长宽高");
   }
@@ -1643,9 +1671,11 @@ function parsedCargo({
   heightCm,
   quantity,
   weightKg,
+  totalWeightKg,
   type,
   nonStack,
   keepUpright,
+  noRotate,
   color,
   sku,
   remark,
@@ -1658,10 +1688,12 @@ function parsedCargo({
       widthCm: round2(widthCm),
       heightCm: round2(heightCm),
       quantity,
-      weightKg: round2(weightKg || 0),
+      weightKg: weightKg == null ? null : Number(weightKg),
+      totalWeightKg: totalWeightKg == null ? null : Number(totalWeightKg),
       type,
       nonStack,
       keepUpright,
+      noRotate,
       color,
       sku,
       remark
@@ -1914,14 +1946,6 @@ function typeAliasMatches(type, text) {
   return Boolean(alias?.words.some((word) => text.includes(word.toLowerCase())));
 }
 
-function constraintFieldValue(value) {
-  const text = cleanCell(value).toLowerCase();
-  if (!text) return undefined;
-  if (["1", "true", "yes", "y", "\u662f", "\u6709", "\u9700\u8981", "\u5fc5\u9700", "\u221a", "\u2713"].includes(text)) return true;
-  if (["0", "false", "no", "n", "\u5426", "\u65e0", "\u4e0d\u9700\u8981", "\u00d7", "\u2715"].includes(text)) return false;
-  return cleanCell(value);
-}
-
 function normalizeColor(value) {
   const text = cleanCell(value);
   if (/^#[0-9a-f]{6}$/i.test(text)) return text;
@@ -1930,4 +1954,8 @@ function normalizeColor(value) {
 
 function round2(value) {
   return Math.round(Number(value || 0) * 100) / 100;
+}
+
+function round6(value) {
+  return Math.round(Number(value || 0) * 1_000_000) / 1_000_000;
 }

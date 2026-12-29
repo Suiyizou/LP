@@ -1,0 +1,145 @@
+--- a/app/security/ownership.py
++++ b/app/security/ownership.py
+@@ -5,7 +5,7 @@
+ from contextvars import ContextVar
+ from dataclasses import dataclass
+ 
+-from sqlalchemy import event, inspect, or_, select, text
++from sqlalchemy import column, event, false, inspect, or_, select, table, text, tuple_
+ from sqlalchemy.orm import Session, with_loader_criteria
+ 
+ QUOTE_ONLY_ROLE = "quote_only"
+@@ -16,6 +16,13 @@
+     id: int
+     username: str
+     role: str
++    # None for the unmodified password and platform logins. Only the trusted
++    # LP adapter supplies this tuple. Mutating requests receive (id,) only.
++    lp_quote_owner_ids: tuple[int, ...] | None = None
++
++    @property
++    def lp_shared_read(self):
++        return self.lp_quote_owner_ids is not None and self.lp_quote_owner_ids != (self.id,)
+ 
+     @property
+     def is_admin(self):
+@@ -27,7 +34,7 @@
+ 
+     @property
+     def can_book(self):
+-        return self.role in {'admin', 'user'}
++        return self.lp_quote_owner_ids is None and self.role in {'admin', 'user'}
+ 
+ 
+ _PRINCIPAL = ContextVar('business_principal', default=None)
+@@ -60,21 +67,52 @@
+         _UNSCOPED.reset(token)
+ 
+ 
++_LP_SOURCE = table('lp_booking_task', column('task_id'), column('native_id'))
++
++
++def _lp_tasks(owners):
++    # Never widen by account identity alone: pre-existing native tasks and
++    # tasks originating at other sites may be under the same native user.
++    from app.models import QuoteTask
++    task = QuoteTask.__table__.c
++    marked = select(_LP_SOURCE.c.task_id, _LP_SOURCE.c.native_id).correlate(None)
++    return select(task.id).where(
++        task.owner_user_id.in_(owners), tuple_(task.id, task.owner_user_id).in_(marked)
++    ).correlate(None)
++
++
+ def _owned_models(principal):
+     from app import models as m
+-    tasks = select(m.QuoteTask.__table__.c.id).where(m.QuoteTask.__table__.c.owner_user_id == principal.id).correlate(None)
+-    bookings = select(m.Booking.__table__.c.id).where(m.Booking.__table__.c.owner_user_id == principal.id).correlate(None)
++    lp = principal.lp_quote_owner_ids is not None
++    if lp:
++        tasks = _lp_tasks(principal.lp_quote_owner_ids)
++        private_tasks = _lp_tasks((principal.id,))
++        yield m.QuoteTask, m.QuoteTask.id.in_(tasks)
++        yield m.QuoteRunAudit, m.QuoteRunAudit.task_id.in_(private_tasks)
++    else:
++        tasks = select(m.QuoteTask.__table__.c.id).where(m.QuoteTask.__table__.c.owner_user_id == principal.id).correlate(None)
++        private_tasks = tasks
++        yield m.QuoteTask, m.QuoteTask.owner_user_id == principal.id
++    bookings = select(m.Booking.__table__.c.id).where(
++        false() if lp else m.Booking.__table__.c.owner_user_id == principal.id).correlate(None)
+     quotes = select(m.Quote.__table__.c.id).where(m.Quote.__table__.c.task_id.in_(tasks)).correlate(None)
+     offers = select(m.QuoteSailingOffer.__table__.c.id).where(m.QuoteSailingOffer.__table__.c.quote_id.in_(quotes)).correlate(None)
+     rates = select(m.QuoteSailingRate.__table__.c.id).where(m.QuoteSailingRate.__table__.c.sailing_offer_id.in_(offers)).correlate(None)
+-    watches = select(m.QuoteWatch.__table__.c.id).where(m.QuoteWatch.__table__.c.task_id.in_(tasks)).correlate(None)
+-    snapshots = select(m.FeeSnapshot.__table__.c.id).where(or_(
+-        m.FeeSnapshot.__table__.c.quote_id.in_(quotes), m.FeeSnapshot.__table__.c.booking_id.in_(bookings))).correlate(None)
+-    yield m.QuoteTask, m.QuoteTask.owner_user_id == principal.id
+-    yield m.Booking, m.Booking.owner_user_id == principal.id
+-    for model in (m.QuoteTaskContainer, m.QuoteRun, m.QuoteWatch, m.Quote):
++    watches = select(m.QuoteWatch.__table__.c.id).where(m.QuoteWatch.__table__.c.task_id.in_(private_tasks)).correlate(None)
++    fee = m.FeeSnapshot.__table__.c
++    snapshots = select(fee.id).correlate(None)
++    if lp:
++        # Booking previews can also point at a quote. Keep only quote fees.
++        snapshots = snapshots.where(fee.quote_id.in_(quotes), fee.source_type == 'quote', fee.booking_id.is_(None))
++        yield m.Booking, false()
++        yield m.TaskPaymentAuthorization, false()
++    else:
++        snapshots = snapshots.where(or_(fee.quote_id.in_(quotes), fee.booking_id.in_(bookings)))
++        yield m.Booking, m.Booking.owner_user_id == principal.id
++        yield m.TaskPaymentAuthorization, or_(m.TaskPaymentAuthorization.task_id.in_(tasks), m.TaskPaymentAuthorization.booking_id.in_(bookings))
++    for model in (m.QuoteTaskContainer, m.QuoteRun, m.Quote):
+         yield model, model.task_id.in_(tasks)
+-    yield m.TaskPaymentAuthorization, or_(m.TaskPaymentAuthorization.task_id.in_(tasks), m.TaskPaymentAuthorization.booking_id.in_(bookings))
++    yield m.QuoteWatch, m.QuoteWatch.task_id.in_(private_tasks)
+     yield m.QuoteWatchRun, m.QuoteWatchRun.watch_id.in_(watches)
+     yield m.QuoteSailingOffer, m.QuoteSailingOffer.quote_id.in_(quotes)
+     yield m.QuoteSailingRate, m.QuoteSailingRate.sailing_offer_id.in_(offers)
+@@ -95,7 +133,11 @@
+ @event.listens_for(Session, 'do_orm_execute')
+ def _filter_owned_rows(state):
+     principal = current_principal()
+-    if principal is None or _UNSCOPED.get() or not (state.is_select or state.is_update or state.is_delete):
++    if principal is None or _UNSCOPED.get():
++        return
++    if principal.lp_shared_read and (state.is_insert or state.is_update or state.is_delete):
++        raise PermissionError('跨账号询价范围仅供查阅')
++    if not (state.is_select or state.is_update or state.is_delete):
+         return
+     _guard_request(state.session, principal)
+     cached = _OWNERSHIP_OPTIONS.get()
+@@ -124,6 +166,26 @@
+     db.info['owner_guard_transaction'] = transaction
+ 
+ 
++def _guard_lp_flush(db, principal, connection):
++    from app.models import Quote, QuoteRun, QuoteTask, QuoteTaskContainer, QuoteWatch, TaskPaymentAuthorization
++    if principal.lp_shared_read:
++        raise PermissionError('跨账号询价范围仅供查阅')
++    task_ids = set()
++    for row in db.new | db.dirty | db.deleted:
++        if isinstance(row, TaskPaymentAuthorization) or (isinstance(row, QuoteWatch) and row.enabled):
++            raise PermissionError('仅允许手动询价')
++        if isinstance(row, (QuoteTaskContainer, QuoteRun, Quote, QuoteWatch)):
++            if row not in db.new and inspect(row).attrs.task_id.history.has_changes():
++                raise PermissionError('不能变更所属任务')
++            task_ids.add(row.task_id)
++        elif isinstance(row, QuoteTask) and row not in db.new:
++            task_ids.add(row.id)
++    if task_ids:
++        own = _lp_tasks((principal.id,)).where(QuoteTask.__table__.c.id.in_(task_ids))
++        if set(connection.scalars(own)) != task_ids:
++            raise PermissionError('仅允许操作本人从 LP 提交的询价')
++
++
+ @event.listens_for(Session, 'before_flush')
+ def _stamp_ownership(db, flush_context, instances):
+     from app.models import AppUser, Booking, QuoteTask, QuoteWatch
+@@ -131,6 +193,8 @@
+     if principal and not _UNSCOPED.get():
+         _guard_request(db, principal)
+     connection = db.connection()
++    if principal and not _UNSCOPED.get() and principal.lp_quote_owner_ids is not None:
++        _guard_lp_flush(db, principal, connection)
+     for row in db.new:
+         if not isinstance(row, (QuoteTask, Booking)):
+             continue

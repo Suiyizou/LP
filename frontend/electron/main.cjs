@@ -9,7 +9,7 @@ function createWindow() {
     height: 920,
     minWidth: 1180,
     minHeight: 760,
-    title: "货代装箱体积规划系统",
+    title: "LogisticsPlus",
     backgroundColor: "#e9edf3",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

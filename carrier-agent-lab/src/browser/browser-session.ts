@@ -13,6 +13,7 @@ import { assertNavigableUrl, type NavigationPolicyOptions } from "./navigation-p
 import { SafeNetworkProxy } from "./safe-network-proxy.js";
 
 const MAX_SCREENSHOTS_PER_RUN = 12;
+const MAX_AGENT_SCREENSHOTS_PER_RUN = MAX_SCREENSHOTS_PER_RUN - 1;
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 
 export interface BrowserSessionOptions {
@@ -218,6 +219,26 @@ export class BrowserSession {
   }
 
   async screenshot(_label = "page"): Promise<ScreenshotArtifact> {
+    return this.captureScreenshot("浏览器页面截图");
+  }
+
+  async screenshotForAgent(_label = "page"): Promise<ScreenshotArtifact> {
+    if (this.screenshotCount >= MAX_AGENT_SCREENSHOTS_PER_RUN) {
+      throw new Error(
+        `Screenshot limit reached (${MAX_AGENT_SCREENSHOTS_PER_RUN} Agent screenshots plus 1 final screenshot per run)`,
+      );
+    }
+    return this.captureScreenshot("浏览器页面截图");
+  }
+
+  async captureFinalScreenshot(): Promise<ScreenshotArtifact> {
+    // The Agent tool is capped one slot below the run limit, so the executor
+    // can always preserve the last official page without depending on model
+    // behaviour. This captures the existing page and performs no navigation.
+    return this.captureScreenshot("最终浏览器页面截图");
+  }
+
+  private async captureScreenshot(label: string): Promise<ScreenshotArtifact> {
     if (this.screenshotCount >= MAX_SCREENSHOTS_PER_RUN) {
       throw new Error(`Screenshot limit reached (${MAX_SCREENSHOTS_PER_RUN} per run)`);
     }
@@ -226,7 +247,6 @@ export class BrowserSession {
     // Do not use a model-provided label in a filename. It can contain a booking
     // reference and would then leak through the public artifact identifier.
     const artifactId = `${randomUUID()}.jpg`;
-    const label = "浏览器页面截图";
     const path = join(this.options.artifactDir, artifactId);
     const buffer = await page.screenshot({ path, type: "jpeg", quality: 82, fullPage: false });
     if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {
@@ -273,6 +293,43 @@ export class BrowserSession {
     } catch {
       return false;
     }
+  }
+
+  resolveObservedEvidenceSource(
+    rawUrl: string,
+    method: "DOM" | "VISION" | "HYBRID",
+    value: string,
+  ): string | null {
+    try {
+      const claimedUrl = canonicalEvidenceUrl(rawUrl);
+      if (this.visitedUrls.has(claimedUrl) && this.evidenceWasObserved(claimedUrl, method, value)) {
+        return claimedUrl;
+      }
+
+      const claimedOrigin = new URL(claimedUrl).origin.toLowerCase();
+      for (const visitedUrl of this.visitedUrls) {
+        const sameOrigin = new URL(visitedUrl).origin.toLowerCase() === claimedOrigin;
+        const approvedCarrierRedirect = this.options.navigation.mode === "official-only"
+          && this.isApprovedOfficialHost(new URL(claimedUrl).hostname)
+          && this.isApprovedOfficialHost(new URL(visitedUrl).hostname);
+        if (!sameOrigin && !approvedCarrierRedirect) continue;
+        if (this.evidenceWasObserved(visitedUrl, method, value)) return visitedUrl;
+      }
+      // Carrier SPAs can move between approved subdomains. Normalize only to
+      // an actually visited carrier URL where the declared method observed the
+      // claim; an unrelated or unapproved model-authored source stays invalid.
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private isApprovedOfficialHost(hostname: string): boolean {
+    const normalized = hostname.toLowerCase().replace(/\.$/, "");
+    return (this.options.navigation.allowedHosts ?? []).some((rawHost) => {
+      const allowed = rawHost.toLowerCase().replace(/\.$/, "");
+      return normalized === allowed || normalized.endsWith(`.${allowed}`);
+    });
   }
 
   blockingReasonFor(rawUrl: string): PageSnapshot["blockingReason"] {
@@ -440,7 +497,8 @@ function detectBlockingReason(
     return "SECURITY_CHECK";
   }
   if (/page request is unrecognized|request (?:was )?rejected|incident id/i.test(content)) return "REQUEST_REJECTED";
-  if (/\b(?:404\s+)?page not found\b|\b404\s+not\s+found\b|\b(?:gateway|request|connection|operation)\s+timed?\s*out\b|\btimeout\b|service unavailable|internal server error|bad gateway/i.test(content)) {
+  if (/\b(?:404\s+)?page not found\b|\b404\s+not\s+found\b|\b(?:gateway|request|connection|operation)\s+timed?\s*out\b|\btimeout\b|service unavailable|internal server error|bad gateway/i.test(content)
+    || /(?:页面|网页)(?:未找到|不存在|无法访问)|(?:未找到|找不到).{0,20}(?:页面|网页)|您访问的(?:页面|网页).{0,20}(?:不存在|未找到)|404(?:错误|页面)/u.test(content)) {
     return "REQUEST_REJECTED";
   }
   if (!text.trim() && elementCount === 0) return "EMPTY_PAGE";

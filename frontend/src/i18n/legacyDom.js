@@ -5,26 +5,34 @@ const textSource = new WeakMap();
 const attrSource = new WeakMap();
 const translatableAttrs = ["placeholder", "title", "aria-label", "alt"];
 
-function hasChinese(text) {
-  return /[\u3400-\u9fff]/.test(String(text || ""));
-}
-
 function shouldSkipNode(node) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   return Boolean(element?.closest?.("[data-i18n-ignore], script, style, code, pre"));
 }
 
+function nextLegacyValue(value, previous, locale) {
+  // Vue may update an existing text/attribute node without replacing it. Only
+  // reuse a cached source while the live value is our own last rendered value.
+  // This also handles numeric and already-localized application updates.
+  const unchanged = previous && value === previous.rendered;
+  const source = unchanged ? previous.source : value;
+  const rendered = locale === "zh-CN"
+    ? (unchanged && previous.translated ? source : value)
+    : translateLegacyText(source, locale);
+  return { source, rendered, translated: rendered !== source };
+}
+
 function translateTextNode(node, locale) {
-  if (!node.nodeValue || !node.nodeValue.trim() || shouldSkipNode(node)) return;
-  if (locale === "zh-CN") {
-    if (textSource.has(node)) node.nodeValue = textSource.get(node);
-    else textSource.set(node, node.nodeValue);
+  if (shouldSkipNode(node)) return;
+  const value = node.nodeValue;
+  if (!value || !value.trim()) {
+    textSource.delete(node);
     return;
   }
-  if (hasChinese(node.nodeValue)) textSource.set(node, node.nodeValue);
-  const source = textSource.get(node) || node.nodeValue;
-  const translated = translateLegacyText(source, locale);
-  if (translated !== node.nodeValue) node.nodeValue = translated;
+  const next = nextLegacyValue(value, textSource.get(node), locale);
+  textSource.set(node, next);
+  // Avoid re-queuing our MutationObserver when there is no actual change.
+  if (next.rendered !== value) node.nodeValue = next.rendered;
 }
 
 function translateElementAttrs(element, locale) {
@@ -36,16 +44,13 @@ function translateElementAttrs(element, locale) {
   }
   translatableAttrs.forEach((attr) => {
     const value = element.getAttribute(attr);
-    if (!value) return;
-    if (locale === "zh-CN") {
-      if (sources[attr]) element.setAttribute(attr, sources[attr]);
-      else sources[attr] = value;
+    if (!value) {
+      delete sources[attr];
       return;
     }
-    if (hasChinese(value)) sources[attr] = value;
-    const source = sources[attr] || value;
-    const translated = translateLegacyText(source, locale);
-    if (translated !== value) element.setAttribute(attr, translated);
+    const next = nextLegacyValue(value, sources[attr], locale);
+    sources[attr] = next;
+    if (next.rendered !== value) element.setAttribute(attr, next.rendered);
   });
 }
 

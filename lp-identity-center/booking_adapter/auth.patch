@@ -1,0 +1,30 @@
+--- a/app/security/auth.py
++++ b/app/security/auth.py
+@@ -94,13 +94,16 @@
+             return await platform_ui(request, call_next)
+         if path in PUBLIC_PATHS or any(path.startswith(p) for p in PUBLIC_PREFIXES):
+             return await call_next(request)
+-        parsed = _session_details(request.cookies.get(COOKIE_NAME))
++        # Only the in-process Booking adapter can populate this ASGI scope.
++        lp = request.scope.get("booking.lp_binding")
++        parsed = lp[:3] if lp is not None else _session_details(request.cookies.get(COOKIE_NAME))
+         if parsed:
+             from app.db import SessionLocal
+             with SessionLocal() as db:
+                 user = db.get(AppUser, parsed[0])
+                 if not (user and not getattr(user, "platform_owner", None) and user.enabled and not user.deletion_requested
+-                        and user.username == parsed[1] and user.session_version == parsed[2]):
++                        and user.username == parsed[1] and user.session_version == parsed[2]
++                        and (lp is None or user.role == lp[3])):
+                     user = None
+                 principal = Principal(user.id, user.username, user.role) if user else None
+             if principal:
+@@ -115,6 +118,8 @@
+                     return _forbidden(request)
+                 with principal_scope(principal):
+                     return await call_next(request)
++        if lp is not None:
++            return _forbidden(request)
+         if request.headers.get("HX-Request"):
+             resp = RedirectResponse("/login", status_code=303)
+             resp.headers["HX-Redirect"] = "/login"

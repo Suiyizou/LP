@@ -4,7 +4,7 @@
       <RouterLink class="customer-access-brand" :to="roleHomePath">
         <img src="/favicon.svg" alt="" />
         <span>
-          <strong>DrewesLogistics</strong>
+          <strong>LogisticsPlus</strong>
           <small>{{ t("customers.productLine") }}</small>
         </span>
       </RouterLink>
@@ -29,7 +29,7 @@
       </div>
     </header>
 
-    <p v-if="pageMessage" class="customer-access-message" :class="{ 'is-error': messageIsError }" role="status">
+    <p v-if="pageMessage" class="customer-access-message" :class="{ 'is-error': messageIsError, 'is-warning': messageIsWarning }" role="status">
       {{ pageMessage }}
     </p>
 
@@ -41,10 +41,14 @@
       </button>
     </div>
 
-    <div v-if="refreshTrackingResponse" class="shipment-response-toast" :class="{ 'is-error': !refreshTrackingResponse.ok, 'is-success': refreshTrackingResponse.ok }" role="status">
+    <div v-if="refreshTrackingResponse" class="shipment-response-toast" :class="{ 'is-error': !refreshTrackingResponse.ok, 'is-warning': refreshTrackingResponse.warning, 'is-success': refreshTrackingResponse.ok && !refreshTrackingResponse.warning }" role="status">
       <button type="button" class="shipment-response-close" @click="refreshTrackingResponse = null" aria-label="Close">×</button>
       <div class="shipment-response-title">
-        {{ refreshTrackingResponse.ok ? t("customers.updateTrackingSuccessToast") : t("customers.updateTrackingErrorToast") }}
+        {{ refreshTrackingResponse.warning
+          ? t("customers.updateTrackingWarningToast")
+          : refreshTrackingResponse.ok
+            ? t("customers.updateTrackingSuccessToast")
+            : t("customers.updateTrackingErrorToast") }}
       </div>
       <div class="shipment-response-body">
         <div><span>{{ t("customers.updateTrackingStatusCode") }}</span><b>{{ refreshTrackingResponse.status }}</b></div>
@@ -58,23 +62,31 @@
     <section class="workspace-layout">
       <aside class="workspace-sidebar">
         <nav class="sidebar-nav">
-          <button v-if="isManager" :class="{ active: menuItem === 'overview' }" @click="navigateTo('overview')">
+          <button v-if="isManager" :class="{ active: !schedulesActive && menuItem === 'overview' }" @click="navigateTo('overview')">
             <el-icon><DataBoard /></el-icon><span>{{ t("customers.overview") }}</span>
           </button>
-          <button :class="{ active: menuItem === 'customers' }" @click="navigateTo('customers')">
+          <button :class="{ active: !schedulesActive && menuItem === 'customers' }" @click="navigateTo('customers')">
             <el-icon><User /></el-icon><span>{{ t("customers.tabCustomerManagement") }}</span>
           </button>
-          <button v-if="isManager || isOverseaAgent" :class="{ active: menuItem === 'handover' }" @click="navigateTo('handover')">
+          <button v-if="isManager || isOverseaAgent" :class="{ active: !schedulesActive && menuItem === 'handover' }" @click="navigateTo('handover')">
             <el-icon><Operation /></el-icon><span>{{ isOverseaAgent ? t("customers.businessTransfer") : t("customers.businessHandover") }}</span>
           </button>
-          <button :class="{ active: menuItem === 'shipments' }" @click="navigateTo('shipments')">
+          <button :class="{ active: !schedulesActive && menuItem === 'shipments' }" @click="navigateTo('shipments')">
             <el-icon><Document /></el-icon><span>{{ isOverseaAgent ? t("customers.shipmentOverview") : t("customers.tabShipmentManagement") }}</span>
           </button>
-          <button v-if="isManager" :class="{ active: menuItem === 'carrier-agent' }" @click="navigateTo('carrier-agent')">
+          <button v-if="isManager" :class="{ active: !schedulesActive && menuItem === 'carrier-agent' }" @click="navigateTo('carrier-agent')">
             <el-icon><ChatDotRound /></el-icon><span>{{ t("carrierAgent.pageTitle") }}</span>
           </button>
-          <button v-if="isManager" :class="{ active: menuItem === 'agents' }" @click="navigateTo('agents')">
+          <button v-if="isManager" :class="{ active: !schedulesActive && menuItem === 'agents' }" @click="navigateTo('agents')">
             <el-icon><UserFilled /></el-icon><span>{{ t("customers.overseaAgentManagement") }}</span>
+          </button>
+          <button
+            type="button"
+            :class="{ active: schedulesActive }"
+            :aria-current="schedulesActive ? 'page' : undefined"
+            @click="navigateTo('schedules')"
+          >
+            <el-icon><Ship /></el-icon><span>{{ t("landing.capabilities.schedules.title") }}</span>
           </button>
         </nav>
         <button type="button" class="sidebar-profile-card" @click="openPersonalProfile">
@@ -90,7 +102,7 @@
       <div class="workspace-main">
         <div
           v-if="agentVisited"
-          v-show="menuItem === 'carrier-agent'"
+          v-show="!schedulesActive && menuItem === 'carrier-agent'"
           key="carrier-agent"
           class="workspace-view workspace-view--agent"
         >
@@ -103,8 +115,11 @@
           />
         </div>
         <transition name="fade" mode="out-in" appear @after-enter="handleWorkspaceViewEntered">
+        <div v-if="schedulesActive" key="schedules" class="workspace-view">
+          <SailingSchedulesPage embedded />
+        </div>
         <!-- CUSTOMER MANAGEMENT -->
-        <div v-if="menuItem === 'overview'" key="overview" class="workspace-view">
+        <div v-else-if="menuItem === 'overview'" key="overview" class="workspace-view">
           <div class="list-page list-page-full business-overview" v-loading="loadingOverviewMetrics">
             <div class="list-page-header business-overview-header">
               <div>
@@ -1215,7 +1230,7 @@
                       </div>
                       <el-alert
                         v-if="batchTrackProgress.stopReason === 'CIRCUIT_BREAKER'"
-                        type="error"
+                        type="warning"
                         show-icon
                         :closable="false"
                         :title="t('customers.batchTrackCircuitOpened', {
@@ -1228,7 +1243,7 @@
                         v-else-if="batchTrackProgress.status === 'PAUSED'"
                         type="warning"
                         :closable="false"
-                        :title="t('customers.batchTrackPaused')"
+                        :title="batchTrackProgress.stopMessage || t('customers.batchTrackPaused')"
                       />
                       <el-alert
                         v-else-if="batchTrackProgress.nextAttemptAt"
@@ -1245,7 +1260,7 @@
                             v-if="batchTrackProblemResults.length"
                             text
                             size="small"
-                            type="danger"
+                            :type="batchTrackHasFailures ? 'danger' : 'warning'"
                             @click="batchTrackProblemsOnly = !batchTrackProblemsOnly"
                           >{{ batchTrackProblemsOnly ? t("customers.showAllTasks") : t("customers.showProblemTasks") }}</el-button>
                         </div>
@@ -1254,7 +1269,7 @@
                             <span class="batch-track-result-index">{{ r.index }}</span>
                             <b>{{ r.number }}</b>
                             <el-tag v-if="r.carrier" size="small" effect="plain" type="info">{{ r.carrier }}</el-tag>
-                            <el-tag v-if="r.errorCode" size="small" effect="plain" type="danger">{{ r.errorCode }}</el-tag>
+                            <el-tag v-if="r.errorCode" size="small" effect="plain" :type="r.status === 'failed' ? 'danger' : 'warning'">{{ r.errorCode }}</el-tag>
                             <el-tag v-if="!r.manualOnly" size="small" effect="light" :type="batchStageTagType(batchMainStageStatus(r))">
                               {{ t("customers.mainQueryStage") }} · {{ batchStageStatusLabel(batchMainStageStatus(r)) }}
                             </el-tag>
@@ -1283,6 +1298,7 @@
                           <details
                             v-if="batchDiagnosticText(r)"
                             class="batch-track-error-details"
+                            :class="`is-${r.status}`"
                             :open="['failed', 'partial'].includes(r.status)"
                           >
                             <summary>{{ t("customers.fullErrorDetails") }}</summary>
@@ -1452,6 +1468,13 @@
                     </el-button>
                   </div>
                 </el-form>
+                <ShipmentInlandTrackingEditor
+                  :shipment-id="selectedShipmentId"
+                  :links="selectedShipment?.inlandTrackingLinks || selectedShipment?.snapshot?.inlandTrackingLinks || []"
+                  :disabled="!isManager || loadingShipmentDetail || savingShipment || refreshingShipment || deletingShipment || !selectedShipment"
+                  @saved="onInlandTrackingSaved"
+                  @error="showError($event, 'customers.inlandTrackingSaveFailed')"
+                />
               </section>
             </el-card>
 
@@ -2656,6 +2679,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import "element-plus/es/components/message-box/style/css";
 import { init as initEChart, use as useECharts } from "echarts/core";
@@ -2663,6 +2687,7 @@ import { BarChart, LineChart, PieChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TitleComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import LanguageSwitcher from "./LanguageSwitcher.vue";
+import ShipmentInlandTrackingEditor from "./ShipmentInlandTrackingEditor.vue";
 import { currentLocale } from "../i18n";
 import {
   batchUpdateBusinessShipmentFields,
@@ -2751,13 +2776,16 @@ useECharts([
 ]);
 
 const CarrierAgentPage = defineAsyncComponent(() => import("./CarrierAgentPage.vue"));
+const SailingSchedulesPage = defineAsyncComponent(() => import("./SailingSchedulesPage.vue"));
 
 const props = defineProps({
   currentUser: { type: Object, default: null },
-  announcementCount: { type: Number, default: 0 }
+  announcementCount: { type: Number, default: 0 },
+  schedulesActive: { type: Boolean, default: false }
 });
 const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 const { t } = useI18n();
+const router = useRouter();
 const isManager = computed(() => ["BUSINESS", "ADMIN"].includes(props.currentUser?.role));
 const isOverseaAgent = computed(() => props.currentUser?.role === "OVERSEA_AGENT");
 const canRequestBusinessHandover = computed(() => props.currentUser?.role === "BUSINESS");
@@ -2960,6 +2988,7 @@ const publishingShipmentId = ref("");
 const publishingAllShipments = ref(false);
 const pageMessage = ref("");
 const messageIsError = ref(false);
+const messageIsWarning = ref(false);
 const bindMode = ref("reference");
 const createForm = reactive({
   displayName: "",
@@ -3022,6 +3051,9 @@ const batchTrackItems = computed(() =>
 );
 const batchTrackProblemResults = computed(() =>
   batchTrackResults.value.filter((item) => ["failed", "partial"].includes(item.status))
+);
+const batchTrackHasFailures = computed(() =>
+  batchTrackResults.value.some((item) => item.status === "failed")
 );
 const visibleBatchTrackResults = computed(() =>
   batchTrackProblemsOnly.value ? batchTrackProblemResults.value : batchTrackResults.value
@@ -3270,11 +3302,11 @@ const refreshIssueCount = computed(() => shipmentRefreshIssueTotal.value);
 const displayedAvailableShipments = computed(() => availableShipments.value);
 const canStartShipmentExcelImport = computed(() =>
   !shipmentExcelImporting.value
+  && !!shipmentExcelCustomerId.value
   && shipmentExcelImportResults.value.length === 0
   && shipmentExcelImportPreview.value.valid > 0
   && shipmentExcelImportPreview.value.invalid === 0
   && shipmentExcelImportPreview.value.globalErrors.length === 0
-  && !!shipmentExcelCustomerId.value
 );
 
 const selectedShipment = computed(() => {
@@ -3346,8 +3378,22 @@ function shipmentBusinessState(shipment) {
   if (["COMPLETED", "UPDATE_FAILED", "MANUAL_REQUIRED", "TODAY_UPDATED", "TODAY_PENDING"].includes(provided)) {
     return provided;
   }
-  const trackingStatus = String(shipment?.trackingStatus || "").replaceAll("_", " ").toUpperCase();
-  if (trackingStatus.includes("EMPTY RETURNED")) return "COMPLETED";
+  const trackingStatus = String(shipment?.trackingStatus || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, " ");
+  if ([
+    "COMPLETED",
+    "BUSINESS COMPLETED",
+    "BUSINESS CLOSED",
+    "CLOSED",
+    "\u4e1a\u52a1\u7ed3\u675f",
+    "\u4e1a\u52a1\u5b8c\u6210",
+    "\u5df2\u7ed3\u675f",
+    "\u5df2\u5b8c\u6210",
+  ].includes(trackingStatus)) {
+    return "COMPLETED";
+  }
   if (hasRefreshIssue(shipment)) return "UPDATE_FAILED";
   if (shipment?.hasValidTracking === false
       || String(shipment?.sourceChannel || "").toUpperCase() === "IMPORTED_MANUAL"
@@ -3602,8 +3648,8 @@ watch(handoverEligibleCustomers, (items) => {
   overseaTransferCustomerIds.value = overseaTransferCustomerIds.value.filter((id) => ids.has(id));
 });
 
-watch(menuItem, (item) => {
-  if (item === "overview") {
+watch([menuItem, () => props.schedulesActive], ([item, showingSchedules]) => {
+  if (!showingSchedules && item === "overview") {
     void initializeOverviewCharts();
   } else {
     disposeOverviewCharts();
@@ -3619,7 +3665,7 @@ watch(
     prefersReducedMotion
   ],
   () => {
-    if (menuItem.value === "overview") {
+    if (!props.schedulesActive && menuItem.value === "overview") {
       void nextTick().then(renderOverviewCharts);
     }
   },
@@ -3687,6 +3733,11 @@ onUnmounted(() => {
 });
 
 function navigateTo(item) {
+  if (item === "schedules") {
+    void router.push({ name: "workspace-schedules", query: { panel: "customers" } });
+    return;
+  }
+  if (props.schedulesActive) void router.push({ name: "customers" });
   if (item === "batch-tracking") {
     menuItem.value = "shipments";
     subView.value = "list";
@@ -3741,7 +3792,7 @@ async function loadMenuData(item, preferredCustomerId = "") {
 }
 
 function handleWorkspaceViewEntered() {
-  if (menuItem.value === "overview") void initializeOverviewCharts();
+  if (!props.schedulesActive && menuItem.value === "overview") void initializeOverviewCharts();
 }
 
 function pageSlice(items, page, pageSize) {
@@ -5061,6 +5112,7 @@ async function startBatchTrack() {
       scheduleBatchTrackPoll(task.taskId, 800);
     }
   } catch (error) {
+    markApiErrorHandled(error);
     batchTrackRunning.value = false;
     batchTrackCancelRequested.value = false;
     batchTrackResults.value = [{
@@ -5148,6 +5200,7 @@ async function startShipmentRefreshTask(
     scheduleBatchTrackPoll(task.taskId, 800);
     return task;
   } catch (error) {
+    markApiErrorHandled(error);
     batchTrackRunning.value = false;
     batchTrackResults.value = [{
       index: 1,
@@ -5195,6 +5248,7 @@ async function cancelBatchTrack() {
     applyBatchTrackTask(await cancelShipmentBatchTask(batchTrackTaskId.value));
     scheduleBatchTrackPoll(batchTrackTaskId.value, 500);
   } catch (error) {
+    markApiErrorHandled(error);
     batchTrackCancelRequested.value = false;
     batchTrackResults.value.unshift({
       index: 0,
@@ -5334,7 +5388,7 @@ function applyBatchTrackTask(task) {
       mainError: item.mainError || "",
       mainErrorCode: item.mainErrorCode || "",
       status: stopped ? "stopped" : itemStatus.toLowerCase(),
-      message: batchTrackItemMessage(item, status, task.stopReason),
+      message: batchTrackItemMessage(item, task),
       errorCode: item.errorCode || [...new Set(subtaskErrorCodes)].join(", "),
       attempts: Number(item.attempts || 0),
       proxyAttempts: Number(item.proxyAttempts || Math.max(
@@ -5363,19 +5417,60 @@ function applyBatchTrackTask(task) {
   }
 }
 
-function batchTrackItemMessage(item, taskStatus = "", stopReason = "") {
+function batchFailureAdvice(errorCode) {
+  const code = String(errorCode || "").toUpperCase();
+  if (/RATE_LIMIT|BLOCKED|HTTP_429/.test(code)) return t("customers.trackFailureAdviceRateLimited");
+  if (/INVALID|FORMAT|HTTP_400/.test(code)) return t("customers.trackFailureAdviceInvalidReference");
+  if (/UPSTREAM_EMPTY|NOT_FOUND|HTTP_404/.test(code)) return t("customers.trackFailureAdviceNoData");
+  if (/PROXY/.test(code)) return t("customers.trackFailureAdviceProxy");
+  if (/DATADOME|SESSION/.test(code)) return t("customers.trackFailureAdviceSession");
+  if (/UNAVAILABLE|TIMEOUT|HTTP_5|ADAPTER|QUEUE/.test(code)) {
+    return t("customers.trackFailureAdviceUnavailable");
+  }
+  return t("customers.trackFailureAdviceGeneric");
+}
+
+function batchFailureDiagnostics(item) {
+  const details = item?.errorDetails && typeof item.errorDetails === "object"
+    ? item.errorDetails
+    : {};
+  const values = [
+    Number(item?.attempts || 0) > 0
+      ? t("customers.trackFailureMainAttempts", { count: Number(item.attempts) })
+      : "",
+    Number(item?.proxyAttempts || 0) > 0
+      ? t("customers.trackFailureProxyAttempts", { count: Number(item.proxyAttempts) })
+      : "",
+    details.route ? t("customers.trackFailureRoute", { route: details.route }) : "",
+    details.upstreamStatus
+      ? t("customers.trackFailureUpstreamStatus", { status: details.upstreamStatus })
+      : "",
+    Number(details.retryAfterMs || 0) > 0
+      ? t("customers.trackFailureRetryAfter", {
+          minutes: Math.max(1, Math.ceil(Number(details.retryAfterMs) / 60000))
+        })
+      : ""
+  ].filter(Boolean);
+  return values.join(t("customers.trackFailureDiagnosticSeparator"));
+}
+
+function batchTrackItemMessage(item, task = {}) {
   const status = String(item.status || "PENDING").toUpperCase();
+  const taskStatus = String(task?.status || "").toUpperCase();
+  const stopReason = String(task?.stopReason || "").toUpperCase();
   if (item.mainCacheStale) {
     return t("customers.trackStaleFallback", {
       time: item.mainFetchedAt ? formatDateTime(item.mainFetchedAt) : "-"
     });
   }
   if (status === "RETRY_WAIT") return t("customers.batchTrackRetryItem");
-  if (item.error) return item.error;
-  if (String(stopReason || "").toUpperCase() === "CIRCUIT_BREAKER"
+  if (stopReason === "CIRCUIT_BREAKER"
       && taskStatus === "PAUSED"
       && ["PENDING", "RUNNING"].includes(status)) {
-    return t("customers.batchTrackCircuitSkipped");
+    return t("customers.batchTrackCircuitSkippedDetailed", {
+      count: Number(task?.circuitFailureCount || 0),
+      code: task?.circuitErrorCode || "-"
+    });
   }
   if (taskStatus === "STOPPED" && ["PENDING", "RUNNING"].includes(status)) return t("customers.trackStopped");
   if (status === "SUCCEEDED" && item.source === "AUTO_PROXY") {
@@ -5386,6 +5481,12 @@ function batchTrackItemMessage(item, taskStatus = "", stopReason = "") {
   }
   if (status === "SUCCEEDED") return t("customers.trackSucceeded");
   if (status === "PARTIAL") {
+    if (item.errorCode === "POST_PROCESSING_FAILED") {
+      return t("customers.trackPostProcessingFailed", {
+        stage: item.errorDetails?.stage || "CUSTOMER_BINDING_OR_PUBLICATION",
+        reason: item.error || t("customers.trackFailed")
+      });
+    }
     const details = [...new Set((item.subtasks || [])
       .filter((subtask) => String(subtask.status || "").toUpperCase() === "FAILED")
       .map((subtask) => subtask.error)
@@ -5394,7 +5495,16 @@ function batchTrackItemMessage(item, taskStatus = "", stopReason = "") {
     return details.join("; ") || t("customers.trackPartial");
   }
   if (status === "MANUAL") return t("customers.trackManualPlaceholder");
-  if (status === "FAILED") return t("customers.trackFailed");
+  if (status === "FAILED") {
+    const code = item.mainErrorCode || item.errorCode || "TRACKING_FAILED";
+    return t("customers.trackFailureDetailed", {
+      code,
+      reason: item.mainError || item.error || t("customers.trackFailed"),
+      diagnostics: batchFailureDiagnostics(item) || t("customers.trackFailureNoDiagnostics"),
+      advice: batchFailureAdvice(code)
+    });
+  }
+  if (item.error) return item.error;
   if (status === "RUNNING") return t("customers.trackRunning");
   return t("customers.trackPending");
 }
@@ -5451,6 +5561,7 @@ async function pollBatchTrackTask(taskId) {
     applyBatchTrackTask(task);
     if (batchTrackRunning.value) scheduleBatchTrackPoll(taskId);
   } catch (error) {
+    markApiErrorHandled(error);
     if (error?.status === 404 || error?.status === 403) {
       forgetBatchTrackTask();
       batchTrackTaskId.value = "";
@@ -6391,7 +6502,7 @@ function resetShipmentCreateForm() {
 }
 
 function closeShipmentCreateDialog() {
-  if (creatingShipment.value) return;
+  if (creatingShipment.value || !shipmentCreateCustomerId.value) return;
   shipmentCreateDialogOpen.value = false;
   resetShipmentCreateForm();
 }
@@ -6661,6 +6772,16 @@ async function saveShipmentDetail() {
   }
 }
 
+function onInlandTrackingSaved({ shipmentId, links }) {
+  const records = [...availableShipments.value, ...shipments.value, detailShipmentSnapshot.value];
+  for (const shipment of records) {
+    if (shipment?.shipmentId !== shipmentId) continue;
+    shipment.inlandTrackingLinks = links;
+    if (shipment.snapshot) shipment.snapshot.inlandTrackingLinks = links;
+  }
+  showSuccess("customers.inlandTrackingSaved");
+}
+
 async function refreshShipmentFromCarrier() {
   const shipment = activeDetailShipment.value;
   const preferredReference = preferredTrackingReference(shipment);
@@ -6690,6 +6811,8 @@ async function refreshShipmentFromCarrier() {
     });
     const data = await resp.json().catch(() => ({}));
     const snapshot = data?.snapshot;
+    const refreshWarning = resp.ok
+      && (data?.cacheSource === "MYSQL_STALE" || Boolean(data?.warning));
     const hasDetails = Boolean(
       snapshot?.containers?.length ||
       snapshot?.route?.length ||
@@ -6702,6 +6825,7 @@ async function refreshShipmentFromCarrier() {
     refreshTrackingResponse.value = {
       status: resp.status,
       ok: resp.ok,
+      warning: refreshWarning,
       code: data?.code || data?.diagnostic?.code || (resp.ok ? "SUCCESS" : data?.error) || "-",
       message:
         data?.warning || data?.diagnostic?.code === "UPSTREAM_EMPTY"
@@ -6716,9 +6840,6 @@ async function refreshShipmentFromCarrier() {
       hasDetails
     };
     if (!resp.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
-    if (data?.cacheSource === "MYSQL_STALE" || data?.warning) {
-      throw new Error(data?.warning || t("customers.refreshFailed"));
-    }
     refreshTrackingStatus.value = t("customers.updateTrackingSaving");
     await loadAvailableShipments();
     await loadShipmentDetailSnapshot();
@@ -6735,7 +6856,8 @@ async function refreshShipmentFromCarrier() {
       });
     }
     refreshTrackingStatus.value = t("customers.updateTrackingComplete");
-    showSuccess("customers.refreshSuccess");
+    if (refreshWarning) showWarning("customers.refreshReturnedNoData");
+    else showSuccess("customers.refreshSuccess");
   } catch (error) {
     if (error?.name === "AbortError") {
       refreshTrackingStatus.value = t("customers.updateTrackingCancelled");
@@ -6759,7 +6881,7 @@ function cancelRefreshShipment() {
 function showInfo(key) {
   pageMessage.value = t(key);
   messageIsError.value = false;
-  clearPageMessage();
+  messageIsWarning.value = false;
 }
 
 async function removeShipment() {
@@ -6897,11 +7019,12 @@ async function updateShipmentTracking(row) {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
-    if (data?.cacheSource === "MYSQL_STALE" || data?.warning) {
-      throw new Error(data?.warning || t("customers.refreshFailed"));
-    }
     await loadAvailableShipments();
-    showSuccess("customers.refreshSuccess");
+    if (data?.cacheSource === "MYSQL_STALE" || data?.warning) {
+      showWarning("customers.refreshReturnedNoData");
+    } else {
+      showSuccess("customers.refreshSuccess");
+    }
   } catch (error) {
     showError(error, "customers.refreshFailed");
   } finally {
@@ -7342,6 +7465,13 @@ function formatDate(value) {
 function clearMessage() {
   pageMessage.value = "";
   messageIsError.value = false;
+  messageIsWarning.value = false;
+}
+
+function showWarning(key, params) {
+  pageMessage.value = t(key, params);
+  messageIsError.value = false;
+  messageIsWarning.value = true;
 }
 
 function showSuccess(key, params) {
@@ -7368,6 +7498,7 @@ function showError(error, fallbackKey) {
     pageMessage.value = message || t(fallbackKey);
   }
   messageIsError.value = true;
+  messageIsWarning.value = false;
 }
 </script>
 
@@ -7447,6 +7578,11 @@ function showError(error, fallbackKey) {
   color: #a63142;
   background: #fff3f5;
 }
+.customer-access-message.is-warning {
+  border-color: #f2d38a;
+  color: #7a5200;
+  background: #fff9e8;
+}
 
 /* ---- Shipment updating overlay ---- */
 .shipment-updating-overlay {
@@ -7497,6 +7633,9 @@ function showError(error, fallbackKey) {
 }
 .shipment-response-toast.is-success {
   border-left-color: #16a34a;
+}
+.shipment-response-toast.is-warning {
+  border-left-color: #d99000;
 }
 .shipment-response-close {
   position: absolute;
@@ -8166,10 +8305,14 @@ function showError(error, fallbackKey) {
   background: #f1fbf6;
 }
 
-.batch-track-result-row.partial,
 .batch-track-result-row.failed {
   border-left: 3px solid #ef4444;
   background: #fff3f5;
+}
+
+.batch-track-result-row.partial {
+  border-left: 3px solid #f59e0b;
+  background: #fffbeb;
 }
 
 .batch-track-result-row.stopped {
@@ -11460,6 +11603,20 @@ button:disabled {
   font: 11px/1.55 "SFMono-Regular", "Menlo", "Consolas", monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.batch-track-error-details.is-partial {
+  border-color: #f6d58b;
+  background: #fffdf5;
+}
+
+.batch-track-error-details.is-partial summary {
+  color: #8a5a00;
+}
+
+.batch-track-error-details.is-partial pre {
+  border-top-color: #f6d58b;
+  color: #6f4b08;
 }
 
 .batch-track-subtask-list {

@@ -4,7 +4,7 @@
       <RouterLink class="agent-brand" to="/workbenches" :aria-label="t('carrierAgent.back')">
         <span class="agent-brand-mark">AI</span>
         <span>
-          <strong>DrewesLogistics</strong>
+          <strong>LogisticsPlus</strong>
           <small>{{ t("carrierAgent.productLine") }}</small>
         </span>
       </RouterLink>
@@ -162,6 +162,7 @@
                     <div class="agent-audit-title">
                       <span>{{ event.kindLabel }}</span>
                       <small v-if="event.turnLabel">{{ event.turnLabel }}</small>
+                      <small v-if="event.stageLabel" class="agent-audit-stage">{{ event.stageLabel }}</small>
                       <strong>{{ event.title }}</strong>
                     </div>
                     <div class="agent-audit-meta">
@@ -173,6 +174,19 @@
                   <div v-if="event.summary" class="agent-audit-summary">
                     <strong v-if="event.hasDecisionSummary">{{ t("carrierAgent.auditDecision") }}</strong>
                     <p>{{ event.summary }}</p>
+                  </div>
+
+                  <dl v-if="event.reasoningSteps.length" class="agent-audit-reasoning">
+                    <div v-for="step in event.reasoningSteps" :key="step.key" :data-step="step.key">
+                      <dt>{{ step.label }}</dt>
+                      <dd>{{ step.value }}</dd>
+                    </div>
+                  </dl>
+
+                  <div v-if="event.retry" class="agent-audit-retry" :data-retry="event.retry.willRetry ? 'yes' : 'no'">
+                    <strong>{{ t("carrierAgent.auditRetryPlan") }}</strong>
+                    <span>{{ event.retry.summary }}</span>
+                    <small v-if="event.retry.detail">{{ event.retry.detail }}</small>
                   </div>
 
                   <dl v-if="event.tool || event.callId" class="agent-audit-tool">
@@ -366,6 +380,7 @@ const PRIVATE_EVENT_PATTERN = /chain[\s_.-]*of[\s_.-]*thought|hidden[\s_.-]*reas
 const SENSITIVE_KEY_PATTERN = /password|passwd|passcode|secret|token|authorization|cookie|session|credential|api[\s_.-]*key|captcha|otp|email|phone|address/i;
 const REFERENCE_KEY_PATTERN = /reference|booking|bill[\s_.-]*of[\s_.-]*lading|container|(?:^|[_.-])b\/?l(?:$|[_.-])|tracking[\s_.-]*(?:number|no)/i;
 const BASE64_PAYLOAD_PATTERN = /[A-Za-z0-9+/]{240,}={0,2}/;
+const TOKEN_LIKE_PATTERN = /\b(?:sk|pk|rk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{12,}\b|\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,})?\b/i;
 const MAX_AUDIT_DETAILS = 8;
 const MAX_AUDIT_ATTACHMENTS = 6;
 const ARTIFACT_RETRY_DELAYS_MS = [1_500, 3_000, 6_000];
@@ -693,6 +708,7 @@ function normalizeAuditEvents(entries, runIdValue) {
       "",
       640
     );
+    const stage = safeCode(source.stage).slice(0, 48);
     const durationMs = normalizeDuration(source.durationMs ?? source.elapsedMs);
     const input = source.toolInput ?? source.input ?? source.arguments ?? source.params;
     const output = source.toolOutput ?? source.output ?? source.result ?? source.data;
@@ -703,9 +719,13 @@ function normalizeAuditEvents(entries, runIdValue) {
       kindLabel,
       turn,
       turnLabel: turn ? t("carrierAgent.auditTurnNumber", { number: turn }) : "",
+      stage,
+      stageLabel: auditStageLabel(stage),
       title,
       summary,
       hasDecisionSummary: source.decisionSummary !== undefined && source.decisionSummary !== null,
+      reasoningSteps: buildAuditReasoningSteps(source),
+      retry: normalizeAuditRetry(source.retry),
       tool,
       callId: safePublicText(source.toolCallId ?? source.callId, "", 96),
       status,
@@ -718,6 +738,58 @@ function normalizeAuditEvents(entries, runIdValue) {
       attachments: normalizeAuditAttachments(source.attachments, normalizedRunId, index)
     };
   }).filter(Boolean);
+}
+
+function buildAuditReasoningSteps(source) {
+  return [
+    ["rationale", t("carrierAgent.auditRationale")],
+    ["action", t("carrierAgent.auditAction")],
+    ["observation", t("carrierAgent.auditObservation")],
+    ["nextStep", t("carrierAgent.auditNextStep")]
+  ].map(([key, label]) => ({
+    key,
+    label,
+    value: sanitizeAuditValue(source[key], key)
+  })).filter((item) => item.value);
+}
+
+function normalizeAuditRetry(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const willRetry = value.willRetry === true;
+  const attempt = normalizePositiveInteger(value.attempt);
+  const maxAttempts = normalizePositiveInteger(value.maxAttempts);
+  const reason = value.reason === undefined || value.reason === null
+    ? ""
+    : sanitizeAuditValue(value.reason, "reason");
+  const mode = safeCode(value.mode).slice(0, 48);
+  const attemptText = attempt && maxAttempts
+    ? t("carrierAgent.auditRetryAttempt", { attempt, max: maxAttempts })
+    : "";
+  return {
+    willRetry,
+    summary: t(willRetry ? "carrierAgent.auditWillRetry" : "carrierAgent.auditNoRetry"),
+    detail: [attemptText, mode, reason].filter(Boolean).join(" · ")
+  };
+}
+
+function auditStageLabel(stage) {
+  if (!stage) return "";
+  const labels = {
+    QUEUE: "auditStageQueue",
+    ROUTING: "auditStageRouting",
+    MODEL_SETUP: "auditStageModelSetup",
+    MODEL_ANALYSIS: "auditStageModelAnalysis",
+    NAVIGATION: "auditStageNavigation",
+    PAGE_INSPECTION: "auditStagePageInspection",
+    VISUAL_INSPECTION: "auditStageVisualInspection",
+    FORM_INTERACTION: "auditStageFormInteraction",
+    RESULT_VALIDATION: "auditStageResultValidation",
+    RETRY: "auditStageRetry",
+    COMPLETION: "auditStageCompletion",
+    ERROR: "auditStageError"
+  };
+  const key = labels[stage];
+  return key ? t(`carrierAgent.${key}`) : stage;
 }
 
 function normalizeAuditKind(source) {
@@ -798,7 +870,7 @@ function sanitizeAuditValue(value, key = "", depth = 0) {
     const cleaned = cleanAuditText(value, "—", 420);
     return REFERENCE_KEY_PATTERN.test(key) || looksLikeTrackingReference(cleaned)
       ? maskAuditReference(cleaned)
-      : cleaned;
+      : maskEmbeddedAuditReferences(cleaned);
   }
   if (depth >= 3) return t("carrierAgent.auditNestedValue");
   const sanitized = redactAuditTree(value, key, depth + 1, 10);
@@ -813,7 +885,7 @@ function redactAuditTree(value, key = "", depth = 0, maxEntries = 40) {
     if (isUrlKey(key)) return safeDisplayUrl(value) || t("carrierAgent.auditBlockedUrl");
     if (looksLikeForbiddenPayload(value)) return t("carrierAgent.auditOmitted");
     const cleaned = cleanAuditText(value, "", 900);
-    return REFERENCE_KEY_PATTERN.test(key) ? maskAuditReference(cleaned) : cleaned;
+    return REFERENCE_KEY_PATTERN.test(key) ? maskAuditReference(cleaned) : maskEmbeddedAuditReferences(cleaned);
   }
   if (typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 6) return t("carrierAgent.auditNestedValue");
@@ -911,7 +983,7 @@ function safeDisplayUrl(value) {
   const safeUrl = safeHttpDisplayUrl(value);
   if (!safeUrl) return "";
   const url = new URL(safeUrl);
-  return `${url.origin}${url.pathname}${url.search ? "?…" : ""}`;
+  return url.origin;
 }
 
 function safeHttpDisplayUrl(value) {
@@ -995,9 +1067,15 @@ function cleanAuditText(value, fallback = "", maxLength = 320) {
 
 function looksLikeForbiddenPayload(value) {
   const text = String(value || "");
-  if (PRIVATE_EVENT_PATTERN.test(text) || /^data:/i.test(text) || BASE64_PAYLOAD_PATTERN.test(text)) return true;
+  if (
+    PRIVATE_EVENT_PATTERN.test(text)
+    || /^data:/i.test(text)
+    || BASE64_PAYLOAD_PATTERN.test(text)
+    || TOKEN_LIKE_PATTERN.test(text)
+    || /"(?:visibleText|elements|rawDOM|outerHTML|innerHTML)"\s*:/i.test(text)
+  ) return true;
   const htmlTags = text.match(/<\/?[a-z][^>]*>/gi);
-  return Boolean(htmlTags && htmlTags.length >= 2);
+  return Boolean(htmlTags && htmlTags.length >= 1);
 }
 
 function isSensitiveKey(value) {
@@ -1020,7 +1098,15 @@ function isUrlKey(value) {
 }
 
 function looksLikeTrackingReference(value) {
-  return /^(?:[A-Z]{3,5}[A-Z0-9]{6,}|\d{9,})$/i.test(String(value || ""));
+  const text = String(value || "");
+  return /^(?:[A-Z]{3,5}[A-Z0-9]{6,}|\d{9,})$/i.test(text) && /\d/.test(text);
+}
+
+function maskEmbeddedAuditReferences(value) {
+  return String(value || "").replace(
+    /\b(?=[A-Z0-9]{9,}\b)(?=[A-Z0-9]*\d)[A-Z]{3,5}[A-Z0-9]{6,}\b|\b\d{9,}\b/gi,
+    (reference) => maskAuditReference(reference)
+  );
 }
 
 function maskAuditReference(value) {
@@ -1274,6 +1360,7 @@ function formatDateTime(value) {
 .agent-audit-title { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .agent-audit-title > span { padding: 3px 6px; color: #0c706d; border-radius: 3px; background: #e9f6f5; font: 800 9px/1.2 ui-monospace, monospace; letter-spacing: 0.05em; text-transform: uppercase; }
 .agent-audit-title > small { padding: 3px 6px; color: #315f85; border-radius: 3px; background: #edf5fb; font-size: 9px; font-weight: 800; }
+.agent-audit-title > .agent-audit-stage { color: #6d4f11; background: #fff3d7; }
 .agent-audit-title > strong { color: #163a56; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .agent-audit-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
 .agent-audit-meta b { padding: 4px 6px; color: #62798d; border-radius: 3px; background: #edf2f6; font: 800 9px/1 ui-monospace, monospace; }
@@ -1285,6 +1372,17 @@ function formatDateTime(value) {
 .agent-audit-summary { display: grid; gap: 4px; margin: 11px 0 0; }
 .agent-audit-summary > strong { color: #3b7eb2; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; }
 .agent-audit-summary > p { margin: 0; color: #425f75; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-audit-reasoning { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 12px 0 0; overflow: hidden; border: 1px solid #dce7ee; border-radius: 4px; background: #dce7ee; }
+.agent-audit-reasoning > div { min-width: 0; padding: 10px 11px; background: #fbfdfe; }
+.agent-audit-reasoning > div[data-step="observation"] { background: #f4faf8; }
+.agent-audit-reasoning > div[data-step="nextStep"] { background: #f7f9fd; }
+.agent-audit-reasoning dt { color: #668096; font-size: 9px; font-weight: 850; letter-spacing: 0.05em; text-transform: uppercase; }
+.agent-audit-reasoning dd { margin: 5px 0 0; color: #304f68; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-audit-retry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin-top: 11px; padding: 10px 11px; border: 1px solid #ebd6ae; border-radius: 4px; color: #795715; background: #fffaf0; }
+.agent-audit-retry[data-retry="no"] { color: #963f3f; border-color: #efcccc; background: #fff7f7; }
+.agent-audit-retry strong { font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; }
+.agent-audit-retry span { font-size: 11px; font-weight: 750; }
+.agent-audit-retry small { grid-column: 2; color: currentColor; font-size: 9px; opacity: 0.78; overflow-wrap: anywhere; }
 
 .agent-audit-tool { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 0; padding: 9px 11px; border: 1px solid #e2eaf0; border-radius: 4px; background: #f8fafc; }
 .agent-audit-tool div { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -1386,6 +1484,7 @@ function formatDateTime(value) {
   .agent-events > li:not(:last-child) .agent-event-rail::after { display: none; }
   .agent-audit-card > header { align-items: stretch; flex-direction: column; }
   .agent-audit-meta { justify-content: flex-start; }
+  .agent-audit-reasoning { grid-template-columns: 1fr; }
   .agent-audit-details { grid-template-columns: 1fr; }
   .agent-audit-lightbox { padding: 12px; }
 }

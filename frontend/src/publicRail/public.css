@@ -1,0 +1,46 @@
+html, body { margin: 0; color: #162d4d; background:#f3f6fb; --font-ui: "Microsoft YaHei",system-ui,sans-serif; }
+body { font-family: var(--font-ui); }
+button, input, select { font-family: inherit; }
+#rail-app .rail-page { max-width: 1540px; }
+#rail-app .rail-heading { margin-bottom: 16px; }
+#rail-app .rail-heading .rail-actions { justify-content: flex-end; }
+#rail-app .rail-actions .el-button:last-child:not(.is-disabled) { border-color: #1859ad; color:#1859ad; }
+.file-intro, .file-actions, .file-strip, .file-preview footer { display:flex; align-items:center; gap:12px; }
+.file-strip { justify-content:space-between; flex-wrap:wrap; padding:14px 18px; border-radius:8px; background:#fff; border:1px solid #c9dbee; border-left:4px solid #215f9e; margin-bottom:16px; }
+.file-strip.dragging { border:2px dashed #1859ad; background:#edf6ff; }
+.file-intro .el-icon{ color:#1859ad; }
+.file-intro strong {font-size:16px; font-weight:650}
+.file-actions { flex-wrap:wrap; gap:8px; }
+.file-issues { padding:12px 72px 12px 16px; margin-bottom:14px; background:#fff2ed; color:#902f16; border-left:3px solid #df5e1c; position:relative; overflow-wrap:anywhere; }
+.file-issues button{ position:absolute; top:9px; right:10px; color:inherit; border:none; cursor:pointer; background:transparent; padding:6px; }
+.file-preview { border:0; color:#132e50; width:min(860px, 94vw); padding:22px; border-radius:10px; max-height:88dvh; }
+.file-preview[open]{ display:flex; flex-direction:column; }
+.file-preview::backdrop { background:#0e223f70; }
+.file-preview header p{overflow-wrap:anywhere;max-height:56px;overflow:auto; margin:4px 0}
+.file-preview header strong{font-size:16px; font-weight:600; color:#165db2}
+.file-scroll{ margin:18px 0; overflow:auto; }
+.file-scroll table{ width:100%; text-align:left; border-collapse:collapse; font-size:14px; white-space:nowrap; }
+.file-scroll th,.file-scroll td{padding:10px;border-bottom:1px solid #e1e9f1}
+.file-scroll td:first-child{min-width:140px;max-width:260px;white-space:normal;overflow-wrap:anywhere}
+.file-scroll small{display:block;color:#5a7392}
+.file-scroll th{position:sticky;top:0;background:#edf2f8;}
+.file-preview footer {justify-content:space-between;flex-wrap:wrap}
+@media(max-width:740px){
+  .file-strip{padding:12px;gap:10px}
+  .file-intro .el-icon{display:none}
+  #rail-app .file-actions .el-button{font-size:12px;padding:8px}
+  .file-actions{gap:6px}
+  .file-preview{padding:14px}
+  #rail-app .rail-heading .rail-actions {justify-content:flex-start}
+  .rail-heading .rail-actions {width:100%}
+  .rail-heading .rail-actions .el-button{flex:auto}
+  #rail-app .rail-page .rail-kicker{display:none}
+}
+@media print {
+  body:has(.rail-paper) #rail-app{display:none !important}
+  html,body{background:white}
+  .rail-paper p{margin:2px 0}
+  .rail-paper h1,.rail-paper h2{margin:6px 0}
+  .rail-paper table{border-collapse:collapse}
+  .file-preview,.file-issues,.file-strip{display:none!important}
+}

@@ -26,7 +26,7 @@
             </span>
           </div>
           <div class="landing-intro__wordmark">
-            <span>DrewesLogistics</span>
+            <span>LogisticsPlus</span>
             <small>CARGO OPERATIONS SUITE</small>
           </div>
           <p>{{ t("landing.loader.copy") }}</p>
@@ -44,7 +44,7 @@
           <img src="/favicon.svg" alt="" />
         </span>
         <span class="landing-brand__copy">
-          <strong>DrewesLogistics</strong>
+          <strong>LogisticsPlus</strong>
           <small>Cargo Operations Suite</small>
         </span>
       </a>
@@ -69,11 +69,11 @@
                 <small>{{ t("landing.status.available") }}</small>
               </span>
             </a>
-            <a href="#landing-roadmap" @click="navigateWithTransition($event, '#landing-roadmap')">
+            <a :href="schedulesEntryPath" @click="navigateWithTransition($event, schedulesEntryPath)">
               <i class="el-icon"><Ship /></i>
               <span>
-                <strong>{{ t("landing.capabilities.booking.title") }}</strong>
-                <small>{{ t("landing.status.planned") }}</small>
+                <strong>{{ t("landing.capabilities.schedules.title") }}</strong>
+                <small>{{ t("landing.status.public") }}</small>
               </span>
             </a>
             <a href="#landing-roadmap" @click="navigateWithTransition($event, '#landing-roadmap')">
@@ -219,7 +219,7 @@
           <aside class="landing-capabilities__aside landing-reveal landing-reveal--delay-1">
             <article>
               <small>{{ t("landing.capabilities.summary.current") }}</small>
-              <strong>02 / 04</strong>
+              <strong>03 / 04</strong>
               <span>{{ t("landing.capabilities.summary.currentDetail") }}</span>
             </article>
             <a
@@ -266,11 +266,11 @@
         </div>
         <div class="landing-statement__metrics landing-reveal landing-reveal--delay-2">
           <div>
-            <strong>02</strong>
+            <strong>03</strong>
             <span>{{ t("landing.statement.metricOnline") }}</span>
           </div>
           <div>
-            <strong>01</strong>
+            <strong>02</strong>
             <span>{{ t("landing.statement.metricPublic") }}</span>
           </div>
           <div>
@@ -391,7 +391,7 @@
           <div class="landing-roadmap__orb landing-roadmap__orb--two"></div>
           <div class="landing-roadmap__console">
             <div class="landing-roadmap__console-head">
-              <span>DrewesLogistics / LIVE OPERATIONS</span>
+              <span>LogisticsPlus / LIVE OPERATIONS</span>
               <i></i>
             </div>
             <div class="landing-roadmap__route-line">
@@ -400,12 +400,12 @@
             <div class="landing-roadmap__modules">
               <div class="is-live"><i class="el-icon"><Box /></i><span>LOAD</span></div>
               <div class="is-public"><i class="el-icon"><Search /></i><span>TRACK</span></div>
-              <div><i class="el-icon"><Ship /></i><span>BOOK</span></div>
+              <div class="is-public"><i class="el-icon"><Ship /></i><span>SAIL</span></div>
               <div><i class="el-icon"><Connection /></i><span>ERP</span></div>
             </div>
             <div class="landing-roadmap__console-foot">
               <span>{{ t("landing.roadmap.currentLabel") }}</span>
-              <strong>2 / 4</strong>
+              <strong>3 / 4</strong>
             </div>
           </div>
         </div>
@@ -449,7 +449,7 @@
         <div class="landing-footer__brand">
           <span class="landing-brand__mark" aria-hidden="true"><img src="/favicon.svg" alt="" /></span>
           <div>
-            <strong>DrewesLogistics</strong>
+            <strong>LogisticsPlus</strong>
             <p>{{ t("landing.footer.tagline") }}</p>
             <span>{{ t("landing.company.legalName") }}</span>
           </div>
@@ -520,6 +520,7 @@ const props = defineProps<{
 
 const INTRO_STORAGE_KEY = "dreweslogistics-public-landing-intro-v1";
 const trackingEntryPath = import.meta.env.VITE_TRACKING_WORKBENCH_URL || "/tracking/";
+const schedulesEntryPath = "/schedules";
 // Company profile, services and roadmap stay staged until the public content is finalized.
 const showExtendedLandingContent = false;
 
@@ -620,15 +621,15 @@ const capabilities = computed(() => {
       opensInNewTab: true
     },
     {
-      id: "booking",
+      id: "schedules",
       number: "03",
       icon: Ship,
-      status: "planned",
-      statusLabel: t("landing.status.planned"),
-      title: t("landing.capabilities.booking.title"),
-      description: t("landing.capabilities.booking.description"),
-      actionLabel: t("landing.capabilities.booking.action"),
-      href: "#landing-roadmap",
+      status: "public",
+      statusLabel: t("landing.status.public"),
+      title: t("landing.capabilities.schedules.title"),
+      description: t("landing.capabilities.schedules.description"),
+      actionLabel: t("landing.capabilities.schedules.action"),
+      href: schedulesEntryPath,
       opensInNewTab: false
     },
     {
@@ -1628,7 +1629,6 @@ button.landing-intro__skip:hover {
   box-shadow: 0 0 0 4px rgba(66, 200, 147, 0.12);
 }
 
-.landing-capability-card--booking .landing-capability-card__status i,
 .landing-capability-card--erp .landing-capability-card__status i {
   background: #aab8c4;
   box-shadow: none;

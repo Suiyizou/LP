@@ -1,18 +1,25 @@
-export function assignCargoModels(cargos) {
-  const byName = new Map();
-  cargos.forEach((cargo) => {
-    const name = cleanCell(cargo.name);
-    if (!name) return;
-    if (!byName.has(name)) byName.set(name, []);
-    byName.get(name).push(cargo);
-  });
+import { cargoConstraintFlags } from "./cargoConstraints.js";
 
-  return cargos.map((cargo) => {
-    const siblings = byName.get(cleanCell(cargo.name)) || [];
-    const dimensionKeys = new Set(siblings.map(dimensionKey));
-    if (dimensionKeys.size <= 1 || cleanCell(cargo.model)) return { ...cargo };
-    const orderedKeys = [...dimensionKeys].sort(compareDimensionKey);
-    const modelIndex = Math.max(0, orderedKeys.indexOf(dimensionKey(cargo)));
+export function assignCargoModels(cargos) {
+  // Classify each row once, including any handling instructions in its notes.
+  const groups = new Map();
+  const rows = cargos.map((cargo) => {
+    const name = cleanCell(cargo.name);
+    if (!name) return null;
+    if (!groups.has(name)) groups.set(name, new Map());
+    const group = groups.get(name);
+    const key = dimensionKey(cargo);
+    group.set(key, 0);
+    return { group, key };
+  });
+  for (const group of groups.values()) {
+    [...group.keys()].sort(compareDimensionKey).forEach((key, index) => group.set(key, index));
+  }
+
+  return cargos.map((cargo, index) => {
+    const row = rows[index];
+    if (!row || row.group.size <= 1 || cleanCell(cargo.model)) return { ...cargo };
+    const modelIndex = row.group.get(row.key);
     return { ...cargo, model: `型号 ${modelLabel(modelIndex)}` };
   });
 }
@@ -23,14 +30,16 @@ function cleanCell(value) {
 }
 
 function dimensionKey(cargo) {
+  const flags = cargoConstraintFlags(cargo);
   return [
     round2(cargo.lengthCm),
     round2(cargo.widthCm),
     round2(cargo.heightCm),
     round2(cargo.weightKg),
     cargo.type || "normal",
-    Boolean(cargo.nonStack),
-    Boolean(cargo.keepUpright)
+    flags.nonStack,
+    flags.keepUpright,
+    Boolean(flags.noRotate)
   ].join("|");
 }
 

@@ -33,7 +33,8 @@
         <el-input-number v-model="model.quantity" :min="1" :step="1" :precision="0" controls-position="right" />
       </el-form-item>
       <el-form-item label="单重 kg" required>
-        <el-input-number v-model="model.weightKg" :min="0" :step="0.1" :precision="1" controls-position="right" />
+        <el-input-number v-model="model.weightKg" :min="0" :step="0.001" :precision="6" controls-position="right" />
+            <small v-if="!weightReady" role="status">{{ ui("cargo.missingWeight") }}</small>
       </el-form-item>
       <el-form-item :label="ui('cargo.packageType')">
         <el-select v-model="packageType">
@@ -44,7 +45,8 @@
       <el-form-item class="span-2" :label="ui('cargo.constraints')">
         <el-checkbox-group v-model="handlingConstraints" class="cargo-constraint-options">
           <el-checkbox value="nonStack">{{ ui('cargo.nonstack') }}</el-checkbox>
-          <el-checkbox value="keepUpright">{{ ui('cargo.upright') }}</el-checkbox>
+          <el-checkbox value="keepUpright" :disabled="model.noRotate">{{ ui('cargo.upright') }}</el-checkbox>
+          <el-checkbox value="noRotate">{{ ui("cargo.noRotate") }}</el-checkbox>
         </el-checkbox-group>
         <small class="cargo-constraint-help">{{ ui('cargo.constraintsHelp') }}</small>
       </el-form-item>
@@ -58,7 +60,7 @@
     </el-form>
     <template #footer>
       <el-button @click="$emit('close')">取消</el-button>
-      <el-button type="primary" @click="submit">{{ model.id ? "保存修改" : "添加货物" }}</el-button>
+      <el-button type="primary" :disabled="!weightReady" @click="submit">{{ model.id ? ui("cargo.saveChanges") : ui("cargo.addItem") }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -98,11 +100,12 @@ const packageType = computed({
 const handlingConstraints = computed({
   get: () => [
     model.nonStack ? "nonStack" : "",
-    model.keepUpright ? "keepUpright" : ""
+    model.keepUpright ? "keepUpright" : "", model.noRotate ? "noRotate" : ""
   ].filter(Boolean),
   set: (values) => {
     model.nonStack = values.includes("nonStack");
-    model.keepUpright = values.includes("keepUpright");
+    model.noRotate = values.includes("noRotate");
+    model.keepUpright = model.noRotate || values.includes("keepUpright");
   }
 });
 
@@ -114,6 +117,7 @@ watch(
     Object.assign(model, defaultCargo(), next, {
       type: cargoHandlingUnitType(next),
       nonStack: flags.nonStack,
+      noRotate: Boolean(flags.noRotate),
       keepUpright: flags.keepUpright
     });
   },
@@ -129,10 +133,11 @@ function defaultCargo() {
     widthCm: 40,
     heightCm: 35,
     quantity: 10,
-    weightKg: 12,
+    weightKg: undefined,
     type: "normal",
     nonStack: false,
     keepUpright: false,
+    noRotate: false,
     packageInfo: null,
     color: ""
   };
@@ -150,14 +155,20 @@ function useAutoColor() {
   model.color = "";
 }
 
+const weightReady = computed(() => Number.isFinite(model.weightKg) && model.weightKg > 0);
+
 function submit() {
+  if (!weightReady.value) return;
   if (!String(model.name || "").trim()) return;
   const type = packageType.value;
   emit("save", {
     ...model,
+    ...(model.rotatable != null ? {rotatable:!model.noRotate}:{}),
     type,
     nonStack: Boolean(model.nonStack),
-    keepUpright: Boolean(model.keepUpright),
+    keepUpright: Boolean(model.noRotate || model.keepUpright),
+    noRotate: Boolean(model.noRotate),
+    totalWeightKg: Math.round(Number(model.weightKg || 0) * Number(model.quantity || 0) * 1_000_000) / 1_000_000,
     packageInfo: type === "pallet" ? palletPackageInfo(model.packageInfo) : (model.packageInfo || null),
     id: model.id || uid("cargo")
   });

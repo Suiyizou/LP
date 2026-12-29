@@ -151,6 +151,10 @@ export function routeQuoteRateEligibleForOptimization(quote = {}, rate = {}, con
   if (Array.isArray(quote.validationErrors) && quote.validationErrors.length) {
     return { eligible: false, reason: "invalid-quote", errors: quote.validationErrors };
   }
+  // Market indices provide context; they are not actionable carrier quotations.
+  if (quote.source?.type === QUOTE_SOURCE_TYPES.INDEX_REFERENCE) {
+    return { eligible: false, reason: "index-reference-not-actionable" };
+  }
   if (Array.isArray(rate.validationErrors) && rate.validationErrors.length) {
     return { eligible: false, reason: "invalid-rate", errors: rate.validationErrors };
   }

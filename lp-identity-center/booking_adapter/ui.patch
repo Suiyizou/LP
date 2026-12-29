@@ -1,0 +1,462 @@
+--- a/app/main.py
++++ b/app/main.py
+@@ -162,20 +162,30 @@
+ 
+ def _ctx(request: Request, db: Session, **extra):
+     ui_prefix = getattr(request.state, "booking_ui_prefix", "")
++    lp_identity = getattr(request.state, "lp_identity", None)
++    lp_task = extra.get("task")
++    can_requote = not lp_identity or bool(
++        lp_task and lp_task.get("owner_user_id") == getattr(request.state, "user_id", None)
++        and lp_task.get("owner_user_id") is not None
++    )
+     return {
+         "request": request,
+         "carriers": view.carriers_dict(db),
++        "lp_identity": lp_identity,
++        "lp_owner_labels": getattr(request.state, "lp_owner_labels", {}),
++        "lp_simulation": bool(lp_identity and getattr(request.state, "lp_simulation", False)),
++        "can_requote": can_requote,
+         "status_cn": BOOKING_STATUS_CN,
+         "ports": [],
+-        "carrier_locks": {} if ui_prefix else view.carrier_booking_locks(db),
+-        "payment_enabled": payment_enabled(),
+-        "autopay_enabled": automatic_payment_enabled(db),
++        "carrier_locks": {} if ui_prefix or lp_identity else view.carrier_booking_locks(db),
++        "payment_enabled": not lp_identity and payment_enabled(),
++        "autopay_enabled": not lp_identity and automatic_payment_enabled(db),
+         "now": datetime.now(),
+         "current_user": getattr(request.state, "username", None),
+         "current_user_id": getattr(request.state, "user_id", None),
+         "is_admin": bool(getattr(request.state, "is_admin", False)),
+-        "quote_only": bool(getattr(request.state, "quote_only", False)),
+-        "can_book": getattr(request.state, "role", None) in {"admin", "user"},
++        "quote_only": bool(lp_identity or getattr(request.state, "quote_only", False)),
++        "can_book": not lp_identity and getattr(request.state, "role", None) in {"admin", "user"},
+         "ui_prefix": ui_prefix,
+         "booking_demo_mode": bool(getattr(request.state, "booking_demo_mode", False)),
+         **extra,
+--- a/app/services/display.py
++++ b/app/services/display.py
+@@ -138,6 +138,7 @@
+ 
+ 
+ def task_dict(db: Session, task: QuoteTask, *, _data=None) -> dict[str, Any]:
++    from app.security.ownership import current_principal
+     from app.quote.date_range import departure_window_locked as _departure_window_locked
+     origin = _data["ports"].get(task.origin_locode) if _data is not None else db.get(Port, task.origin_locode)
+     dest = _data["ports"].get(task.dest_locode) if _data is not None else db.get(Port, task.dest_locode)
+@@ -162,6 +163,8 @@
+         .order_by(QuoteTaskContainer.selection_order)
+     ).all()
+     return {
++        **({"owner_user_id": task.owner_user_id}
++           if getattr(current_principal(), "lp_quote_owner_ids", None) is not None else {}),
+         "id": task.id,
+         "name": task.name,
+         "origin_locode": task.origin_locode,
+--- a/app/templates/base.html
++++ b/app/templates/base.html
+@@ -6,10 +6,54 @@
+   <title>{% block title %}Auto-booking{% endblock %}</title>
+   <link rel="stylesheet" href="{{ ui_prefix }}/static/css/app.css?v=20261203-auto-payment-password">
+   <link rel="stylesheet" href="{{ ui_prefix }}/static/css/checkout-validation.css?v=20261126">
+-  <script src="{{ ui_prefix }}/static/js/htmx-lite.js?v=20261021-request-lifecycle"></script>
++  {% if lp_identity %}
++  <script id="lp-booking-view" type="application/json">{{ request.state.lp_view_key | tojson }}</script>
++  <script>
++  (() => {
++    const view = JSON.parse(document.getElementById('lp-booking-view').textContent);
++    const version = {{ request.state.lp_scope_version | tojson }};
++    let turn = 0;
++    function conceal() {
++      turn++;
++      document.documentElement.style.visibility = 'hidden';
++    }
++    async function restore() {
++      if (document.hidden) return;
++      const current = ++turn;
++      try {
++        const result = await fetch(location.href, {
++          headers: {'X-LP-Booking-View': view, 'X-LP-Restore': '1'},
++          credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(9000)
++        });
++        if (turn !== current) return;
++        if (result.status !== 204) return location.replace('/');
++        if (result.headers.get('X-LP-Scope') !== version) return location.reload();
++        document.documentElement.style.visibility = '';
++      } catch (_) { if (turn === current) location.replace('/'); }
++    }
++    document.addEventListener('visibilitychange', () => document.hidden ? conceal() : restore());
++    window.addEventListener('pagehide', conceal);
++    window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
++  })();
++  </script>
++  <style>
++    .lp-session .topbar {height:auto;min-height:56px;gap:10px;flex-wrap:wrap;padding-block:6px}
++    .lp-session .topbar-right {display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-left:auto}
++    .lp-session .user-role-pill {background:#e8f2ff;color:#135eac;font-size:12px}
++    .lp-session .lp-name {font-size:14px;font-weight:600;overflow-wrap:anywhere}
++    .lp-session .user-pill {font-size:12px;overflow-wrap:anywhere}
++    .lp-session .lp-lab {background:#fff4dd;color:#874700;border-left:3px solid #d6860e;padding:4px 9px;font-size:12px}
++    .lp-session .lp-owner {font-size:13px;color:#42556c;max-width:170px;overflow-wrap:anywhere}
++    .lp-session .lp-owner-self {color:#1765ae;font-weight:600}
++    .lp-session .tasks-actions-cell {width:120px}
++    .lp-session .tasks-table {min-width:1020px}
++    .lp-session .lp-hint {font-size:13px;color:#53677e}
++  </style>
++  {% endif %}
++  <script src="{{ ui_prefix }}/static/js/htmx-lite.js?v={{ 'lp-view-1' if lp_identity else '20261021-request-lifecycle' }}"></script>
+   {% block head %}{% endblock %}
+ </head>
+-<body hx-boost="false"{% if ui_prefix %} class="platform-inquiry"{% endif %}>
++<body hx-boost="false"{% if ui_prefix %} class="platform-inquiry"{% elif lp_identity %} class="lp-session"{% endif %}>
+   <div class="app-shell">
+     {% if not ui_prefix %}
+     <aside class="sidebar">
+@@ -59,9 +75,16 @@
+         </nav>
+         {% else %}
+         <div class="topbar-right">
++          {% if lp_simulation %}<span class="lp-lab" role="note">本地联调 · 船司模拟报价</span>{% endif %}
+           {% if current_user %}<a href="/help/" target="_blank" rel="noopener" class="btn btn-sm btn-ghost" aria-label="使用说明（新标签页）">使用说明 ↗</a>{% endif %}
++          {% if lp_identity %}
++          <span class="lp-name" title="LP 账号 {{ lp_identity.username }}">{{ lp_identity.displayName }}</span>
++          <span class="user-pill">{{ lp_identity.email }}</span>
++          <span class="user-role-pill">{{ {'admin':'管理员', 'employee':'员工', 'customer':'客户'}[lp_identity.role] }}</span>
++          {% else %}
+           <span class="user-pill">{{ current_user or '未登录' }}</span>
+           {% if current_user %}<span class="user-role-pill">{{ '管理员' if is_admin else ('仅询价' if quote_only else '公司员工') }}</span>{% endif %}
++          {% endif %}
+           {% if current_user %}
+           <form method="post" action="/logout" class="inline-form">
+             <button type="submit" class="btn btn-sm btn-ghost">退出</button>
+@@ -239,7 +262,7 @@
+     document.body.addEventListener('htmx:afterSwap', function (event) { initBookingCountdown(event.target); });
+   </script>
+   <script src="{{ ui_prefix }}/static/js/sailing-detail-tabs.js"></script>
+-  {% if not ui_prefix %}
++  {% if not ui_prefix and not lp_identity %}
+   {% include "bookings/partials/checkout_difference_modal.html" %}
+   {% include "bookings/partials/payment_password_modal.html" %}
+   {% include "tasks/payment_authorization_modal.html" %}
+--- a/app/static/js/htmx-lite.js
++++ b/app/static/js/htmx-lite.js
+@@ -71,6 +71,11 @@
+     var target = targetOf(element);
+     var mode = element.getAttribute("hx-swap") || "innerHTML";
+     var options = { method: method, headers: { "HX-Request": "true" }, credentials: "same-origin" };
++    var lpView = document.getElementById("lp-booking-view");
++    if (lpView && new URL(url, window.location.href).origin === window.location.origin) {
++      options.headers["X-LP-Booking-View"] = JSON.parse(lpView.textContent);
++      options.redirect = "error";
++    }
+     if (body) options.body = body;
+     var requestConfig = { path: url, verb: method };
+     var beforeRequest = new CustomEvent("htmx:beforeRequest", {
+--- a/app/templates/dashboard.html
++++ b/app/templates/dashboard.html
+@@ -6,7 +6,7 @@
+ <div class="dashboard{% if not can_book %} dashboard-ordinary{% endif %}">
+ {% if not can_book %}
+ <div class="dashboard-heading">
+-  <div><h2>询价概览</h2><p class="muted">查看任务进展与最新报价</p></div>
++  <div><h2>询价概览</h2><p class="muted">{% if lp_identity %}{{ {'admin':'全部 LP 询价任务', 'employee':'本人及负责客户的询价任务', 'customer':'本企业的询价任务'}[lp_identity.role] }}{% else %}查看任务进展与最新报价{% endif %}</p></div>
+   <a href="/tasks/new" class="btn btn-primary">+ 新建询价任务</a>
+ </div>
+ {% endif %}
+@@ -101,18 +101,19 @@
+     <div class="dashboard-table-scroll">
+     <table class="data-table compact">
+       <thead>
+-        <tr><th>任务</th><th>航线</th><th>箱型</th><th>上次运行</th></tr>
++        <tr><th>任务</th>{% if lp_identity %}<th>任务归属</th>{% endif %}<th>航线</th><th>箱型</th><th>上次运行</th></tr>
+       </thead>
+       <tbody>
+         {% for t in tasks %}
+         <tr>
+           <td><a href="/compare/{{ t.id }}">{{ t.name }}</a></td>
++          {% if lp_identity %}<td class="lp-owner">{% if t.owner_user_id == current_user_id %}<span class="lp-owner-self">本人</span>{% else %}{{ lp_owner_labels.get(t.owner_user_id, '已授权账号') }}{% endif %}</td>{% endif %}
+           <td>{{ t.origin_name }} → {{ t.dest_name }}</td>
+           <td>{{ t.container_code }}×{{ t.container_qty }}</td>
+           <td class="muted">{{ t.last_run_at.strftime('%m-%d %H:%M') if t.last_run_at else '—' }}</td>
+         </tr>
+         {% else %}
+-        <tr><td colspan="4" class="empty-state">暂无任务</td></tr>
++        <tr><td colspan="{{ 5 if lp_identity else 4 }}" class="empty-state">暂无任务</td></tr>
+         {% endfor %}
+       </tbody>
+     </table>
+--- a/app/templates/tasks/list.html
++++ b/app/templates/tasks/list.html
+@@ -3,24 +3,31 @@
+ {% block page_title %}询价任务{% endblock %}
+ 
+ {% block content %}
++{% if not lp_identity %}
+ <form method="post" action="{{ ui_prefix }}/tasks/delete" id="tasks-batch-form"
+       onsubmit="return confirm('确认删除所选任务？将同时删除对应比价与关联预订数据，且不可恢复。');">
+ </form>
++{% endif %}
+ 
+ <div class="toolbar">
+   <a href="{{ ui_prefix }}/tasks/new" class="btn btn-primary">+ 新建任务</a>
++  {% if lp_identity %}<span class="lp-hint">{{ {'admin':'全部 LP 询价任务', 'employee':'本人及负责客户的询价任务', 'customer':'本企业的询价任务'}[lp_identity.role] }}{% if lp_identity.role != "customer" %} · 仅本人任务可重新询价{% endif %}</span>{% else %}
+   <button type="submit" form="tasks-batch-form" class="btn btn-danger" id="batch-delete-btn" disabled>批量删除</button>
+   <span class="muted" id="batch-selected-hint"></span>
++  {% endif %}
+ </div>
+ 
+ <div class="panel tasks-table-panel">
+   <table class="data-table tasks-table">
+     <thead>
+       <tr>
++        {% if not lp_identity %}
+         <th style="width:2.5rem">
+           <input type="checkbox" id="select-all-tasks" title="全选" aria-label="全选">
+         </th>
++        {% endif %}
+         <th class="task-name-cell">任务名称</th>
++        {% if lp_identity %}<th>任务归属</th>{% endif %}
+         <th>航线</th>
+         <th>箱型</th>
+         <th>船司</th>
+@@ -37,6 +44,7 @@
+ 
+ {% include "partials/list_loader.html" %}
+ 
++{% if not lp_identity %}
+ <script>
+ (function () {
+   const selectAll = document.getElementById('select-all-tasks');
+@@ -68,4 +76,5 @@
+   sync();
+ })();
+ </script>
++{% endif %}
+ {% endblock %}
+--- a/app/templates/tasks/partials/list_rows.html
++++ b/app/templates/tasks/partials/list_rows.html
+@@ -1,9 +1,12 @@
+       {% for t in tasks %}
+       <tr>
++        {% if not lp_identity %}
+         <td>
+           <input type="checkbox" name="task_ids" value="{{ t.id }}" class="task-check" form="tasks-batch-form">
+         </td>
++        {% endif %}
+         <td class="task-name-cell"><strong>{{ t.name }}</strong></td>
++        {% if lp_identity %}<td class="lp-owner">{% if t.owner_user_id == current_user_id %}<span class="lp-owner-self">本人</span>{% else %}{{ lp_owner_labels.get(t.owner_user_id, '已授权账号') }}{% endif %}</td>{% endif %}
+         <td>
+           <span class="locode">{{ t.origin_locode }}</span>
+           {{ t.origin_name }} →
+@@ -66,10 +69,12 @@
+             </form>
+             {% endif %}
+             {% endif %}
++            {% if not lp_identity %}
+             <form method="post" action="{{ ui_prefix }}/tasks/{{ t.id }}/delete" class="inline-form"
+                   onsubmit="return confirm('确认删除「{{ t.name }}」？将同时删除对应比价与关联预订数据，且不可恢复。');">
+               <button type="submit" class="btn btn-sm btn-danger">删除</button>
+             </form>
++            {% endif %}
+           </div>
+         </td>
+       </tr>
+--- a/app/templates/tasks/detail.html
++++ b/app/templates/tasks/detail.html
+@@ -11,6 +11,7 @@
+   <section class="panel">
+     <h2>任务配置</h2>
+     <dl class="detail-list">
++      {% if lp_identity %}<dt>任务归属</dt><dd>{% if task.owner_user_id == current_user_id %}<span class="lp-owner-self">本人</span>{% else %}{{ lp_owner_labels.get(task.owner_user_id, '已授权账号') }}{% endif %}{% if not can_requote %} · 仅查看{% endif %}</dd>{% endif %}
+       <dt>起始港</dt><dd><span class="locode">{{ task.origin_locode }}</span> {{ task.origin_name }}</dd>
+       <dt>目的港</dt><dd><span class="locode">{{ task.dest_locode }}</span> {{ task.dest_name }}</dd>
+       <dt>箱型 / 重量</dt><dd>{% if task.container_codes|length > 1 %}{% for code in task.container_codes %}{{ code }} × 1 · {{ "{:,.0f}".format(task.container_weights_kg.get(code, task.weight_kg)) }} kg{% if not loop.last %} · {% endif %}{% endfor %}{% else %}{{ task.container_code }} × {{ task.container_qty }} · {{ "{:,.0f}".format(task.container_weights_kg.get(task.container_code, task.weight_kg)) }} kg{% endif %}</dd>
+@@ -48,13 +49,16 @@
+     </dl>
+     <div class="toolbar" style="margin-top:1.5rem">
+       <a href="{{ ui_prefix }}/compare/{{ task.id }}" class="btn btn-primary">查看比价结果</a>
++      {% if can_requote %}
+       {% if task.departure_locked %}
+       <button type="button" class="btn btn-outline" disabled title="开航窗口已开始，不能再询价">立即询价</button>
+       {% else %}
+       <form method="post" action="{{ ui_prefix }}/tasks/{{ task.id }}/quote" style="display:inline"
+             onsubmit="const b=this.querySelector('button[type=submit]'); b.textContent='正在询价…'; b.disabled=true;">
++        {% if lp_identity %}<input type="hidden" name="lp_view_key" value="{{ request.state.lp_view_key }}">{% endif %}
+         <button type="submit" class="btn btn-outline">立即询价</button>
+       </form>
++      {% endif %}
+       {% endif %}
+       {% if not quote_only %}
+       {% if task.departure_locked and not task.enabled %}
+@@ -89,10 +93,12 @@
+         </form>
+         {% endif %}
+       {% endif %}
++      {% if not lp_identity %}
+       <form method="post" action="{{ ui_prefix }}/tasks/{{ task.id }}/delete" style="display:inline"
+             onsubmit="return confirm('确认删除「{{ task.name }}」？将同时删除对应比价与关联预订数据，且不可恢复。');">
+         <button type="submit" class="btn btn-danger">删除任务</button>
+       </form>
++      {% endif %}
+     </div>
+   </section>
+ 
+--- a/app/templates/tasks/new.html
++++ b/app/templates/tasks/new.html
+@@ -6,6 +6,7 @@
+ <div class="breadcrumb-trail task-create-breadcrumb"><a href="{{ ui_prefix }}/tasks">询价任务</a> / 新建</div>
+ 
+ <form method="post" action="{{ ui_prefix }}/tasks/create" class="panel settings-form task-create-form" data-carrier-availability-url="{{ ui_prefix }}/tasks/carrier-availability">
++  {% if lp_identity %}<input type="hidden" name="lp_view_key" value="{{ request.state.lp_view_key }}">{% endif %}
+   <input type="hidden" name="submission_token" value="{{ submission_token }}">
+   <div class="form-group">
+     <label>任务名称 *</label>
+@@ -89,6 +90,7 @@
+       </div>
+     </div>
+   </div>
++  {% if lp_identity %}<fieldset disabled hidden>{% endif %}
+   <div class="task-create-polling"{% if quote_only %} style="display:none"{% endif %}>
+     <div class="task-create-polling-header">
+     <h3>轮询询价</h3>
+@@ -158,11 +160,12 @@
+ 
+     </div>
+   </div>
++  {% if lp_identity %}</fieldset>{% endif %}
+   <div class="form-group" id="route-fx-panel">
+     <label>系统汇率</label>
+     <p class="muted sm" id="route-fx-status">选择港口后自动检查对应国家币种汇率。</p>
+     <div id="route-fx-manual"></div>
+-    <input type="hidden" name="manual_exchange_rates" id="manual_exchange_rates">
++    <input type="hidden" name="manual_exchange_rates" id="manual_exchange_rates"{% if lp_identity %} disabled{% endif %}>
+   </div>
+   <div class="form-group task-create-carriers">
+     <label>参与询价的船司 *</label>
+@@ -661,7 +664,7 @@
+   const form=document.querySelector('form.task-create-form');
+   const origin=document.getElementById('origin_locode'), destination=document.getElementById('dest_locode');
+   const status=document.getElementById('route-fx-status'), manual=document.getElementById('route-fx-manual');
+-  const allowManualRates = {{ (not ui_prefix)|tojson }};
++  const allowManualRates = {{ (not ui_prefix and not lp_identity)|tojson }};
+   let sequence=0, result=null, pending=null, approved=false, checkingSubmit=false, submitting=false;
+   async function check() {
+     const seq=++sequence; result=null; approved=false; manual.replaceChildren();
+@@ -725,5 +728,5 @@
+   });
+ })();
+ </script>
+-{% if not ui_prefix %}<script src="{{ ui_prefix }}/static/js/task-create-payment.js?v=20261021-intent"></script>{% endif %}
++{% if not ui_prefix and not lp_identity %}<script src="{{ ui_prefix }}/static/js/task-create-payment.js?v=20261021-intent"></script>{% endif %}
+ {% endblock %}
+--- a/app/templates/quotes/compare.html
++++ b/app/templates/quotes/compare.html
+@@ -21,6 +21,7 @@
+       <span class="port-chip">{{ task.dest_name }} <code>{{ task.dest_locode }}</code></span>
+     </div>
+     <div class="compare-tags">
++      {% if lp_identity %}<span class="tag">归属 · {% if task.owner_user_id == current_user_id %}<span class="lp-owner-self">本人</span>{% else %}{{ lp_owner_labels.get(task.owner_user_id, '已授权账号') }}{% endif %}{% if not can_requote %} · 仅查看{% endif %}</span>{% endif %}
+       <span class="tag">
+         {% if task.container_codes|length > 1 %}
+           {% for code in task.container_codes %}{{ code }} × 1 · {{ "{:,.0f}".format(task.container_weights_kg.get(code, task.weight_kg)) }} kg{% if not loop.last %} · {% endif %}{% endfor %}
+@@ -36,10 +37,13 @@
+   </div>
+ 
+   <div class="compare-actions">
++    {% if not lp_identity %}
+     <button type="button" id="btn-export" class="btn btn-outline"
+             data-export-url="{{ ui_prefix }}/compare/{{ task.id }}/export.xlsx"
+             title="导出当前任务全部有价船期，按 ETD 升序排列"
+             {% if quote_pending or not quote_export_available|default(false) %}disabled{% endif %}>导出 Excel</button>
++    {% endif %}
++    {% if can_requote %}
+     <button class="btn btn-outline"
+             id="btn-requote"
+             hx-post="{{ ui_prefix }}/compare/{{ task.id }}/refresh?sort_box={{ sort_container_code or task.container_codes[0] }}"
+@@ -63,11 +67,14 @@
+       <span class="btn-idle">无价重询</span>
+       <span class="htmx-indicator quoting-indicator">正在重询无价船司…</span>
+     </button>
++    {% endif %}
+   </div>
+ </div>
+ 
++{% if not lp_identity %}
+ <p id="quote-export-reason" class="muted sm"
+    {% if quote_pending or not quote_export_reason|default('') %}hidden{% endif %}>{{ quote_export_reason|default('') }}</p>
++{% endif %}
+ <div class="quoting-banner htmx-indicator quoting-indicator" role="status" aria-live="polite">
+   正在询价，正在向各船司查询运价…
+ </div>
+@@ -151,7 +158,7 @@
+   });
+   syncQuoteActions();
+ 
+-  {% if not ui_prefix %}
++  {% if not ui_prefix and not lp_identity %}
+   // 抽屉里的下单动作不会整页刷新，询价行的锁定状态要跟着抽屉结果更新。
+   document.body.addEventListener("htmx:afterSwap", function (event) {
+     if (!event.target || event.target.id !== "drawer-root") return;
+--- a/app/templates/quotes/partials/quote_table.html
++++ b/app/templates/quotes/partials/quote_table.html
+@@ -84,6 +84,7 @@
+       {% endif %}
+       <td class="quote-actions-cell">
+         <div class="quote-actions">
++          {% if can_requote %}
+           {% set carrier_running = q.carrier_code in (quote_running_carriers or []) %}
+           {% if carrier_running %}
+           <button class="btn btn-sm btn-outline quote-action-refresh" disabled>询价中</button>
+@@ -97,6 +98,7 @@
+                   hx-swap="innerHTML"
+                   hx-disabled-elt="this"
+                   {% else %}disabled title="开航窗口已开始，不能再询价"{% endif %}>重新询价</button>
++          {% endif %}
+           {% endif %}
+           {% if q.carrier_code in ('CMA', 'COSCO', 'HAPAG', 'MAERSK', 'MSC', 'OOCL') %}
+           <button class="btn btn-sm btn-outline quote-action-sailings"
+--- a/app/templates/quotes/partials/multibox_quote_table.html
++++ b/app/templates/quotes/partials/multibox_quote_table.html
+@@ -107,6 +107,7 @@
+         <td class="quote-actions-cell multibox-actions-cell">
+           <div class="multibox-row-actions">
+             {% if not row.is_additional_sailing %}
++            {% if can_requote %}
+             {% if q.carrier_code in (quote_running_carriers or []) or quote_group_pending %}
+             <button class="btn btn-sm btn-outline multibox-action-refresh" disabled>询价中</button>
+             {% elif task.departure_locked %}
+@@ -115,6 +116,7 @@
+             <button class="btn btn-sm btn-outline multibox-action-refresh"
+                     hx-post="{{ ui_prefix }}/compare/{{ task.id }}/refresh/{{ q.carrier_code }}?sort_box={{ active_sort_box }}"
+                     hx-target="#quote-stream" hx-swap="innerHTML" hx-disabled-elt="this">重新询价</button>
++            {% endif %}
+             {% endif %}
+             <button class="btn btn-sm btn-outline multibox-action-sailings"
+                     {% if not offer or not offer.id %}disabled title="没有已保存的船期数据"{% else %}
+--- a/app/static/js/list-loader.js
++++ b/app/static/js/list-loader.js
+@@ -23,7 +23,13 @@
+     const timeout = window.setTimeout(function () { controller.abort(); }, 30000);
+     let succeeded = false;
+     try {
++      const headers = { 'X-List-Page': '1' };
++      const lpView = document.getElementById('lp-booking-view');
++      if (lpView) {
++        if (new URL(loader.dataset.nextPage, location.href).origin !== location.origin) throw new Error('Invalid list URL');
++        headers['X-LP-Booking-View'] = JSON.parse(lpView.textContent);
++      }
+       const response = await fetch(loader.dataset.nextPage, {
+-        credentials: 'same-origin', headers: { 'X-List-Page': '1' }, signal: controller.signal
++        credentials: 'same-origin', headers: headers, signal: controller.signal
+       });
+       if (response.redirected) {
+--- a/app/templates/partials/list_loader.html
++++ b/app/templates/partials/list_loader.html
+@@ -3,4 +3,4 @@
+   <span data-list-message role="status" aria-live="polite">向下滚动加载更多</span>
+   <button type="button" class="btn btn-sm btn-outline" data-list-retry hidden>重新加载</button>
+ </div>
+-<script src="{{ ui_prefix }}/static/js/list-loader.js?v=20261024"></script>
++<script src="{{ ui_prefix }}/static/js/list-loader.js?v={{ 'lp-view-1' if lp_identity else '20261024' }}"></script>

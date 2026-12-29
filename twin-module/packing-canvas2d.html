@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>LogisticsPlus · 装箱数字孪生</title>
+<style>
+:root{
+  --cyan:#38bdf8; --teal:#2dd4bf; --amber:#fbbf24; --red:#f87171; --green:#34d399;
+  --text:#e6f0ff; --dim:#7e97b8; --line:rgba(56,189,248,.16);
+  --mono:'Bahnschrift','DIN Alternate','Consolas','Segoe UI',monospace;
+  --sans:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#04091a;color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(1100px 760px at 50% 44%, #0d2650 0%, #071733 46%, #030814 100%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.55;
+  background-image:linear-gradient(rgba(80,150,255,.05) 1px, transparent 1px),linear-gradient(90deg, rgba(80,150,255,.05) 1px, transparent 1px);
+  background-size:56px 56px; -webkit-mask-image:radial-gradient(ellipse at 50% 45%, #000 30%, transparent 78%); mask-image:radial-gradient(ellipse at 50% 45%, #000 30%, transparent 78%)}
+#app{height:100vh;display:flex;flex-direction:column;padding:14px 16px 10px;gap:10px}
+.topbar{display:flex;align-items:center;justify-content:space-between;height:52px;flex:none;padding:0 6px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#0ea5e9,#0369a1);box-shadow:0 0 22px rgba(56,189,248,.45)}
+.brand h1{margin:0;font-size:21px;letter-spacing:3px;font-weight:800;background:linear-gradient(90deg,#e0f2fe,#7dd3fc 55%,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand .sub{font:500 10px/1 var(--mono);letter-spacing:3.2px;color:#5b80ad;margin-top:5px}
+.hud{display:flex;align-items:center;gap:10px}
+.pill{font:600 12px/1 var(--mono);padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(10,26,52,.7);color:#9fc5ee;letter-spacing:.6px;display:flex;align-items:center}
+.pill.warn{color:#fcd34d;border-color:rgba(251,191,36,.35)}
+a.pill{text-decoration:none;cursor:pointer}
+a.pill:hover{background:rgba(14,50,96,.85);color:#fff}
+.clock{font:600 15px/1 var(--mono);color:#dbeafe;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.main{flex:1;min-height:0;display:grid;grid-template-columns:308px minmax(0,1fr) 336px;gap:12px}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0}
+.panel{border:1px solid var(--line);background:linear-gradient(180deg, rgba(12,31,62,.80), rgba(7,19,40,.66));border-radius:12px;box-shadow:inset 0 1px 0 rgba(130,195,255,.08), 0 12px 30px rgba(0,0,0,.28);display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative}
+.panel::before{content:"";position:absolute;left:0;top:0;width:46px;height:2px;background:linear-gradient(90deg,#38bdf8,transparent)}
+.panel-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;flex:none}
+.panel-head h3{margin:0;font-size:13px;font-weight:700;letter-spacing:1.6px;color:#cfe6ff;display:flex;align-items:center;gap:8px}
+.panel-head h3::before{content:"";width:3px;height:12px;border-radius:2px;background:#38bdf8;box-shadow:0 0 8px #38bdf8}
+.tag{font:600 10.5px/1 var(--mono);color:#7ea6d4;letter-spacing:.6px;padding:4px 8px;border-radius:999px;background:rgba(56,189,248,.10);border:1px solid rgba(56,189,248,.22);white-space:nowrap}
+.tag.warn{color:#fcd34d;background:rgba(251,191,36,.10);border-color:rgba(251,191,36,.28)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:2px 12px 12px}
+.kpi{padding:9px 10px 8px;border-radius:9px;background:rgba(15,38,74,.55);border:1px solid rgba(56,189,248,.10)}
+.kpi .l{font-size:11px;color:#7e97b8;letter-spacing:.6px}
+.kpi .v{font:700 21px/1.2 var(--mono);color:#e0f2fe;margin-top:5px;display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .v small{font:600 10px var(--mono);color:#7ea6d4}
+.kpi .d{font:600 10px var(--mono);margin-top:4px;color:#5f7fa3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi.alert .v{color:#fb923c}
+.cargo{padding:8px 10px;border-radius:9px;background:rgba(15,38,74,.55);border:1px solid rgba(56,189,248,.10);margin-bottom:8px}
+.cargo:last-child{margin-bottom:0}
+.cargo .ctop{display:flex;align-items:center;gap:8px;font-size:12px}
+.cargo .ctop i{width:10px;height:10px;border-radius:3px;flex:none}
+.cargo .ctop b{flex:1;color:#e6f2ff;font-weight:700}
+.cargo .ctop span{font:700 11.5px var(--mono);color:#9fc5ee}
+.cargo .ctop b em{font-style:normal;font-weight:600;font-size:10px;color:#6f8fb5;margin-left:5px}
+.cargo .csub{font:600 10.5px var(--mono);color:#6f8fb5;margin:4px 0 6px 18px}
+.cargo .pbar{height:5px;border-radius:4px;background:rgba(120,170,230,.13);overflow:hidden;margin-left:18px}
+.cargo .pbar i{display:block;height:100%;border-radius:4px;width:0}
+.clist{padding:2px 12px 12px}
+.chk{display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:11.5px;color:#c5d9f2;border-bottom:1px dashed rgba(120,170,230,.12)}
+.chk:last-child{border-bottom:none}
+.chk .ic{width:16px;height:16px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font:700 10px var(--sans)}
+.chk.ok .ic{color:#34d399;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.4)}
+.chk.warn .ic{color:#fbbf24;background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.45)}
+.chk .nm{flex:1;color:#b9d2ee}
+.chk .vl{font:700 11px var(--mono);color:#e0f2fe}
+.chk.warn .vl{color:#fcd34d}
+.stage{position:relative;border-radius:14px;overflow:hidden;border:1px solid rgba(56,189,248,.10);background:radial-gradient(620px 520px at 50% 50%, rgba(14,42,86,.5), rgba(4,12,28,.12) 70%, transparent);min-width:0;min-height:0}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.stage canvas.drag{cursor:grabbing}
+.chips{position:absolute;left:14px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:72%;z-index:3}
+.chip{font:600 11.5px/1 var(--sans);padding:6px 10px;border-radius:999px;border:1px solid rgba(56,189,248,.20);background:rgba(8,22,46,.72);color:#9db9db;display:flex;align-items:center;gap:6px}
+.chip i{width:9px;height:9px;border-radius:2px;display:block}
+.chip b{font-family:var(--mono);color:#e0f2fe}
+.hint{position:absolute;right:14px;bottom:10px;font:500 11px var(--sans);color:#5d7da3;letter-spacing:.4px;z-index:3}
+.loadbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(520px,72%);padding:10px 14px 9px;border-radius:12px;background:linear-gradient(180deg, rgba(8,24,52,.9), rgba(5,16,36,.86));border:1px solid rgba(56,189,248,.3);box-shadow:0 12px 30px rgba(0,0,0,.4);z-index:4}
+.loadbar .lb-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:#cfe6ff}
+.loadbar .lb-top b{font-weight:700;letter-spacing:1px}
+.loadbar .lb-top span{font:700 11.5px var(--mono);color:#7dd3fc}
+.loadbar .lbar{height:6px;border-radius:4px;background:rgba(120,170,230,.15);overflow:hidden;margin:7px 0 6px}
+.loadbar .lbar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#0ea5e9,#38bdf8,#7dd3fc);width:0}
+.loadbar .lb-step{font:600 11px var(--sans);color:#9db9db;letter-spacing:.4px}
+.steps{padding:2px 12px 10px;display:flex;flex-direction:column;gap:2px}
+.step{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:8px}
+.step .sn{width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font:700 10.5px var(--mono);color:#6f8fb5;border:1.5px solid rgba(120,170,230,.35);background:rgba(8,22,46,.6)}
+.step .st{flex:1;min-width:0}
+.step .st b{display:block;font-size:12px;color:#c5d9f2;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step .st span{display:block;font-size:10px;color:#6f8fb5;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step .sk{font:700 10.5px var(--sans);flex:none;color:#5d7da3}
+.step.done .sn{color:#34d399;border-color:rgba(52,211,153,.5);background:rgba(52,211,153,.1)}
+.step.done .sk{color:#34d399}
+.step.active{background:rgba(14,58,110,.5);border:1px solid rgba(56,189,248,.32)}
+.step.active .sn{color:#7dd3fc;border-color:#38bdf8;box-shadow:0 0 10px rgba(56,189,248,.45)}
+.step.active .sk{color:#7dd3fc}
+.step.active .st b{color:#fff}
+.cgwrap{padding:2px 14px 12px;display:flex;flex-direction:column;gap:10px}
+.dist .dl{display:flex;justify-content:space-between;font:600 10.5px var(--mono);color:#7ea6d4;margin-bottom:4px}
+.dist .dl b{color:#e0f2fe}
+.dist .dbar{height:8px;border-radius:5px;background:rgba(120,170,230,.16);overflow:hidden;position:relative}
+.dist .dbar i{display:block;height:100%;width:50%;border-radius:5px}
+.dist .dbar i.front{background:linear-gradient(90deg,#0ea5e9,#38bdf8)}
+.dist .dbar i.right{background:linear-gradient(90deg,#7c3aed,#a78bfa)}
+.dist .dbar i.left{background:linear-gradient(90deg,#0d9488,#2dd4bf)}
+.cgline{margin-top:2px;padding:8px 10px;border-radius:8px;background:rgba(15,38,74,.5);border:1px solid rgba(56,189,248,.12);font:700 11.5px var(--mono);color:#cfe6ff;display:flex;justify-content:space-between;line-height:1.5}
+.cgline span{color:#7ea6d4;font-weight:600}
+.ticker{flex:none;height:30px;border-top:1px solid rgba(56,189,248,.14);border-bottom:1px solid rgba(56,189,248,.06);overflow:hidden;display:flex;align-items:center;position:relative}
+.ticker-track{display:flex;white-space:nowrap;will-change:transform}
+.tcopy{font:600 12px var(--mono);color:#88a9cf;letter-spacing:.4px}
+.tcopy b{color:#bfe3ff;font-weight:700}
+.tcopy i{font-style:normal;color:#3d5f8a;margin:0 14px}
+@media (max-width:1180px){ .main{grid-template-columns:262px minmax(0,1fr) 290px} .brand h1{font-size:18px;letter-spacing:2px} }
+@media (max-width:640px){
+  .clock{display:none}
+  .brand h1{font-size:16px;letter-spacing:1px}
+  .brand .sub{letter-spacing:1.6px}
+  .hint{display:none}
+  #app{padding:10px 10px 8px}
+}
+@media (max-width:960px){
+  .main{grid-template-columns:minmax(0,1fr)}
+  .col{display:none}
+  .pill.warn{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg></div>
+      <div>
+        <h1>LogisticsPlus · 装箱数字孪生</h1>
+        <div class="sub">CONTAINER LOADING DIGITAL TWIN</div>
+      </div>
+    </div>
+    <div class="hud">
+      <a class="pill navbtn" href="index.html">← 航线孪生</a>
+      <span class="pill live" id="srcPill"><i></i>算法实算 · 40HQ</span>
+      <a class="pill navbtn" href="blender/packing_blender_full.png" target="_blank">Blender 渲染图 ↗</a>
+      <span class="clock" id="clock">--</span>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="col" id="leftCol">
+      <div class="panel">
+        <div class="panel-head"><h3>装载指标</h3><span class="tag">实时</span></div>
+        <div class="kpis">
+          <div class="kpi"><div class="l">已装件数</div><div class="v"><span id="kLoaded">0</span><small id="kLoadedAll">/ 0 件</small></div><div class="d" id="kLoadedSub">—</div></div>
+          <div class="kpi"><div class="l">体积装载率</div><div class="v"><span id="kFill">0.0</span><small>%</small></div><div class="d" id="kFillSub">—</div></div>
+          <div class="kpi"><div class="l">已装重量</div><div class="v"><span id="kWeight">0</span><small>kg</small></div><div class="d" id="kWeightSub">—</div></div>
+          <div class="kpi"><div class="l">剩余容积</div><div class="v"><span id="kFree">0.0</span><small>m³</small></div><div class="d" id="kFreeSub">箱容 — m³</div></div>
+          <div class="kpi"><div class="l">左右偏载</div><div class="v"><span id="kLat">0.0</span><small>%</small></div><div class="d" id="kLatSub">阈值 ≤ 5%</div></div>
+          <div class="kpi"><div class="l">前后偏载</div><div class="v"><span id="kLong">0.0</span><small>%</small></div><div class="d" id="kLongSub">阈值 ≤ 10%</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>货物清单</h3><span class="tag" id="cargoTag">—</span></div>
+        <div class="clist" id="clist"></div>
+      </div>
+      <div class="panel" style="flex:1">
+        <div class="panel-head"><h3>配载合规校验</h3><span class="tag" id="chkTag">实时</span></div>
+        <div class="clist" id="chkList"></div>
+      </div>
+    </div>
+
+    <section class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="chips" id="legend"></div>
+      <div class="loadbar" id="loadbar">
+        <div class="lb-top"><b>装载模拟</b><span id="lbStat">0%</span></div>
+        <div class="lbar"><i id="lbFill"></i></div>
+        <div class="lb-step" id="lbStep">当前工序：待开始</div>
+      </div>
+      <div class="hint">拖拽旋转 · 滚轮缩放 · 循环演示</div>
+    </section>
+
+    <div class="col" id="rightCol">
+      <div class="panel" style="flex:1.25">
+        <div class="panel-head"><h3>装箱作业步骤</h3><span class="tag" id="stepTag">0 / 4</span></div>
+        <div class="steps" id="steps"></div>
+      </div>
+      <div class="panel" style="flex:1">
+        <div class="panel-head"><h3>重心与配载</h3><span class="tag">CG</span></div>
+        <div class="cgwrap">
+          <div class="dist"><div class="dl"><span>后舱 0</span><b id="frPct">前 0% · 后 0%</b><span>前舱 L</span></div><div class="dbar"><i class="front" id="frBar"></i></div></div>
+          <div class="dist"><div class="dl"><span>左舷 0</span><b id="lrPct">左 0% · 右 0%</b><span>右舷 0</span></div><div class="dbar"><i class="right" id="lrBar"></i></div></div>
+          <div class="cgline"><span>重心坐标 (m)</span><b id="cgTxt">X 0.00 · Y 0.00 · Z 0.00</b></div>
+          <div class="cgline"><span>设计重心 (满载)</span><b id="cgFinal">X 6.02 · Y 0.95 · Z 0.00</b></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="ticker" id="ticker"><div class="ticker-track" id="tickerTrack"></div></footer>
+</div>
+
+<script>
+(function(){
+'use strict';
+const $=s=>document.querySelector(s);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const easeOutCubic=k=>1-Math.pow(1-k,3);
+const D2R=Math.PI/180;
+const Q=new URLSearchParams(location.search);
+const CAPTURE=Q.get('capture')==='1';
+const T_INIT=parseFloat(Q.get('t')||'0');
+function pad2(n){return n<10?'0'+n:''+n;}
+function fmtClock(ms){const d=new Date(ms+8*3600e3);return d.getUTCFullYear()+'-'+pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate())+' '+pad2(d.getUTCHours())+':'+pad2(d.getUTCMinutes())+':'+pad2(d.getUTCSeconds());}
+function fmtInt(n){return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+function setTxt(el,s){if(el&&el._t!==s){el._t=s;el.textContent=s;}}
+
+/* ---------- container & plan ---------- */
+/* REAL_PLAN = LogisticsPlus 装箱算法实算结果（frontend/src/workers/packingWorker.js · calculate()，40HQ，示例货物×4） */
+const REAL_PLAN={"source":"LogisticsPlus 装箱算法实算（frontend/src/workers/packingWorker.js · calculate()）","generatedAt":"2026-12-29T07:18:44.650Z","request":{"utilizationPercent":90,"globalGapCm":1,"cargoScale":4,"notes":"项目内置示例货物 ×4（蝶阀木箱 A ×32、纸箱 B ×120、易碎品 C ×48）"},"container":{"id":"40hq","name":"40HQ 高柜","L":12.032,"W":2.35,"H":2.7,"payloadKg":26000},"cargos":[{"id":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","lengthCm":110,"widthCm":45,"heightCm":82,"weightKg":180,"quantity":32,"placed":32,"dimM":[1.1,0.45,0.82]},{"id":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","lengthCm":60,"widthCm":40,"heightCm":35,"weightKg":12,"quantity":120,"placed":120,"dimM":[0.6,0.4,0.35]},{"id":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","lengthCm":55,"widthCm":45,"heightCm":30,"weightKg":18,"quantity":48,"placed":48,"dimM":[0.55,0.45,0.3]}],"evaluation":{"fitStatus":"fit","boxes":1,"firstBoxFillPercent":38.76,"averageDeckAreaPercent":0,"totalWeightKg":8064,"totalRawVolumeM3":26.63},"box":{"placedCount":200,"unplacedCount":0,"strategy":"LAFF 大底面积优先","balance":{"valid":true,"center":{"xCm":473.13928571428585,"yCm":90.06138392857143,"zCm":57.636160714285715},"offset":{"xCm":-128.46071428571418,"yCm":-27.43861607142857,"zCm":-77.36383928571428,"longitudinalCm":-128.46071428571418,"lateralCm":-27.43861607142857,"horizontalCm":131.3584133838071,"horizontalPercent":31.642925293367654,"xPercent":-21.35317724164132,"yPercent":-23.35201367781155,"zPercent":-57.306547619047606,"longitudinalPercent":-21.35317724164132,"lateralPercent":-23.35201367781155},"loads":{"frontKg":5110.317861889996,"rearKg":2953.682138110007,"leftKg":5649.554235392385,"rightKg":2414.445764607618,"frontPercent":63.37199729526284,"rearPercent":36.62800270473719,"leftPercent":70.05895629206826,"rightPercent":29.94104370793177,"frontLeftKg":3373.0196760081476,"frontRightKg":1737.2981858818478,"rearLeftKg":2276.534559384237,"rearRightKg":677.1475787257701,"frontLeftPercent":41.828120982243895,"frontRightPercent":21.543876313018945,"rearLeftPercent":28.23083530982437,"rearRightPercent":8.397167394912824}}},"items":[{"i":0,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.005,"y":0.005,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":1,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.005,"y":1.115,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":2,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.465,"y":0.005,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":3,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.465,"y":1.115,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":4,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.925,"y":0.005,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":5,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":0.925,"y":1.115,"z":0,"w":0.45,"h":1.1,"d":0.82,"wt":180,"vol":0.4059},{"i":6,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":1.385,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":7,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":2.495,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":8,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":1.385,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":9,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":2.495,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":10,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":1.385,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":11,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":2.495,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":12,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":3.605,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":13,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":4.715,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":14,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":3.605,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":15,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":4.715,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":16,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":3.605,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":17,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":4.715,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":18,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":5.825,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":19,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":6.935,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":20,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":5.825,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":21,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":6.935,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":22,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":5.825,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":23,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":6.935,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":24,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":8.045,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":25,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":9.155,"y":0.005,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":26,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":8.045,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":27,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":9.155,"y":0.465,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":28,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":8.045,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":29,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":9.155,"y":0.925,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":30,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.005,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":31,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.005,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":32,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.415,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":33,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.415,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":34,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.825,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":35,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.825,"z":0,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":36,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":1.385,"y":1.385,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":37,"cargoId":"c1","name":"蝶阀木箱 A","type":"pallet","color":"#2a9d8f","x":1.385,"y":1.845,"z":0,"w":1.1,"h":0.45,"d":0.82,"wt":180,"vol":0.4059},{"i":38,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.005,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":39,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.005,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":40,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.415,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":41,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.415,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":42,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.265,"y":0.825,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":43,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":10.875,"y":0.825,"z":0.35,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":44,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.005,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":45,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.005,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":46,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.415,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":47,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.415,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":48,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.825,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":49,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.825,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":50,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":0.995,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":51,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":0.995,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":52,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.405,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":53,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.405,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":54,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.815,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":55,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.815,"z":0.82,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":56,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.495,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":57,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.495,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":58,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.905,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":59,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.905,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":60,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.315,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":61,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.315,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":62,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.725,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":63,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.725,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":64,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.135,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":65,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.135,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":66,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.545,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":67,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.545,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":68,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.406,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":69,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.406,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":70,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.816,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":71,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.816,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":72,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.226,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":73,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.226,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":74,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.636,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":75,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.636,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":76,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.046,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":77,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.046,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":78,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.456,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":79,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.456,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":80,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.866,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":81,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.866,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":82,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.276,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":83,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.276,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":84,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.686,"y":0.005,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":85,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.686,"y":0.615,"z":0.82,"w":0.4,"h":0.6,"d":0.35,"wt":12,"vol":0.084},{"i":86,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":87,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":88,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":89,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":90,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":91,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":92,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":0.995,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":93,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":0.995,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":94,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.405,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":95,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.405,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":96,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.815,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":97,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.815,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":98,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":99,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":100,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":101,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":102,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":103,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":104,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":105,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":106,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":107,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":108,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":109,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":110,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.406,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":111,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.016,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":112,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.406,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":113,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.016,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":114,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":5.406,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":115,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.016,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":116,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.626,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":117,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.236,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":118,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.626,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":119,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.236,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":120,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":6.626,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":121,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.236,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":122,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.846,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":123,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.456,"y":0.005,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":124,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.846,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":125,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.456,"y":0.415,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":126,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":7.846,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":127,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":8.456,"y":0.825,"z":1.17,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":128,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":129,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":130,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":131,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":132,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.005,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":133,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":0.615,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":134,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":0.995,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":135,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":0.995,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":136,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.405,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":137,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.405,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":138,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.225,"y":1.815,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":139,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":1.835,"y":1.815,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":140,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":141,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":142,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":143,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":144,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":2.445,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":145,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.055,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":146,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":147,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.005,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":148,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":149,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.415,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":150,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":3.665,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":151,"cargoId":"c2","name":"纸箱 B","type":"normal","color":"#3b82f6","x":4.275,"y":0.825,"z":1.52,"w":0.6,"h":0.4,"d":0.35,"wt":12,"vol":0.084},{"i":152,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":10.265,"y":1.235,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":153,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":10.265,"y":1.795,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":154,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":10.725,"y":1.235,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":155,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":10.725,"y":1.795,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":156,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":11.185,"y":1.235,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":157,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":11.185,"y":1.795,"z":0,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":158,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.005,"y":1.235,"z":0.82,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":159,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.465,"y":1.235,"z":0.82,"w":0.45,"h":0.55,"d":0.3,"wt":18,"vol":0.0742},{"i":160,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.385,"y":0.005,"z":0.82,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":161,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.385,"y":0.465,"z":0.82,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":162,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":9.705,"y":0.005,"z":0.82,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":163,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":9.705,"y":0.465,"z":0.82,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":164,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":2.495,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":165,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":2.495,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":166,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":3.055,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":167,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":3.055,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":168,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":3.615,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":169,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":3.615,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":170,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":4.175,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":171,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":4.175,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":172,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":4.735,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":173,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":4.735,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":174,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":5.295,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":175,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":5.295,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":176,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":5.855,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":177,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":5.855,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":178,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":6.415,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":179,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":6.415,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":180,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":6.975,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":181,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":6.975,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":182,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":7.535,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":183,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":7.535,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":184,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":8.095,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":185,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":8.095,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":186,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":8.655,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":187,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":8.655,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":188,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":9.215,"y":1.385,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":189,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":9.215,"y":1.845,"z":0,"w":0.55,"h":0.45,"d":0.3,"wt":18,"vol":0.0742},{"i":190,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.005,"y":0.005,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":191,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.005,"y":0.87,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":192,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.665,"y":0.005,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":193,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":0.665,"y":0.925,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":194,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.225,"y":0.995,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":195,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.225,"y":1.915,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":196,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.885,"y":0.995,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":197,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":1.885,"y":1.915,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":198,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":2.445,"y":0.005,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742},{"i":199,"cargoId":"c3","name":"易碎品 C","type":"nonstack","color":"#f97316","x":2.445,"y":0.925,"z":1.87,"w":0.55,"h":0.3,"d":0.45,"wt":18,"vol":0.0742}]};
+const USE_DEMO=Q.get('demo')==='1';
+const TYPE_LABEL={pallet:'托盘',normal:'普货',nonstack:'不可重压'};
+const TYPE_UNIT={pallet:'托',normal:'箱',nonstack:'件'};
+const C={name:'40HQ',L:12.032,W:2.35,H:2.7,maxKg:26000,vol:0,utilTarget:90};
+const CARGOS=[];const ITEMS=[];
+const T_LOAD=36.0, HOLD=7.5, SPAN=T_LOAD+HOLD;
+
+(function buildPlan(){
+  if(USE_DEMO){
+    C.name='40HQ';C.L=12.032;C.W=2.352;C.H=2.698;C.maxKg=26000;C.utilTarget=85;C.vol=C.L*C.W*C.H;
+    CARGOS.push({id:'P',name:'托盘货 PALLET-A',type:'pallet',color:'#3b82f6',qty:20,wt:520,unit:'托',dimsTxt:'1.20 × 1.00 × 1.35 m · 520 kg/托 · 单层'});
+    CARGOS.push({id:'C',name:'纸箱货 CARTON-B',type:'normal',color:'#f59e0b',qty:240,wt:12,unit:'箱',dimsTxt:'0.60 × 0.50 × 0.40 m · 12 kg/箱 · 3 层叠放'});
+    const cols=10,rows=2;
+    for(let c=cols-1;c>=0;c--){for(let r=0;r<rows;r++){
+      ITEMS.push({cid:'P',color:'#3b82f6',name:'托盘货',x:0.02+c*1.2,y:0,z:r===0?-1.0:0.0,w:1.2,h:1.35,d:1.0,wt:520,vol:1.2*1.35*1.0});
+    }}
+    for(let c=cols-1;c>=0;c--){for(let r=0;r<rows;r++){
+      const px=0.02+c*1.2,pz=r===0?-1.0:0.0;
+      for(let l=0;l<3;l++)for(let i=0;i<2;i++)for(let j=0;j<2;j++)
+        ITEMS.push({cid:'C',color:'#f59e0b',name:'纸箱货',x:px+i*0.6,y:1.35+l*0.4,z:pz+j*0.5,w:0.6,h:0.4,d:0.5,wt:12,vol:0.6*0.4*0.5});
+    }}
+  }else{
+    const pc=REAL_PLAN.container,cg=REAL_PLAN.cargos;
+    C.name=(pc.name||'40HQ').split(' ')[0];C.L=pc.L;C.W=pc.W;C.H=pc.H;C.maxKg=pc.payloadKg;C.vol=C.L*C.W*C.H;
+    C.utilTarget=(REAL_PLAN.request&&REAL_PLAN.request.utilizationPercent)||90;
+    cg.forEach(c=>{
+      const unit=TYPE_UNIT[c.type]||'件';
+      CARGOS.push({id:c.id,name:c.name,type:c.type,color:c.color,qty:c.quantity,wt:c.weightKg,unit:unit,
+        dimsTxt:(c.lengthCm/100).toFixed(2)+' × '+(c.widthCm/100).toFixed(2)+' × '+(c.heightCm/100).toFixed(2)+' m · '+c.weightKg+' kg/'+unit+' · '+TYPE_LABEL[c.type]});
+    });
+    REAL_PLAN.items.forEach(it=>{
+      ITEMS.push({cid:it.cargoId,color:it.color,name:it.name,
+        x:it.x,y:it.z,z:it.y-C.W/2,w:it.w,h:it.d,d:it.h,wt:it.wt,vol:+(it.w*it.h*it.d).toFixed(4)});
+    });
+  }
+  // loading order: farthest from the door first, lower layers first
+  const order=ITEMS.map((it,i)=>i).sort((a,b)=>{const A=ITEMS[a],B=ITEMS[b];return ((B.x+B.w)-(A.x+A.w))||(A.y-B.y)||(A.z-B.z);});
+  const dur=ITEMS.map(it=>clamp(0.35+it.vol*1.8,0.4,1.2));
+  const maxDur=Math.max.apply(null,dur);
+  const stagger=(T_LOAD-maxDur)/Math.max(1,ITEMS.length-1);
+  order.forEach((idx,r)=>{ITEMS[idx].t0=r*stagger;ITEMS[idx].t1=ITEMS[idx].t0+dur[idx];});
+})();
+const N_ALL=ITEMS.length;
+const TOT=(function(){
+  let vol=0,wt=0,mx=0,my=0,mz=0;
+  for(const it of ITEMS){vol+=it.vol;wt+=it.wt;mx+=it.wt*(it.x+it.w/2);my+=it.wt*(it.y+it.h/2);mz+=it.wt*(it.z+it.d/2);}
+  return {vol,wt,mx:mx/wt,my:my/wt,mz:mz/wt};
+})();
+CARGOS.forEach(c=>{c.wtTotal=ITEMS.filter(it=>it.cid===c.id).reduce((s,it)=>s+it.wt,0);});
+
+/* ---------- state ---------- */
+const cam={yaw:0.86,pitch:0.34,dist:16.5,focal:2200};
+const st={lastDrag:-99,drag:null};
+let cw=0,ch=0,dpr=1,mx=0,my=0;
+
+/* ---------- DOM ---------- */
+const stage=$('#stage'),cv=$('#cv'),ctx=cv.getContext('2d');
+const elClock=$('#clock'),tickerTrack=$('#tickerTrack');
+let tickerHalf=0;
+window.addEventListener('resize',()=>{tickerHalf=0;});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{tickerHalf=0;});
+
+/* ticker (final plan facts) */
+(function(){
+  const srcTxt=USE_DEMO?'内置演示方案':'装箱算法实算 packingWorker.calculate()';
+  const tk='<b>'+C.name+'</b> 内尺寸 '+C.L.toFixed(2)+' × '+C.W.toFixed(2)+' × '+C.H.toFixed(2)+' m<i>｜</i>容积 <b>'+C.vol.toFixed(1)+' m³</b><i>｜</i>限重 <b>'+fmtInt(C.maxKg)+' kg</b><i>｜</i>数据：'+srcTxt+'<i>｜</i>'+CARGOS.length+' 类货 · '+N_ALL+' 件<i>｜</i>体积利用率 <b>'+(TOT.vol/C.vol*100).toFixed(1)+'%</b><i>｜</i>总重 <b>'+fmtInt(TOT.wt)+' kg（'+(TOT.wt/C.maxKg*100).toFixed(1)+'%）</b><i>｜</i>满载重心 X '+TOT.mx.toFixed(2)+' · Y '+TOT.my.toFixed(2)+' · Z '+TOT.mz.toFixed(2)+' m<i>｜</i>装载顺序：前 → 门<i>｜</i>';
+  tickerTrack.innerHTML='<span class="tcopy">'+tk+'</span><span class="tcopy">'+tk+'</span>';
+  tickerHalf=0;
+  setTxt($('#cgFinal'),'X '+TOT.mx.toFixed(2)+' · Y '+TOT.my.toFixed(2)+' · Z '+TOT.mz.toFixed(2));
+  const fp=(TOT.vol/C.vol*100).toFixed(1);
+  setTxt($('#kLoadedAll'),'/ '+N_ALL+' 件');
+  setTxt($('#kFillSub'),'目标 ≤ '+C.utilTarget+'%'+(USE_DEMO?' · 终值 '+fp+'%':' · 算法占用率 '+REAL_PLAN.evaluation.firstBoxFillPercent+'%'));
+  setTxt($('#cargoTag'),CARGOS.length+' 类货');
+  setTxt($('#kFreeSub'),'箱容 '+C.vol.toFixed(1)+' m³');
+})();
+
+/* cargo list DOM + legend */
+(function buildCargoDom(){
+  $('#clist').innerHTML=CARGOS.map(c=>'<div class="cargo" data-id="'+c.id+'"><div class="ctop"><i style="background:'+c.color+';box-shadow:0 0 8px '+c.color+'"></i><b>'+c.name+'<em>'+TYPE_LABEL[c.type]+'</em></b><span id="cg_'+c.id+'">0 / '+c.qty+'</span></div><div class="csub">'+c.dimsTxt+'</div><div class="pbar"><i id="cb_'+c.id+'" style="background:linear-gradient(90deg,'+c.color+'99,'+c.color+')"></i></div></div>').join('');
+  $('#legend').innerHTML=CARGOS.map(c=>'<span class="chip"><i style="background:'+c.color+'"></i>'+c.name+' <b>× '+c.qty+'</b></span>').join('');
+})();
+
+/* steps DOM */
+const STEPS=[
+  {n:'1',t:'箱体检查与预清扫',s:'箱体完好 · 无破损 · 干燥'},
+  {n:'2',t:'按算法坐标入箱（前 → 门）',s:N_ALL+' 件 · '+CARGOS.length+' 类货 · 40HQ 实算坐标'},
+  {n:'3',t:'装载率与偏载核验',s:'体积利用率 '+(TOT.vol/C.vol*100).toFixed(1)+'% · 偏载实时校验'},
+  {n:'4',t:'绑扎加固 · 关箱施封',s:'充气袋/绑带固定 · 铅封登记'}
+];
+$('#steps').innerHTML=STEPS.map((s,i)=>'<div class="step" data-i="'+i+'"><span class="sn">'+s.n+'</span><div class="st"><b>'+s.t+'</b><span>'+s.s+'</span></div><span class="sk"></span></div>').join('');
+const stepEls=[...document.querySelectorAll('#steps .step')];
+
+/* compliance rows */
+const CHK=[
+  {id:'weight',nm:'总重 ≤ 26,000 kg'},
+  {id:'fill',nm:'体积利用率 ≤ 85%'},
+  {id:'lat',nm:'左右偏载 ≤ 5%'},
+  {id:'long',nm:'前后偏载 ≤ 10%'},
+  {id:'cgy',nm:'重心高度 ≤ 1.35 m'}
+];
+$('#chkList').innerHTML=CHK.map(c=>'<div class="chk ok" data-id="'+c.id+'"><span class="ic">✓</span><span class="nm">'+c.nm+'</span><span class="vl"></span></div>').join('');
+const chkEls={};[...document.querySelectorAll('#chkList .chk')].forEach(el=>chkEls[el.dataset.id]=el);
+
+/* ---------- canvas size ---------- */
+function resize(){const r=stage.getBoundingClientRect();const nw=r.width,nh=r.height;dpr=Math.min(window.devicePixelRatio||1,2);const w=Math.max(1,Math.round(nw*dpr)),h=Math.max(1,Math.round(nh*dpr));const ch_=(nw!==cw||nh!==ch||cv.width!==w||cv.height!==h);cw=nw;ch=nh;if(cv.width!==w)cv.width=w;if(cv.height!==h)cv.height=h;return ch_;}
+resize();
+if(window.ResizeObserver){new ResizeObserver(()=>{if(resize()&&typeof render==='function')render(curT);}).observe(stage);}
+
+/* ---------- 3D ---------- */
+function toCam(p){
+  const x=p[0]-C.L/2, y=p[1]-C.H*0.42, z=p[2];
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  const x1=x*cy+z*sy, z1=-x*sy+z*cy;
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  const y1=y*cp-z1*sp, z2=y*sp+z1*cp;
+  return [x1,y1,z2];
+}
+function proj(p){
+  const c=toCam(p);const zc=cam.dist-c[2];const f=cam.focal/Math.max(0.5,zc);
+  return [CX+c[0]*f, CYc-c[1]*f, zc];
+}
+let CX=0,CYc=0;
+function rotVec(v){ // rotate direction (no translation)
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  const x1=v[0]*cy+v[2]*sy, z1=-v[0]*sy+v[2]*cy, y=v[1];
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  return [x1, y*cp-z1*sp, y*sp+z1*cp];
+}
+function hex2rgb(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];}
+function shade(col,k){const c=hex2rgb(col);return 'rgb('+Math.min(255,Math.round(c[0]*k))+','+Math.min(255,Math.round(c[1]*k))+','+Math.min(255,Math.round(c[2]*k))+')';}
+
+const FACES=[
+  {i:[3,2,6,7],n:[0,1,0],k:1.0},    // top
+  {i:[0,1,5,4],n:[0,-1,0],k:0.42},  // bottom
+  {i:[0,1,2,3],n:[0,0,-1],k:0.66},  // z-
+  {i:[4,7,6,5],n:[0,0,1],k:0.82},   // z+
+  {i:[0,3,7,4],n:[-1,0,0],k:0.7},   // x- (door side)
+  {i:[1,5,6,2],n:[1,0,0],k:0.88}    // x+ (front wall side)
+];
+function boxVerts(x0,y0,z0,w,h,d){
+  const x1=x0+w,y1=y0+h,z1=z0+d;
+  return [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+}
+
+function drawScene(t,progress){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cw,ch);
+  // fit container into the stage (auto framing for any yaw/pitch)
+  {
+    const hw0=C.W/2,L0=C.L,H0=C.H;
+    cam.focal=1000;CX=0;CYc=0;
+    const cs=[[0,0,-hw0],[L0,0,-hw0],[L0,H0,-hw0],[0,H0,-hw0],[0,0,hw0],[L0,0,hw0],[L0,H0,hw0],[0,H0,hw0]];
+    let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9;
+    for(const c of cs){const p=proj(c);if(p[0]<mnx)mnx=p[0];if(p[0]>mxx)mxx=p[0];if(p[1]<mny)mny=p[1];if(p[1]>mxy)mxy=p[1];}
+    const bw=Math.max(1,mxx-mnx),bh=Math.max(1,mxy-mny);
+    const k=Math.min(cw*0.80/bw,ch*0.70/bh);
+    cam.focal=1000*k;
+    CX=cw/2-(mnx+mxx)/2*k;
+    CYc=ch*0.46-(mny+mxy)/2*k;
+  }
+
+  // ground glow
+  const cyc=CYc;
+  let g=ctx.createRadialGradient(CX,cyc+ch*0.16,10,CX,cyc+ch*0.16,cw*0.46);
+  g.addColorStop(0,'rgba(56,189,248,0.10)');g.addColorStop(1,'rgba(56,189,248,0)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,cw,ch);
+
+  const L=C.L,W=C.W,H=C.H,hw=W/2;
+  const cverts=[[0,0,-hw],[L,0,-hw],[L,H,-hw],[0,H,-hw],[L,0,hw],[L,H,hw],[0,0,hw],[0,H,hw]]; // custom order for container faces
+  // container faces (as vertex loops)
+  const cFaces=[
+    {v:[[0,0,-hw],[L,0,-hw],[L,0,hw],[0,0,hw]],fill:'rgba(18,50,98,.55)',n:[0,1,0]},          // floor
+    {v:[[L,0,-hw],[L,H,-hw],[L,H,hw],[L,0,hw]],fill:'rgba(20,58,110,.42)',n:[1,0,0]},          // front wall
+    {v:[[0,0,-hw],[L,0,-hw],[L,H,-hw],[0,H,-hw]],fill:'rgba(16,46,92,.40)',n:[0,0,-1]},        // side z-
+    {v:[[0,0,hw],[L,0,hw],[L,H,hw],[0,H,hw]],fill:'rgba(16,46,92,.40)',n:[0,0,1]},             // side z+
+    {v:[[0,H,-hw],[L,H,-hw],[L,H,hw],[0,H,hw]],fill:'rgba(24,66,124,.22)',n:[0,-1,0]}          // ceiling (seen from below)
+  ];
+  // draw faces facing away from camera first (they are the far walls we look into)
+  for(const f of cFaces){
+    const c=[0,0,0];for(const p of f.v){c[0]+=p[0]/4;c[1]+=p[1]/4;c[2]+=p[2]/4;}
+    const cc=toCam(c);const nn=rotVec(f.n);
+    const facing=(cc[0]-0)*nn[0]+(cc[1]-0)*nn[1]+(cc[2]-cam.dist)*nn[2];
+    // facing<0 : surface faces camera (normal toward camera)
+    if(facing<0) continue; // draw later (near side) as faint glass after boxes
+    ctx.beginPath();
+    for(let k=0;k<f.v.length;k++){const p=proj(f.v[k]);if(k===0)ctx.moveTo(p[0],p[1]);else ctx.lineTo(p[0],p[1]);}
+    ctx.closePath();ctx.fillStyle=f.fill;ctx.fill();
+  }
+  // floor grid
+  ctx.strokeStyle='rgba(90,160,240,0.16)';ctx.lineWidth=1;
+  for(let x=0;x<=L+0.001;x+=1){const a=proj([x,0,-hw]),b=proj([x,0,hw]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  for(let z=-hw;z<=hw+0.001;z+=hw){const a=proj([0,0,z]),b=proj([L,0,z]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+
+  // boxes: collect visible faces
+  const faces=[];
+  for(let idx=0;idx<ITEMS.length;idx++){
+    const it=ITEMS[idx];const p=progress[idx];
+    if(p<=0) continue;
+    const off=p<1?-(it.x+it.w+0.45)*(1-easeOutCubic(p)):0;
+    const vs=boxVerts(it.x+off,it.y,it.z,it.w,it.h,it.d);
+    const cv=vs.map(v=>toCam(v));
+    const scr=vs.map(v=>proj(v));
+    for(let fi=0;fi<6;fi++){
+      const F=FACES[fi];const n=rotVec(F.n);
+      const ci=[0,0,0];for(const vi of F.i){ci[0]+=cv[vi][0]/4;ci[1]+=cv[vi][1]/4;ci[2]+=cv[vi][2]/4;}
+      const dot=(ci[0])*n[0]+(ci[1])*n[1]+(ci[2]-cam.dist)*n[2];
+      if(dot>=0) continue; // back-facing
+      const depth=(cv[F.i[0]][2]+cv[F.i[1]][2]+cv[F.i[2]][2]+cv[F.i[3]][2])/4;
+      faces.push({F,scr,depth,it,moving:p<1});
+    }
+  }
+  faces.sort((a,b)=>a.depth-b.depth); // far first (smaller z2 = farther)
+  for(const f of faces){
+    const F=f.F;const pts=F.i.map(k=>f.scr[k]);
+    ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let k=1;k<4;k++)ctx.lineTo(pts[k][0],pts[k][1]);ctx.closePath();
+    ctx.fillStyle=shade(f.it.color,F.k*(f.it.kind==='C'?1.0:1.0));ctx.fill();
+    ctx.lineWidth=f.moving?1.1:0.7;ctx.strokeStyle=f.moving?'rgba(255,255,255,0.85)':'rgba(6,16,34,0.55)';ctx.stroke();
+  }
+
+  // container wireframe (edges)
+  const edges=[[[0,0,-hw],[L,0,-hw]],[[0,0,hw],[L,0,hw]],[[0,H,-hw],[L,H,-hw]],[[0,H,hw],[L,H,hw]],
+    [[0,0,-hw],[0,0,hw]],[[0,H,-hw],[0,H,hw]],[[0,0,-hw],[0,H,-hw]],[[0,0,hw],[0,H,hw]],
+    [[L,0,-hw],[L,0,hw]],[[L,H,-hw],[L,H,hw]],[[L,0,-hw],[L,H,-hw]],[[L,0,hw],[L,H,hw]]];
+  // far edges (behind boxes) drawn faint first? simply draw all on top with low alpha
+  ctx.lineWidth=1.2;ctx.strokeStyle='rgba(56,189,248,0.45)';
+  for(const e of edges){const a=proj(e[0]),b=proj(e[1]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  // door frame highlighted
+  ctx.lineWidth=2.2;ctx.strokeStyle='rgba(125,211,252,0.9)';
+  const door=[[[0,0,-hw],[0,H,-hw]],[[0,H,-hw],[0,H,hw]],[[0,H,hw],[0,0,hw]],[[0,0,hw],[0,0,-hw]]];
+  for(const e of door){const a=proj(e[0]),b=proj(e[1]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  // door label
+  const dl=proj([0,0,0]);ctx.font='600 11px '+FONT_SANS;ctx.fillStyle='rgba(125,211,252,0.85)';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('箱门 · DOOR',dl[0],dl[1]+8);
+  // front label
+  const fl=proj([L,H,0]);ctx.textBaseline='bottom';ctx.fillStyle='rgba(125,211,252,0.7)';
+  ctx.fillText('箱头 · FRONT',fl[0],fl[1]-6);
+  ctx.textAlign='left';
+}
+
+/* ---------- interaction ---------- */
+cv.addEventListener('pointerdown',e=>{if(CAPTURE)return;st.drag={x:e.clientX,y:e.clientY,yaw:cam.yaw,pitch:cam.pitch,moved:false};try{cv.setPointerCapture(e.pointerId);}catch(_){}cv.classList.add('drag');});
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;
+  if(!st.drag)return;const dx=e.clientX-st.drag.x,dy=e.clientY-st.drag.y;
+  if(Math.abs(dx)+Math.abs(dy)>4)st.drag.moved=true;
+  if(st.drag.moved){cam.yaw=st.drag.yaw+dx*0.006;cam.pitch=clamp(st.drag.pitch+dy*0.004,0.04,1.05);st.lastDrag=curT;}});
+cv.addEventListener('pointerup',()=>{if(st.drag){st.lastDrag=curT;st.drag=null;cv.classList.remove('drag');}});
+cv.addEventListener('pointercancel',()=>{st.drag=null;cv.classList.remove('drag');});
+cv.addEventListener('wheel',e=>{if(CAPTURE)return;e.preventDefault();cam.dist=clamp(cam.dist*(e.deltaY<0?0.92:1.08),11,30);st.lastDrag=curT;},{passive:false});
+
+/* ---------- metrics + DOM ---------- */
+const FONT_SANS="'Microsoft YaHei UI','Microsoft YaHei','PingFang SC','Segoe UI',sans-serif";
+let progress=new Float32Array(ITEMS.length);
+let curT=0,lastT=-1;
+const cargoCountEls={},cargoBarEls={};
+CARGOS.forEach(c=>{cargoCountEls[c.id]=document.getElementById('cg_'+c.id);cargoBarEls[c.id]=document.getElementById('cb_'+c.id);});
+function computeMetrics(loadT){
+  const per={};CARGOS.forEach(c=>per[c.id]=0);
+  let loaded=0,vol=0,wt=0,mx=0,my=0,mz=0,front=0,rear=0,left=0,right=0;
+  for(let i=0;i<ITEMS.length;i++){
+    const it=ITEMS[i];const p=clamp((loadT-it.t0)/(it.t1-it.t0),0,1);progress[i]=p;
+    if(p<=0) continue;
+    if(p>=0.5){loaded++;per[it.cid]=(per[it.cid]||0)+1;}
+    vol+=it.vol*p;wt+=it.wt*p;
+    const cx=it.x+it.w/2,cy=it.y+it.h/2,cz=it.z+it.d/2;
+    mx+=it.wt*p*cx;my+=it.wt*p*cy;mz+=it.wt*p*cz;
+    if(cx>=C.L/2)front+=it.wt*p;else rear+=it.wt*p;
+    if(cz>=0)right+=it.wt*p;else left+=it.wt*p;
+  }
+  return {per,loaded,vol,wt,fill:vol/C.vol*100,free:C.vol-vol,
+    cgx:wt>0?mx/wt:0,cgy:wt>0?my/wt:0,cgz:wt>0?mz/wt:0,
+    fr:front+rear>0?front/(front+rear)*100:0,rr:left+right>0?right/(left+right)*100:0,
+    lat:left+right>0?Math.abs(left-right)/(left+right)*100:0,lon:front+rear>0?Math.abs(front-rear)/(front+rear)*100:0,
+    front,rear,left,right};
+}
+function updateDom(loadT,m){
+  setTxt(elClock,fmtClock(Date.now()));
+  const pctAll=N_ALL>0?m.loaded/N_ALL*100:0;
+  setTxt($('#kLoaded'),String(m.loaded));
+  setTxt($('#kLoadedSub'),CARGOS.length+' 类货物 · 已装 '+pctAll.toFixed(0)+'%');
+  setTxt($('#kFill'),m.fill.toFixed(1));
+  setTxt($('#kWeight'),fmtInt(m.wt));
+  setTxt($('#kWeightSub'),'限重 '+fmtInt(C.maxKg)+' kg · '+(m.wt/C.maxKg*100).toFixed(0)+'%');
+  setTxt($('#kFree'),m.free.toFixed(1));
+  setTxt($('#kLat'),m.lat.toFixed(1));
+  setTxt($('#kLong'),m.lon.toFixed(1));
+  const latRow=$('#kLatSub'),lonRow=$('#kLongSub');
+  if(latRow){latRow.style.color=m.lat>5?'#f87171':'#5f7fa3';latRow.textContent=m.lat>5?'超阈值 · 需调整':'阈值 ≤ 5%';}
+  if(lonRow){lonRow.style.color=m.lon>10?'#f87171':'#5f7fa3';lonRow.textContent=m.lon>10?'超阈值 · 需调整':'阈值 ≤ 10%';}
+  // cargo list
+  CARGOS.forEach(c=>{
+    const n=m.per[c.id]||0;
+    setTxt(cargoCountEls[c.id],n+' / '+c.qty+' '+c.unit);
+    if(cargoBarEls[c.id])cargoBarEls[c.id].style.width=(c.qty?n/c.qty*100:0).toFixed(1)+'%';
+  });
+  // compliance
+  const ck={
+    weight:[m.wt<=C.maxKg,fmtInt(m.wt)+' kg'],
+    fill:[m.fill<=C.utilTarget,m.fill.toFixed(1)+' %'],
+    lat:[m.lat<=5,m.lat.toFixed(1)+' %'],
+    long:[m.lon<=10,m.lon.toFixed(1)+' %'],
+    cgy:[m.cgy<=1.35,m.cgy.toFixed(2)+' m']
+  };
+  for(const k in ck){const el=chkEls[k];if(!el)continue;const ok=ck[k][0];const cls=ok?'ok':'warn';
+    if(el._c!==cls){el._c=cls;el.className='chk '+cls;el.querySelector('.ic').textContent=ok?'✓':'!';}
+    setTxt(el.querySelector('.vl'),ck[k][1]);}
+  // steps
+  const active=loadT<T_LOAD?1:3;
+  for(let i=0;i<stepEls.length;i++){
+    const cls=i<active?'done':(i===active?'active':'');
+    if(stepEls[i]._c!==cls){stepEls[i]._c=cls;stepEls[i].className='step '+cls;}
+    setTxt(stepEls[i].querySelector('.sk'),i<active?'完成':(i===active?'进行中':'待作业'));
+  }
+  setTxt($('#stepTag'),(active+1)+' / 4');
+  // CG
+  setTxt($('#frPct'),'前 '+m.fr.toFixed(0)+'% · 后 '+(100-m.fr).toFixed(0)+'%');
+  setTxt($('#lrPct'),'左 '+(100-m.rr).toFixed(0)+'% · 右 '+m.rr.toFixed(0)+'%');
+  $('#frBar').style.width=m.fr.toFixed(1)+'%';
+  $('#lrBar').style.width=m.rr.toFixed(1)+'%';
+  setTxt($('#cgTxt'),'X '+m.cgx.toFixed(2)+' · Y '+m.cgy.toFixed(2)+' · Z '+m.cgz.toFixed(2));
+  // loadbar
+  const done=loadT>=T_LOAD;
+  setTxt($('#lbStat'),'已装 '+m.loaded+' / '+N_ALL+' 件 · '+pctAll.toFixed(0)+'%');
+  $('#lbFill').style.width=pctAll.toFixed(1)+'%';
+  setTxt($('#lbStep'),'当前工序：'+STEPS[active].t+(done?'（完成，等待下一循环）':''));
+  // ticker
+  if(tickerHalf===0){tickerHalf=tickerTrack.children[0].getBoundingClientRect().width||0;}
+  if(tickerHalf>0){tickerTrack.style.transform='translate3d('+(-((curT*60)%tickerHalf)).toFixed(2)+'px,0,0)';}
+}
+
+/* ---------- render ---------- */
+function render(t){
+  const dt=lastT<0?1/30:clamp(t-lastT,0,0.1);lastT=t;curT=t;
+  // camera auto orbit
+  if(t-st.lastDrag>6){
+    const target=0.86+0.30*Math.sin(t*0.22);
+    cam.yaw+=(target-cam.yaw)*Math.min(1,dt*1.5);
+    cam.pitch+=(0.34-cam.pitch)*Math.min(1,dt*1.2);
+  }
+  const lt=((t%(SPAN))+SPAN)%SPAN;
+  const loadT=Math.min(lt,T_LOAD);
+  const m=computeMetrics(loadT);
+  drawScene(t,progress);
+  updateDom(loadT,m);
+}
+
+/* ---------- boot ---------- */
+if(CAPTURE){
+  render(T_INIT);
+  window.__setTime=function(t){render(t);};
+  window.__ready=true;
+}else{
+  const t0=performance.now()/1000;
+  function frame(now){render(now/1000-t0);requestAnimationFrame(frame);}
+  requestAnimationFrame(frame);
+}
+})();
+</script>
+</body>
+</html>

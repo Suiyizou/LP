@@ -1,12 +1,16 @@
 {
-  "name": "cargo-container-planner-frontend",
+  "name": "logisticsplus-frontend",
   "version": "0.2.0",
-  "description": "货代装箱体积规划系统客户端",
+  "description": "LogisticsPlus 货代数字化运营平台客户端",
   "author": "Suiyizou",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
+    "test:motion": "node scripts/check-forklift-motion.mjs",
+    "test:access": "node scripts/check-loading-access.mjs && node scripts/check-loading-access-search.mjs && node scripts/check-packing-quick-sheet.mjs",
+    "test:handling": "node scripts/check-import-handling.mjs && node scripts/check-packing-quick-sheet.mjs && npm run test:rail && node scripts/check-rail-clearance.mjs",
+    "test:rail": "node scripts/check-rail-balance.mjs && node scripts/check-rail-handoff.mjs && node scripts/check-rail-worker.mjs && node scripts/check-rail-plan.mjs && node scripts/check-packing-orientation.mjs",
     "dev": "vite --host 0.0.0.0 --port 5177",
     "build": "npm run i18n:scan && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
@@ -18,8 +22,15 @@
     "test:packing-level-first": "node scripts/check-packing-level-first.js",
     "test:packing-pallet-gap": "node scripts/check-packing-pallet-gap.js",
     "test:packing-large-workload": "node scripts/check-packing-large-workload.js",
+    "test:cargo-prepacking": "node scripts/check-cargo-prepacking.js",
+    "test:packing-lifecycle": "node scripts/check-packing-client-lifecycle.js",
+    "test:fixed-capacity": "node scripts/check-fixed-capacity.mjs",
+    "test:fixed-goal-report": "node scripts/check-fixed-goal-report.mjs",
+    "test:packing-candidates": "node scripts/check-packing-candidate.js",
+    "test:packing-goal-ui": "node scripts/check-packing-goal-ui.mjs",
+    "test:report-pagination-summary": "node scripts/check-report-pagination-summary.mjs",
     "test:packing-report": "node scripts/check-report-label-layout.js && node scripts/check-remaining-space.js",
-    "test:packing": "npm run test:packing-level-first && npm run test:packing-single-layer-row-fill && npm run test:packing-pallet-gap && npm run test:packing-large-workload",
+    "test:packing": "npm run test:packing-level-first && npm run test:packing-single-layer-row-fill && npm run test:packing-pallet-gap && npm run test:packing-large-workload && npm run test:fixed-capacity && npm run test:packing-lifecycle && npm run test:packing-candidates",
     "test:container-reference-data": "node scripts/check-container-reference-data.js",
     "test:customer-batch-import": "node scripts/check-customer-batch-import.js",
     "test:shipment-batch-import": "node scripts/check-shipment-batch-import.js",
@@ -47,7 +58,7 @@
   },
   "build": {
     "appId": "com.cargo.container.planner",
-    "productName": "货代装箱体积规划系统",
+    "productName": "LogisticsPlus",
     "directories": {
       "output": "release"
     },
@@ -68,7 +79,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "货代装箱体积规划系统"
+      "shortcutName": "LogisticsPlus"
     }
   }
 }

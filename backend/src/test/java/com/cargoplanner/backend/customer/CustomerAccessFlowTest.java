@@ -9,6 +9,7 @@ import com.cargoplanner.backend.common.ApiException;
 import com.cargoplanner.backend.shipment.ShipmentAccessService;
 import com.cargoplanner.backend.shipment.ShipmentBatchItemRequest;
 import com.cargoplanner.backend.shipment.ShipmentBatchDeleteRequest;
+import com.cargoplanner.backend.shipment.InlandTrackingLink;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -33,6 +34,73 @@ class CustomerAccessFlowTest {
   private AuthenticatedUser employee;
   private AuthenticatedUser admin;
   private MockHttpServletRequest httpRequest;
+
+  @Test
+  void storesReplacesAndClearsInlandLinksWithoutChangingOceanSnapshot() {
+    String url = "https://visibility.example.com/loadsearch?load=1006422&l=a%2Bb%3D%3D#history";
+    var request = new ShipmentInlandTrackingLinksRequest(List.of(
+        new InlandTrackingLink(" CONT1234567 ", "1006422", "MG7 Trucking", url),
+        new InlandTrackingLink(null, "1006423", null, "https://tracking.example.com/second")
+    ));
+    Map<String, Object> updated = customerService.updateInlandTrackingLinks(
+        "shipment-public-id", request, business, "127.0.0.1"
+    );
+    JsonNode links = (JsonNode) updated.get("inlandTrackingLinks");
+    assertThat(links.size()).isEqualTo(2);
+    assertThat(links.get(0).path("url").asText()).isEqualTo(url);
+    assertThat(links.get(0).path("containerNumber").asText()).isEqualTo("CONT1234567");
+    assertThat(((JsonNode) updated.get("snapshot")).path("inlandTrackingLinks")).isEqualTo(links);
+    Map<String, Object> ordinaryUpdate = customerService.updateShipment(
+        "shipment-public-id", new UpdateBusinessShipmentRequest(null, null, null, "Updated note"),
+        business, "127.0.0.1"
+    );
+    assertThat(ordinaryUpdate.get("inlandTrackingLinks")).isEqualTo(links);
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT snapshot_json FROM cp_tracking_snapshots WHERE shipment_id = 10", String.class
+    )).isEqualTo("{}");
+
+    jdbcTemplate.update("UPDATE cp_tracking_snapshots SET snapshot_json = ? WHERE shipment_id = 10",
+        "{\"summary\":{\"latestEvent\":{\"name\":\"Discharged\"}}}");
+    assertThat(((JsonNode) customerService.getShipmentSnapshot(business, "shipment-public-id")
+        .get("snapshot")).path("inlandTrackingLinks")).isEqualTo(links);
+
+    Map<String, Object> cleared = customerService.updateInlandTrackingLinks(
+        "shipment-public-id", new ShipmentInlandTrackingLinksRequest(List.of()), business, "127.0.0.1"
+    );
+    assertThat(((JsonNode) cleared.get("inlandTrackingLinks")).isEmpty()).isTrue();
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT COUNT(*) FROM cp_shipment_inland_tracking_links WHERE shipment_id = 10", Integer.class
+    )).isEqualTo(1);
+  }
+
+  @Test
+  void rejectsUnauthorizedAndInvalidInlandLinkReplacementsBeforeWriting() {
+    var valid = new ShipmentInlandTrackingLinksRequest(List.of(
+        new InlandTrackingLink(null, null, null, "https://tracking.example.com/load")
+    ));
+    customerService.updateInlandTrackingLinks("shipment-public-id", valid, business, "127.0.0.1");
+    String stored = jdbcTemplate.queryForObject(
+        "SELECT links_json FROM cp_shipment_inland_tracking_links WHERE shipment_id = 10", String.class
+    );
+    assertThatThrownBy(() -> customerService.updateInlandTrackingLinks(
+        "shipment-public-id", valid, otherBusiness, "127.0.0.1"
+    )).isInstanceOf(ApiException.class);
+    assertThatThrownBy(() -> customerService.updateInlandTrackingLinks(
+        "shipment-public-id", valid, employee, "127.0.0.1"
+    )).isInstanceOf(ApiException.class);
+    for (String invalid : List.of("javascript:alert(1)", "//example.com/load", "https://user:pass@example.com/load", "https://example.com/\\@evil.test", "")) {
+      var request = new ShipmentInlandTrackingLinksRequest(List.of(
+          valid.links().get(0), new InlandTrackingLink(null, null, null, invalid)
+      ));
+      assertThatThrownBy(() -> customerService.updateInlandTrackingLinks(
+          "shipment-public-id", request, business, "127.0.0.1"
+      )).isInstanceOfSatisfying(ApiException.class, error ->
+          assertThat(error.status()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT links_json FROM cp_shipment_inland_tracking_links WHERE shipment_id = 10", String.class
+    )).isEqualTo(stored);
+  }
 
   @Test
   void batchCreatesOverseaAgentEmployeesAtomically() {
@@ -818,17 +886,15 @@ class CustomerAccessFlowTest {
     );
     assertThat(unfinishedPage)
         .containsEntry("allTotal", 10L)
-        .containsEntry("unfinishedTotal", 9L)
-        .containsEntry("total", 9L)
+        .containsEntry("unfinishedTotal", 10L)
+        .containsEntry("total", 10L)
         .containsEntry("totalPages", 2)
         .containsEntry("etaSort", "desc")
         .containsEntry("unfinishedOnly", true);
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> unfinishedItems =
         (List<Map<String, Object>>) unfinishedPage.get("items");
-    assertThat(unfinishedItems)
-        .extracting(item -> item.get("shipmentId"))
-        .doesNotContain("paged-shipment-20");
+    assertThat(unfinishedItems).hasSize(5);
   }
 
   @Test
@@ -1313,6 +1379,13 @@ class CustomerAccessFlowTest {
 
     jdbcTemplate.update(
         "UPDATE cp_shipments SET tracking_status = 'EMPTY_RETURNED' WHERE id = 10"
+    );
+    assertThat(customerService.listUnfinishedTrackingItems(business))
+        .extracting(ShipmentBatchItemRequest::id)
+        .contains("refresh-shipment-public-id");
+
+    jdbcTemplate.update(
+        "UPDATE cp_shipments SET tracking_status = 'BUSINESS_COMPLETED' WHERE id = 10"
     );
     assertThat(customerService.listUnfinishedTrackingItems(business))
         .extracting(ShipmentBatchItemRequest::id)
@@ -2061,6 +2134,7 @@ class CustomerAccessFlowTest {
   }
 
   private void createSchema() {
+    jdbcTemplate.execute("CREATE TABLE cp_shipment_inland_tracking_links (shipment_id BIGINT PRIMARY KEY, links_json LONGTEXT NOT NULL)");
     jdbcTemplate.execute("""
         CREATE TABLE cp_users (
           id BIGINT AUTO_INCREMENT PRIMARY KEY,

@@ -143,7 +143,8 @@ test("Vue Agent execution area renders a redacted public audit trail with protec
   assert.match(agentPage, /class="agent-audit-card"/);
   for (const field of [
     "decisionSummary", "toolName", "toolCallId", "toolInput", "toolOutput",
-    "durationMs", "outcome", "attachments", "artifactId"
+    "durationMs", "outcome", "attachments", "artifactId", "stage", "rationale",
+    "action", "observation", "nextStep", "retry"
   ]) {
     assert.match(agentPage, new RegExp(`\\b${field}\\b`));
   }
@@ -166,7 +167,17 @@ test("Vue Agent execution area renders a redacted public audit trail with protec
   assert.match(agentPage, /\/api\/business\/carrier-agent\/runs\/\$\{encodeURIComponent\(runId\)\}\/artifacts\//);
   assert.match(agentPage, /const url = managedUrl/);
   assert.match(agentPage, /hasDecisionSummary[^\n]*source\.decisionSummary/);
-  assert.doesNotMatch(agentPage, /v-html|innerHTML/);
+  assert.match(agentPage, /class="agent-audit-reasoning"/);
+  assert.match(agentPage, /function normalizeAuditRetry\(/);
+  assert.match(agentPage, /value: sanitizeAuditValue\(source\[key\], key\)/);
+  assert.match(agentPage, /sanitizeAuditValue\(value\.reason, "reason"\)/);
+  assert.match(agentPage, /htmlTags\.length >= 1/);
+  assert.match(agentPage, /TOKEN_LIKE_PATTERN/);
+  assert.match(agentPage, /visibleText\|elements\|rawDOM\|outerHTML\|innerHTML/);
+  assert.match(agentPage, /function maskEmbeddedAuditReferences\(/);
+  assert.match(agentPage, /function safeDisplayUrl[\s\S]*?return url\.origin;/);
+  assert.match(agentPage, /auditStageLabel\(stage\)/);
+  assert.doesNotMatch(agentPage, /\bv-html\b|\.innerHTML\s*=/);
   assert.doesNotMatch(agentPage, /VITE_TRACKING_WORKBENCH_URL|\/tracking\/#carrier-agent/);
 
   assert.match(api, /fetchWithApiFallback/);
@@ -174,6 +185,10 @@ test("Vue Agent execution area renders a redacted public audit trail with protec
   assert.match(apiClient, /headers:\s*\{ \.\.\.authHeaders\(\), \.\.\.\(options\.headers \|\| \{\}\) \}/);
   assert.match(authSession, /"X-Auth-Token": token/);
   assert.match(messages, /auditDecision:\s*"决策摘要"/);
+  assert.match(messages, /auditRationale:\s*"判断依据（公开）"/);
+  assert.match(messages, /auditObservation:\s*"观察结果"/);
+  assert.match(messages, /auditNextStep:\s*"下一步"/);
+  assert.match(messages, /auditRetryPlan:\s*"重试策略"/);
   assert.match(messages, /auditRedacted:/);
   assert.match(messages, /auditAttachmentFailed:/);
   assert.match(messages, /auditAttachmentRetrying:/);

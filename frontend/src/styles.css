@@ -9430,6 +9430,87 @@ select,
   }
 }
 
+.bulk-prepack-banner {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 15px 16px;
+  border: 1px solid #f2d18a;
+  border-radius: 12px;
+  background: #fffbeb;
+  box-shadow: 0 8px 20px rgba(120, 72, 8, 0.05);
+}
+
+.bulk-prepack-banner.applied {
+  border-color: #9ddac3;
+  background: #f0fdf7;
+}
+
+.bulk-prepack-banner.bypassed {
+  border-color: var(--color-border, #e2e8f0);
+  background: var(--color-surface-subtle, #f8fafc);
+}
+
+.bulk-prepack-banner-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 10px;
+  color: #92400e;
+  background: #fef3c7;
+  font-size: 20px;
+}
+
+.bulk-prepack-banner.applied .bulk-prepack-banner-icon {
+  color: #047857;
+  background: #d1fae5;
+}
+
+.bulk-prepack-banner-copy {
+  min-width: 0;
+}
+
+.bulk-prepack-banner-copy strong,
+.bulk-prepack-banner-copy span {
+  display: block;
+}
+
+.bulk-prepack-banner-copy strong {
+  margin-bottom: 4px;
+  color: var(--color-foreground, #0f172a);
+  font-size: 14px;
+}
+
+.bulk-prepack-banner-copy span {
+  color: var(--color-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.bulk-prepack-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.result-prepack-banner {
+  margin-bottom: 18px;
+}
+
+@media (max-width: 760px) {
+  .bulk-prepack-banner {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  .bulk-prepack-banner-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
 /* Unified data-management surface for customer operations and the admin console. */
 .customer-access-page .el-table,
 .admin-console-shell .el-table,

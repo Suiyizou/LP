@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.cargoplanner.backend.auth.AuthenticatedUser;
 import com.cargoplanner.backend.common.ApiException;
+import com.cargoplanner.backend.customer.BusinessCustomerService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
@@ -118,6 +119,64 @@ class ShipmentBatchTrackingServiceTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void customerBindingFailureDoesNotOverwriteASuccessfulCarrierResult() throws Exception {
+    ShipmentTrackingService trackingService = mock(ShipmentTrackingService.class);
+    BusinessCustomerService customerService = mock(BusinessCustomerService.class);
+    ObjectNode tracked = new ObjectMapper().createObjectNode();
+    tracked.put("shipmentId", "tracked-shipment");
+    tracked.put("cacheSource", "LIVE");
+    when(trackingService.track(any(), any())).thenReturn(tracked);
+    when(customerService.bindShipment(any(), any(), any(), any())).thenThrow(
+        new ApiException(HttpStatus.CONFLICT, "Shipment is already assigned to another customer")
+    );
+
+    executor = Executors.newSingleThreadExecutor();
+    service = new ShipmentBatchTrackingService(
+        trackingService,
+        customerService,
+        executor,
+        0,
+        0,
+        ShipmentBatchTrackingService.DEFAULT_RETRY_BASE_MS,
+        ShipmentBatchTrackingService.DEFAULT_RETRY_MAX_MS,
+        Clock.systemUTC()
+    );
+    AuthenticatedUser user = new AuthenticatedUser(
+        20L, "operator-binding", "Operator Binding", "BUSINESS", "ACTIVE", "OVERSEA_AGENT"
+    );
+
+    Map<String, Object> started = service.start(
+        new ShipmentBatchTaskRequest(
+            "binding.xlsx",
+            "AUTO",
+            List.of(new ShipmentBatchItemRequest(
+                "row-1", "COSCO", "BOOKING", "6502406170",
+                "COSU6502406170", false, null
+            )),
+            "customer-1",
+            true
+        ),
+        user
+    );
+
+    Map<String, Object> completed = awaitTerminal((String) started.get("taskId"), user);
+    List<Map<String, Object>> items = (List<Map<String, Object>>) completed.get("items");
+    Map<String, Object> item = items.get(0);
+    Map<String, Object> details = (Map<String, Object>) item.get("errorDetails");
+    assertEquals("COMPLETED", completed.get("status"));
+    assertEquals(1, completed.get("partial"));
+    assertEquals(0, completed.get("failed"));
+    assertEquals("PARTIAL", item.get("status"));
+    assertEquals("SUCCEEDED", item.get("mainStatus"));
+    assertEquals("POST_PROCESSING_FAILED", item.get("errorCode"));
+    assertEquals("CUSTOMER_BINDING", details.get("stage"));
+    verify(trackingService).recordRefreshOutcome(
+        "tracked-shipment", "SUCCEEDED", null, null, 1, 0
+    );
+  }
+
+  @Test
   void deduplicatesTheSameCarrierBookingBeforeStartingWork() throws Exception {
     ShipmentTrackingService trackingService = mock(ShipmentTrackingService.class);
     ObjectNode tracked = new ObjectMapper().createObjectNode();
@@ -158,6 +217,57 @@ class ShipmentBatchTrackingServiceTest {
     assertEquals("BOOKING", requestCaptor.getValue().type());
     assertEquals("6502406170", requestCaptor.getValue().number());
     assertEquals(Boolean.TRUE, requestCaptor.getValue().forceRefresh());
+  }
+
+  @Test
+  void mergesDuplicateManualRowsBeforeSavingOnePlaceholder() throws Exception {
+    ShipmentTrackingService trackingService = mock(ShipmentTrackingService.class);
+    ObjectNode manual = new ObjectMapper().createObjectNode();
+    manual.put("shipmentId", "manual-shipment");
+    when(trackingService.recordImportedPlaceholder(any(), any())).thenReturn(manual);
+    executor = Executors.newSingleThreadExecutor();
+    service = new ShipmentBatchTrackingService(
+        trackingService, executor, 0, 0, Clock.systemUTC()
+    );
+    AuthenticatedUser user = new AuthenticatedUser(
+        18L, "operator-manual-duplicate", "Operator", "BUSINESS", "ACTIVE",
+        "OVERSEA_AGENT"
+    );
+
+    Map<String, Object> started = service.start(
+        new ShipmentBatchTaskRequest(
+            "manual-duplicates.xlsx",
+            List.of(
+                new ShipmentBatchItemRequest(
+                    "row-1", null, "BOOKING", "SMLM-BOOKING-01",
+                    "SMLM-BOOKING-01", true,
+                    new ShipmentImportDetails(
+                        null, null, "JOB-01", null, null, null,
+                        null, null, null, null, null
+                    )
+                ),
+                new ShipmentBatchItemRequest(
+                    "row-2", null, "BOOKING", "SMLM-BOOKING-01",
+                    "SMLM-BOOKING-01", true,
+                    new ShipmentImportDetails(
+                        null, null, null, null, null, "SAVANNAH",
+                        "PO-99", null, null, null, null
+                    )
+                )
+            )
+        ),
+        user
+    );
+
+    Map<String, Object> completed = awaitTerminal((String) started.get("taskId"), user);
+    assertEquals(1, completed.get("total"));
+    assertEquals(1, completed.get("manual"));
+    ArgumentCaptor<ShipmentBatchItemRequest> captor =
+        ArgumentCaptor.forClass(ShipmentBatchItemRequest.class);
+    verify(trackingService, times(1)).recordImportedPlaceholder(captor.capture(), any());
+    assertEquals("JOB-01", captor.getValue().importedDetails().forwarderJobNumber());
+    assertEquals("SAVANNAH", captor.getValue().importedDetails().portOfDischarge());
+    assertEquals("PO-99", captor.getValue().importedDetails().clientPoNumber());
   }
 
   @Test
@@ -531,7 +641,9 @@ class ShipmentBatchTrackingServiceTest {
     assertEquals("2026-08-01T09:37:00Z", items.get(0).get("mainFetchedAt"));
     assertEquals(3, items.get(0).get("attempts"));
     assertEquals("COSCO_UPSTREAM_BLOCKED", items.get(0).get("mainErrorCode"));
-    assertEquals(null, items.get(0).get("nextRetryAt"));
+    assertTrue(items.get(0).get("nextRetryAt") != null);
+    assertEquals("UPSTREAM_PROTECTION", paused.get("stopReason"));
+    assertTrue(String.valueOf(paused.get("stopMessage")).contains("COSCO_UPSTREAM_BLOCKED"));
     verify(trackingService, times(3)).track(any(), any());
   }
 

@@ -14,7 +14,7 @@ export const messages = {
       english: "English"
     },
     app: {
-      name: "货代装箱体积规划系统",
+      name: "LogisticsPlus",
       workspace: "工作台",
       loadingAuth: "正在检查登录状态...",
       loadingPage: "正在加载页面...",
@@ -27,10 +27,10 @@ export const messages = {
       retry: "重新加载"
     },
     landing: {
-      metaTitle: "DrewesLogistics · 德鲁威斯（上海）供应链管理有限公司",
-      brandAria: "返回 DrewesLogistics 首页",
+      metaTitle: "LogisticsPlus · 货代数字化运营平台",
+      brandAria: "返回 LogisticsPlus 首页",
       loader: {
-        aria: "DrewesLogistics 平台正在加载",
+        aria: "LogisticsPlus 平台正在加载",
         copy: "正在连接全球货运工作流",
         skip: "跳过动画"
       },
@@ -66,7 +66,7 @@ export const messages = {
           platform: {
             kicker: "货代数字化运营平台",
             title: "让每一票货物，从计划到交付，全程清晰可见。",
-            description: "DrewesLogistics 将智能装箱与货物追踪组织在统一入口，并为船期订舱和企业 ERP 接入保留持续扩展的空间。"
+            description: "在 LogisticsPlus 规划装箱、追踪货物，并按起运港、目的港和日期查询船期。"
           },
           planning: {
             kicker: "已上线 · 智能装箱",
@@ -83,7 +83,7 @@ export const messages = {
         }
       },
       capabilities: {
-        aria: "DrewesLogistics 平台能力",
+        aria: "LogisticsPlus 平台能力",
         planning: {
           title: "智能装箱",
           description: "从货物与箱型数据生成三维装载方案，辅助校验空间、载荷与业务约束。",
@@ -94,10 +94,10 @@ export const messages = {
           description: "汇集承运人运输节点，公开查询当前状态、关键时间与路线详情。",
           action: "免登录查询"
         },
-        booking: {
-          title: "船期与订舱",
-          description: "计划接入船期查询与订舱辅助，减少跨平台查找和重复录入。",
-          action: "查看建设路线"
+        schedules: {
+          title: "船期查询",
+          description: "按起运港、目的港和开船日期查询多家船司的航次、预计到港时间和中转信息。",
+          action: "查询船期"
         },
         erp: {
           title: "企业 ERP 接入",
@@ -106,7 +106,7 @@ export const messages = {
         },
         summary: {
           current: "当前能力",
-          currentDetail: "装箱与追踪已可使用",
+          currentDetail: "智能装箱、货物追踪与船期查询",
           tracking: "公共追踪",
           trackingDetail: "无需登录，直接查询"
         }
@@ -114,7 +114,7 @@ export const messages = {
       statement: {
         eyebrow: "一个入口 · 清晰边界",
         title: "连接正在使用的业务工具，也为下一阶段留足空间。",
-        description: "DrewesLogistics 保留各模块清晰的业务边界，通过统一品牌入口组织装箱与追踪能力。货物追踪面向客户公开，企业工作台与管理能力继续由登录权限保护。",
+        description: "访客可直接查询货物动态和船期。企业员工登录后可使用装箱与业务工作台。",
         track: "公开查询货物",
         metricOnline: "项能力已上线",
         metricPublic: "项公开查询服务",
@@ -173,24 +173,24 @@ export const messages = {
       roadmap: {
         eyebrow: "建设路线",
         title: "从独立工具，逐步走向连贯的货代工作流。",
-        description: "先稳定现有装箱与追踪能力，再按真实业务价值接入船期、订舱和 ERP 数据，不提前承诺尚未上线的功能。",
+        description: "在装箱、货物追踪和船期查询的基础上，逐步接入订舱和 ERP 数据。",
         currentLabel: "当前阶段",
-        currentTitle: "智能装箱 · 货物追踪",
-        currentDescription: "装箱工作台需登录使用；Cargo Tracking 作为公开查询入口直接开放。",
+        currentTitle: "智能装箱 · 货物追踪 · 船期查询",
+        currentDescription: "装箱工作台需登录使用，货物追踪与船期查询向访客开放。",
         nextLabel: "下一阶段",
-        nextTitle: "船期订舱 · ERP 接入",
+        nextTitle: "订舱 · ERP 接入",
         nextDescription: "围绕订单与运输数据逐步连接企业内部和外部服务。",
         viewWorkspaces: "查看现有工作台"
       },
       cta: {
-        eyebrow: "START WITH DrewesLogistics",
+        eyebrow: "START WITH LogisticsPlus",
         title: "从一次查询开始，看见更连贯的货运协作。",
         description: "公开追踪无需登录；进入装箱工作台或总后台时，平台会验证企业账号与权限。",
         publicTracking: "打开 Cargo Tracking"
       },
       transition: {
         copy: "正在进入业务工作台",
-        returnHome: "正在返回 DrewesLogistics 首页"
+        returnHome: "正在返回 LogisticsPlus 首页"
       },
       footer: {
         tagline: "面向货代业务的模块化数字运营平台",
@@ -259,7 +259,7 @@ export const messages = {
       roleEmployee: "企业员工",
       roleBusiness: "业务员",
       greeting: "你好，{name}。选择今天的工作台",
-      heroDescription: "装箱决策与货物追踪现已整合到同一业务平台，通过统一登录入口快速切换。",
+      heroDescription: "在同一入口规划装箱、追踪货物和查询船期。",
       availableWorkbenches: "可用工作台",
       sharedIdentity: "统一登录入口",
       operationCoverage: "业务持续可用",
@@ -566,7 +566,7 @@ export const messages = {
       english: "English"
     },
     app: {
-      name: "Cargo Container Planning System",
+      name: "LogisticsPlus",
       workspace: "Workspace",
       loadingAuth: "Checking login status...",
       loadingPage: "Loading page...",
@@ -579,10 +579,10 @@ export const messages = {
       retry: "Reload"
     },
     landing: {
-      metaTitle: "DrewesLogistics · Drewes (Shanghai) Supply Chain Management Co., Ltd.",
-      brandAria: "Return to the DrewesLogistics home page",
+      metaTitle: "LogisticsPlus · Freight Forwarding Operations",
+      brandAria: "Return to the LogisticsPlus home page",
       loader: {
-        aria: "DrewesLogistics platform is loading",
+        aria: "LogisticsPlus platform is loading",
         copy: "Connecting the global freight workflow",
         skip: "Skip intro"
       },
@@ -618,7 +618,7 @@ export const messages = {
           platform: {
             kicker: "Digital operations for freight forwarders",
             title: "Make every shipment clear—from planning to delivery.",
-            description: "DrewesLogistics brings smart load planning and shipment visibility into one entrance, with room to grow into schedules, booking, and ERP connectivity."
+            description: "Plan container loads, track cargo, and search sailing schedules by origin, destination, and date in LogisticsPlus."
           },
           planning: {
             kicker: "Available · Smart load planning",
@@ -635,7 +635,7 @@ export const messages = {
         }
       },
       capabilities: {
-        aria: "DrewesLogistics platform capabilities",
+        aria: "LogisticsPlus platform capabilities",
         planning: {
           title: "Smart Load Planning",
           description: "Build 3D loading plans from cargo and container data, then review space, balance, and operating constraints.",
@@ -646,10 +646,10 @@ export const messages = {
           description: "Bring carrier milestones together in a public view of current status, key dates, and route details.",
           action: "Track without signing in"
         },
-        booking: {
-          title: "Schedules & Booking",
-          description: "Planned schedule search and booking assistance will reduce cross-platform lookup and repeated entry.",
-          action: "View the roadmap"
+        schedules: {
+          title: "Sailing Schedules",
+          description: "Find voyages, estimated arrivals, and transshipment details from multiple carriers by port and departure date.",
+          action: "Search schedules"
         },
         erp: {
           title: "ERP Connectivity",
@@ -658,7 +658,7 @@ export const messages = {
         },
         summary: {
           current: "Current capability",
-          currentDetail: "Planning and tracking are ready",
+          currentDetail: "Load planning, cargo tracking, and sailing schedules",
           tracking: "Public tracking",
           trackingDetail: "Open directly without signing in"
         }
@@ -666,10 +666,10 @@ export const messages = {
       statement: {
         eyebrow: "One entrance · Clear boundaries",
         title: "Connect the tools in use today while leaving room for what comes next.",
-        description: "DrewesLogistics keeps each module focused while presenting planning and tracking through one branded entrance. Cargo Tracking is public; enterprise workspaces and administration remain protected by sign-in and role checks.",
+        description: "Visitors can track cargo and look up sailing schedules. Company staff can sign in to plan loads and access their workbenches.",
         track: "Track cargo publicly",
         metricOnline: "capabilities available",
-        metricPublic: "public query service",
+        metricPublic: "public search services",
         metricRoadmap: "capabilities in scope"
       },
       company: {
@@ -725,24 +725,24 @@ export const messages = {
       roadmap: {
         eyebrow: "Product roadmap",
         title: "From focused tools to a connected freight workflow.",
-        description: "We strengthen planning and tracking first, then connect schedules, booking, and ERP data according to real operating value—without promising unfinished features early.",
+        description: "Load planning, cargo tracking, and sailing schedules provide a foundation for booking and ERP integrations.",
         currentLabel: "Current",
-        currentTitle: "Load Planning · Shipment Tracking",
-        currentDescription: "Load planning requires enterprise sign-in; Cargo Tracking is open as a public query service.",
+        currentTitle: "Load Planning · Cargo Tracking · Sailing Schedules",
+        currentDescription: "Visitors can track cargo and search sailing schedules. Load planning requires a company account.",
         nextLabel: "Next",
-        nextTitle: "Schedules & Booking · ERP",
+        nextTitle: "Booking · ERP",
         nextDescription: "Connect internal and external services around order and shipment data in practical stages.",
         viewWorkspaces: "View current workspaces"
       },
       cta: {
-        eyebrow: "START WITH DrewesLogistics",
+        eyebrow: "START WITH LogisticsPlus",
         title: "Start with one query and see a more connected freight operation.",
         description: "Public tracking needs no sign-in. Enterprise accounts and role checks protect load planning and administration.",
         publicTracking: "Open Cargo Tracking"
       },
       transition: {
         copy: "Opening the operations workspace",
-        returnHome: "Returning to the DrewesLogistics home page"
+        returnHome: "Returning to the LogisticsPlus home page"
       },
       footer: {
         tagline: "A modular digital operations platform for freight forwarders",
@@ -811,7 +811,7 @@ export const messages = {
       roleEmployee: "Enterprise user",
       roleBusiness: "Business operator",
       greeting: "Hello, {name}. Choose today's workbench",
-      heroDescription: "Load planning and shipment tracking now live in one business platform with a shared sign-in and fast workbench switching.",
+      heroDescription: "Plan loads, track cargo, and look up sailing schedules from one place.",
       availableWorkbenches: "Workbenches",
       sharedIdentity: "Unified sign-in",
       operationCoverage: "Operational access",
@@ -1267,13 +1267,33 @@ messages["zh-CN"].carrierAgent = {
   retryStatus: "恢复状态查询",
   executionTitle: "执行时间线",
   auditOverview: "Agent 执行审计概览",
-  auditPublicOnly: "仅展示公开决策与经过脱敏的工具记录；敏感原文、页面源码和二进制内容不会进入界面。",
+  auditPublicOnly: "按“当前阶段 → 判断依据 → 执行动作 → 观察结果 → 下一步”展示可审计链路；原始隐藏思维、敏感原文、页面源码和二进制内容不会进入界面。",
   auditRecords: "审计记录",
   auditTurns: "执行轮次",
   auditTools: "工具调用",
   auditScreenshots: "截图证据",
   auditElapsed: "累计耗时",
   auditDecision: "决策摘要",
+  auditRationale: "判断依据（公开）",
+  auditAction: "执行动作",
+  auditObservation: "观察结果",
+  auditNextStep: "下一步",
+  auditRetryPlan: "重试策略",
+  auditWillRetry: "当前步骤将按受限策略重试",
+  auditNoRetry: "当前步骤不会自动重试",
+  auditRetryAttempt: "第 {attempt}/{max} 次",
+  auditStageQueue: "任务排队",
+  auditStageRouting: "船司路由",
+  auditStageModelSetup: "模型准备",
+  auditStageModelAnalysis: "模型判断",
+  auditStageNavigation: "网页导航",
+  auditStagePageInspection: "页面检查",
+  auditStageVisualInspection: "视觉核验",
+  auditStageFormInteraction: "表单交互",
+  auditStageResultValidation: "结果校验",
+  auditStageRetry: "失败重试",
+  auditStageCompletion: "任务完成",
+  auditStageError: "任务失败",
   auditTurn: "Agent 轮次",
   auditToolCall: "工具调用",
   auditToolResult: "工具结果",
@@ -1375,13 +1395,33 @@ messages["en-US"].carrierAgent = {
   retryStatus: "Retry status",
   executionTitle: "Execution timeline",
   auditOverview: "Agent execution audit overview",
-  auditPublicOnly: "Only public decisions and redacted tool records are shown. Sensitive source text, page source, and binary content never enter this view.",
+  auditPublicOnly: "The auditable flow is shown as stage → public basis → action → observation → next step. Hidden reasoning, sensitive source text, page source, and binary content never enter this view.",
   auditRecords: "Audit records",
   auditTurns: "Agent turns",
   auditTools: "Tool calls",
   auditScreenshots: "Screenshots",
   auditElapsed: "Elapsed",
   auditDecision: "Decision summary",
+  auditRationale: "Public basis",
+  auditAction: "Action",
+  auditObservation: "Observation",
+  auditNextStep: "Next step",
+  auditRetryPlan: "Retry policy",
+  auditWillRetry: "This step will retry under the bounded policy",
+  auditNoRetry: "This step will not retry automatically",
+  auditRetryAttempt: "Attempt {attempt}/{max}",
+  auditStageQueue: "Queued",
+  auditStageRouting: "Carrier routing",
+  auditStageModelSetup: "Model setup",
+  auditStageModelAnalysis: "Model analysis",
+  auditStageNavigation: "Navigation",
+  auditStagePageInspection: "Page inspection",
+  auditStageVisualInspection: "Visual inspection",
+  auditStageFormInteraction: "Form interaction",
+  auditStageResultValidation: "Result validation",
+  auditStageRetry: "Retry",
+  auditStageCompletion: "Completed",
+  auditStageError: "Failed",
   auditTurn: "Agent turn",
   auditToolCall: "Tool call",
   auditToolResult: "Tool result",
@@ -1507,6 +1547,21 @@ messages["zh-CN"].customers = {
   quickBind: "快捷绑定",
   lastTrackedAt: "最近追踪",
   shipmentNote: "业务员备注",
+  inlandTrackingTitle: "陆运追踪",
+  inlandTrackingHint: "粘贴海外合作方提供的完整追踪链接。客户可在已发布的票单详情中打开，也可按箱号或陆运订单添加多条。",
+  inlandTrackingEmpty: "尚未添加陆运追踪链接。",
+  inlandContainerNumber: "箱号（选填）",
+  inlandLoadNumber: "陆运订单号（选填）",
+  inlandCarrierName: "卡车公司（选填）",
+  inlandTrackingUrl: "追踪链接",
+  inlandTrackingUrlPlaceholder: "粘贴完整的 https:// 或 http:// 链接",
+  openInlandTracking: "查看陆运轨迹",
+  removeInlandTracking: "移除链接",
+  addInlandTracking: "添加陆运链接",
+  saveInlandTracking: "保存陆运链接",
+  inlandTrackingSaved: "陆运追踪链接已保存。",
+  inlandTrackingSaveFailed: "陆运追踪链接保存失败，请重试。",
+  inlandTrackingInvalidUrl: "请填写完整的 HTTP 或 HTTPS 链接，并移除空格及内嵌的用户名或密码。",
   shipmentNotePlaceholder: "记录客户沟通、异常事项或后续动作...",
   saveNote: "保存备注",
   noteSaved: "票单备注已保存。",
@@ -1683,6 +1738,7 @@ messages["zh-CN"].customers = {
   updateTrackingCancelled: "已取消更新",
   refreshCancelled: "更新已取消",
   updateTrackingSuccessToast: "承运人追踪成功",
+  updateTrackingWarningToast: "承运人已响应，沿用上一版快照",
   updateTrackingErrorToast: "承运人追踪失败",
   updateTrackingStatusCode: "HTTP 状态码",
   updateTrackingResponseCode: "业务返回码",
@@ -1781,6 +1837,21 @@ messages["en-US"].customers = {
   quickBind: "Quick assign",
   lastTrackedAt: "Last tracked",
   shipmentNote: "Operator note",
+  inlandTrackingTitle: "Inland tracking",
+  inlandTrackingHint: "Paste the complete tracking link from your overseas partner. Customers can open it in published shipment details. Add separate links for each container or truck load.",
+  inlandTrackingEmpty: "No inland tracking links added yet.",
+  inlandContainerNumber: "Container number (optional)",
+  inlandLoadNumber: "Truck load number (optional)",
+  inlandCarrierName: "Trucking company (optional)",
+  inlandTrackingUrl: "Tracking link",
+  inlandTrackingUrlPlaceholder: "Paste the complete https:// or http:// link",
+  openInlandTracking: "View inland tracking",
+  removeInlandTracking: "Remove link",
+  addInlandTracking: "Add inland link",
+  saveInlandTracking: "Save inland links",
+  inlandTrackingSaved: "Inland tracking links saved.",
+  inlandTrackingSaveFailed: "Could not save inland tracking links. Please try again.",
+  inlandTrackingInvalidUrl: "Enter a complete HTTP or HTTPS link without whitespace or embedded usernames and passwords.",
   shipmentNotePlaceholder: "Record customer communication, exceptions, or next actions...",
   saveNote: "Save note",
   noteSaved: "Shipment note saved.",
@@ -1957,6 +2028,7 @@ messages["en-US"].customers = {
   updateTrackingCancelled: "Update cancelled",
   refreshCancelled: "Update cancelled",
   updateTrackingSuccessToast: "Carrier tracking succeeded",
+  updateTrackingWarningToast: "Carrier responded; previous snapshot retained",
   updateTrackingErrorToast: "Carrier tracking failed",
   updateTrackingStatusCode: "HTTP status",
   updateTrackingResponseCode: "Business code",

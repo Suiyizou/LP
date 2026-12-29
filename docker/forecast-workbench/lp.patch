@@ -1,0 +1,125 @@
+--- a/frontend/src/components/WorkbenchPortal.vue
++++ b/frontend/src/components/WorkbenchPortal.vue
+@@ -168,6 +168,16 @@
+             :action="schedules.search"
+             to="/workspace/schedules"
+           />
++          <WorkbenchEntryCard
++            index="06"
++            kind="forecast"
++            eyebrow="FREIGHT FORECAST"
++            :title="forecast.title"
++            :description="forecast.summary"
++            :features="[]"
++            :action="forecast.action"
++            :href="forecast.href"
++          />
+         </div>
+       </section>
+ 
+@@ -314,6 +324,9 @@
+ import { changeOwnPassword, updateOwnProfile } from "../services/adminApi";
+ import { saveStoredUser } from "../services/authSession";
+ 
++import { forecastCopy } from "../i18n/forecastMessages.js";
++
++const forecast = computed(() => forecastCopy(currentLocale.value));
+ const schedules = computed(() => getSailingScheduleCopy(currentLocale.value));
+ const props = defineProps({
+   contentOnly: Boolean,
+--- a/frontend/src/components/workspace/WorkbenchEntryCard.vue
++++ b/frontend/src/components/workspace/WorkbenchEntryCard.vue
+@@ -4,7 +4,7 @@
+ withDefaults(
+   defineProps<{
+     index: string;
+-    kind: "planner" | "tracking" | "customers" | "booking";
++    kind: "planner" | "tracking" | "customers" | "booking" | "forecast";
+     title: string;
+     eyebrow: string;
+     description: string;
+--- a/frontend/src/components/workspace/WorkbenchIllustration.vue
++++ b/frontend/src/components/workspace/WorkbenchIllustration.vue
+@@ -1,5 +1,5 @@
+ <script setup lang="ts">
+-defineProps<{ kind: "planner" | "tracking" | "customers" | "booking" }>();
++defineProps<{ kind: "planner" | "tracking" | "customers" | "booking" | "forecast" }>();
+ </script>
+ <template>
+   <svg
+@@ -100,6 +100,18 @@
+       <rect x="198" y="132" width="44" height="43" rx="4" fill="#e8f0fe" />
+       <path d="M156 161h28m-28 9h20m24-27h24m-24 9h18" />
+     </g>
++    <g v-else-if="kind === 'forecast'" stroke-linejoin="round" stroke-linecap="round">
++      <rect x="18" y="29" width="220" height="146" rx="5" fill="#e6efff" />
++      <rect x="24" y="23" width="220" height="146" rx="5" fill="#f9fbff" stroke="currentColor" />
++      <path d="M42 49h184M42 79h184M42 109h184M42 139h184M74 40v112m40-112v112m40-112v112m40-112v112"
++        stroke="#dbe7fb" />
++      <path d="M43 135l32-29 20 9 33-43 25 14 29-22v75H43Z" fill="#dceaff" />
++      <path d="M182 64l44-28v52l-44-13Z" fill="#ffe5c7" />
++      <path d="M43 135l32-29 20 9 33-43 25 14 29-22" stroke="currentColor" stroke-width="3.5" />
++      <path class="illustration-route" d="M182 64l17 4 27-20" stroke="#e47821" stroke-width="3" stroke-dasharray="4 6" />
++      <circle cx="182" cy="64" r="5" fill="#fff" stroke="currentColor" stroke-width="3" />
++      <path d="M43 150h183" stroke="#91afd8" />
++    </g>
+     <g v-else stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">
+       <path fill="#edf4ff" stroke="none" d="M13 59c29-18 48 0 74-12s57-14 78-3 54-4 77 6v130H13z" />
+       <path
+--- a/frontend/src/components/workspace/WorkspaceNavigation.vue
++++ b/frontend/src/components/workspace/WorkspaceNavigation.vue
+@@ -10,6 +10,9 @@
+ import { adminNavigation } from "../../features/admin/adminNavigation.js";
+ import { consolidateCustomerNavigation } from "../../modules/customerManagementNavigation.js";
+ 
++import { forecastNavigation } from "../../i18n/forecastNavigation.js";
++
++const forecast = computed(() => forecastNavigation(currentLocale.value));
+ const props = defineProps({
+   role: { type: String, default: "" },
+   activeIndex: { type: String, default: "" },
+@@ -243,6 +246,18 @@
+       >
+         <WorkspaceIcon name="schedules" /><span>{{ t("portal.schedules.title") }}</span>
+       </RouterLink>
++      <a
++        class="workspace-navigation__schedules"
++        :href="forecast.href"
++        :aria-label="forecast.title"
++        :title="compact ? forecast.title : undefined"
++      >
++        <svg class="workspace-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
++          stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
++          <path d="M3 4v16h18M6 14l5-5 4 3 6-7m-5 0h5v5" />
++        </svg>
++        <span>{{ forecast.title }}</span>
++      </a>
+       <section
+         v-for="group in groups"
+         :key="group.key"
+--- /dev/null
++++ b/frontend/src/i18n/forecastMessages.js
+@@ -0,0 +1,15 @@
++export function forecastCopy(locale) {
++  return locale === "en-US"
++    ? {
++        title: "Freight Forecast",
++        summary: "Compare container and dry bulk rates and review the market outlook.",
++        action: "View forecast",
++        href: "/forecast/?lang=en"
++      }
++    : {
++        title: "航运预测",
++        summary: "对比集装箱与干散货运价走势，查看航线行情和市场研报。",
++        action: "查看预测",
++        href: "/forecast/?lang=zh"
++      };
++}
+--- /dev/null
++++ b/frontend/src/i18n/forecastNavigation.js
+@@ -0,0 +1,5 @@
++export function forecastNavigation(locale) {
++  return locale === "en-US"
++    ? { title: "Freight Forecast", href: "/forecast/?lang=en" }
++    : { title: "航运预测", href: "/forecast/?lang=zh" };
++}

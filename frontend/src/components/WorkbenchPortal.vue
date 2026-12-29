@@ -6,7 +6,7 @@
           <img src="/favicon.svg" alt="" />
         </span>
         <span class="portal-brand-copy">
-          <strong>DrewesLogistics</strong>
+          <strong>LogisticsPlus</strong>
           <small>{{ t("portal.productLine") }}</small>
         </span>
       </RouterLink>
@@ -222,11 +222,51 @@
               <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11h13m-5-5 5 5-5 5" /></svg>
             </div>
           </RouterLink>
+          <RouterLink class="portal-workbench-card portal-workbench-card--rail" to="/planner/rail">
+            <div class="portal-card-topline">
+              <span>RAIL LOAD PLANNING</span>
+              <small><i></i>{{ t("portal.ready") }}</small>
+            </div>
+            <div class="portal-card-body">
+              <div class="portal-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 88 88">
+                  <rect class="icon-panel" x="20" y="9" width="48" height="53" rx="9" />
+                  <path d="M20 21h48M20 42h48M44 21v21M30 52h5m18 0h5M31 63 20 79m37-16 11 16M25 73h38" />
+                </svg>
+              </div>
+              <div class="portal-card-copy">
+                <h3>{{ railEntry.title }}</h3>
+                <p>{{ railEntry.description }}</p>
+              </div>
+            </div>
+            <div class="portal-card-action">
+              <span>{{ t("portal.enterWorkbench") }}</span>
+              <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11h13m-5-5 5 5-5 5" /></svg>
+            </div>
+          </RouterLink>
+          <RouterLink class="portal-workbench-card" to="/workspace/schedules">
+            <div class="portal-card-topline">
+              <small><i></i>{{ t("landing.status.public") }}</small>
+            </div>
+            <div class="portal-card-body">
+              <div class="portal-card-icon" aria-hidden="true">
+                <el-icon><Ship /></el-icon>
+              </div>
+              <div class="portal-card-copy">
+                <h3>{{ t("landing.capabilities.schedules.title") }}</h3>
+                <p>{{ t("landing.capabilities.schedules.description") }}</p>
+              </div>
+            </div>
+            <div class="portal-card-action">
+              <span>{{ t("landing.capabilities.schedules.action") }}</span>
+              <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11h13m-5-5 5 5-5 5" /></svg>
+            </div>
+          </RouterLink>
         </div>
       </section>
 
       <footer class="portal-footer">
-        <span>DrewesLogistics · {{ currentYear }}</span>
+        <span>LogisticsPlus · {{ currentYear }}</span>
         <span>{{ t("portal.footerHint") }}</span>
       </footer>
     </section>
@@ -298,10 +338,12 @@
 
 <script setup>
 import { computed, reactive, ref } from "vue";
+import { Ship } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { useI18n } from "vue-i18n";
 import LanguageSwitcher from "./LanguageSwitcher.vue";
 import { currentLocale } from "../i18n";
+import { railEntryText } from "../i18n/railEntryText.js";
 import { changeOwnPassword, updateOwnProfile } from "../services/adminApi";
 import { saveStoredUser } from "../services/authSession";
 
@@ -311,6 +353,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 const { t } = useI18n();
+const railEntry = computed(() => railEntryText(currentLocale.value));
 const passwordDialogOpen = ref(false);
 const profileDialogOpen = ref(false);
 const profileSaving = ref(false);
@@ -1694,6 +1737,10 @@ async function submitPasswordChange() {
 
 .portal-card-icon svg {
   width: 46px;
+}
+
+.portal-card-icon > .el-icon {
+  font-size: 32px;
 }
 
 .portal-card-copy h3 {

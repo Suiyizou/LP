@@ -17,8 +17,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -48,8 +46,8 @@ class ShipmentAutoRefreshServiceTest {
     objectMapper = new ObjectMapper();
     trackingService = mock(ShipmentTrackingService.class);
     properties = new ShipmentAutoRefreshProperties();
-    properties.setDailyTime(LocalTime.MIDNIGHT);
-    properties.setTimeZone(ZoneId.of("Asia/Shanghai"));
+    properties.setActiveRefreshInterval(Duration.ofHours(24));
+    properties.setEmptyReturnedRefreshInterval(Duration.ofHours(48));
     properties.setLeaseDuration(Duration.ofMinutes(5));
     properties.setRetryBaseDelay(Duration.ofMinutes(15));
     properties.setRetryMaxDelay(Duration.ofHours(6));
@@ -61,8 +59,8 @@ class ShipmentAutoRefreshServiceTest {
   }
 
   @Test
-  void keepsScheduledRefreshDisabledByDefault() {
-    assertThat(new ShipmentAutoRefreshProperties().isEnabled()).isFalse();
+  void enablesScheduledRefreshByDefault() {
+    assertThat(new ShipmentAutoRefreshProperties().isEnabled()).isTrue();
     assertThat(new ShipmentAutoRefreshProperties().isSupplementalRetryEnabled()).isTrue();
     assertThat(new ShipmentAutoRefreshProperties()
         .getSupplementalFailureLimitBeforeFull()).isEqualTo(3);
@@ -329,7 +327,7 @@ class ShipmentAutoRefreshServiceTest {
   }
 
   @Test
-  void registersAllShipmentsForTheNextConfiguredDailyRun() {
+  void registersActiveShipmentsForTheNextTwentyFourHourRun() {
     insertShipment(1, "00000000-0000-0000-0000-000000000001", "In transit");
     insertShipment(2, "00000000-0000-0000-0000-000000000099", "Discharged");
 
@@ -337,33 +335,63 @@ class ShipmentAutoRefreshServiceTest {
     Instant first = nextAttempt(1);
     Instant second = nextAttempt(2);
 
-    assertThat(first).isEqualTo(Instant.parse("2026-07-19T16:00:00Z"));
+    assertThat(first).isEqualTo(NOW.plus(Duration.ofHours(24)));
     assertThat(second).isEqualTo(first);
   }
 
   @Test
-  void supportsACustomDailyTimeAndTimeZone() {
-    properties.setDailyTime(LocalTime.of(2, 30));
-    properties.setTimeZone(ZoneId.of("Asia/Tokyo"));
+  void supportsCustomActiveAndEmptyReturnedIntervals() {
+    properties.setActiveRefreshInterval(Duration.ofHours(20));
+    properties.setEmptyReturnedRefreshInterval(Duration.ofHours(40));
 
-    assertThat(service.nextRegularAttempt(
-        Instant.parse("2026-07-19T16:00:00Z"), "shipment"
-    )).isEqualTo(Instant.parse("2026-07-19T17:30:00Z"));
+    assertThat(service.nextRegularAttempt(NOW, "shipment", false))
+        .isEqualTo(NOW.plus(Duration.ofHours(20)));
+    assertThat(service.nextRegularAttempt(NOW, "shipment", true))
+        .isEqualTo(NOW.plus(Duration.ofHours(40)));
   }
 
   @Test
-  void alignsLegacyDistributedJobsToTheNextDailyRunOnce() {
-    insertShipment(1, "00000000-0000-0000-0000-000000000001", "In transit");
+  void revivesLegacyEmptyReturnedJobsAtTheFortyEightHourCadence() {
+    insertShipment(1, "00000000-0000-0000-0000-000000000001", "Empty Returned");
     insertDueJob(1, NOW.plus(Duration.ofHours(2)));
+    jdbcTemplate.update(
+        "UPDATE cp_tracking_refresh_jobs SET auto_refresh_enabled = FALSE, "
+            + "terminal_status = 'EMPTY_RETURNED', next_attempt_at = NULL WHERE shipment_id = 1"
+    );
 
     service.alignRegularScheduleOnce();
 
-    assertThat(nextAttempt(1)).isEqualTo(Instant.parse("2026-07-19T16:00:00Z"));
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT auto_refresh_enabled FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
+        Boolean.class
+    )).isTrue();
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT terminal_status FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
+        String.class
+    )).isNull();
+    assertThat(nextAttempt(1)).isEqualTo(NOW.plus(Duration.ofHours(48)));
   }
 
   @Test
-  void registrationDisablesAnAlreadyReturnedShipment() {
+  void registrationKeepsAnEmptyReturnedShipmentOnAFortyEightHourCadence() {
     insertShipment(1, "00000000-0000-0000-0000-000000000001", "Empty Returned");
+
+    service.registerMissingJobs(NOW);
+
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT auto_refresh_enabled FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
+        Boolean.class
+    )).isTrue();
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT terminal_status FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
+        String.class
+    )).isNull();
+    assertThat(nextAttempt(1)).isEqualTo(NOW.plus(Duration.ofHours(48)));
+  }
+
+  @Test
+  void registrationDisablesAnExplicitlyCompletedBusinessShipment() {
+    insertShipment(1, "00000000-0000-0000-0000-000000000001", "Business completed");
 
     service.registerMissingJobs(NOW);
 
@@ -374,7 +402,7 @@ class ShipmentAutoRefreshServiceTest {
     assertThat(jdbcTemplate.queryForObject(
         "SELECT terminal_status FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
         String.class
-    )).isEqualTo("EMPTY_RETURNED");
+    )).isEqualTo("BUSINESS_COMPLETED");
     assertThat(nextAttempt(1)).isNull();
   }
 
@@ -538,7 +566,7 @@ class ShipmentAutoRefreshServiceTest {
         "SELECT failure_count FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
         Integer.class
     )).isEqualTo(2);
-    assertThat(nextAttempt(1)).isEqualTo(Instant.parse("2026-07-19T16:00:00Z"));
+    assertThat(nextAttempt(1)).isEqualTo(NOW.plus(Duration.ofHours(24)));
     verify(trackingService, never()).refreshAutomatically("COSCO", "BOOKING", "BK1");
 
     jdbcTemplate.update(
@@ -604,7 +632,7 @@ class ShipmentAutoRefreshServiceTest {
         "SELECT supplemental_sources FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
         String.class
     )).isEqualTo("containerInfo");
-    assertThat(nextAttempt(1)).isEqualTo(Instant.parse("2026-07-19T16:00:00Z"));
+    assertThat(nextAttempt(1)).isEqualTo(NOW.plus(Duration.ofHours(24)));
   }
 
   @Test
@@ -665,35 +693,29 @@ class ShipmentAutoRefreshServiceTest {
   }
 
   @Test
-  void persistedTerminalSnapshotStopsImmediatelyAndCannotBeReenabled() throws Exception {
+  void persistedEmptyReturnedSnapshotSchedulesTheNextRunInFortyEightHours() throws Exception {
     insertShipment(1, "00000000-0000-0000-0000-000000000001", "In transit");
     insertDueJob(1, NOW.plus(Duration.ofHours(1)));
     ObjectNode terminal = (ObjectNode) objectMapper.readTree(
         "{\"summary\":{\"latestEvent\":{\"name\":\"Empty Returned\"}}}"
     );
-    ObjectNode olderNonTerminal = (ObjectNode) objectMapper.readTree(
-        "{\"summary\":{\"latestEvent\":{\"name\":\"Discharged\"}}}"
-    );
-
     service.synchronizePersistedSnapshot(new TrackingSnapshotPersistedEvent(
         1, "00000000-0000-0000-0000-000000000001", terminal, NOW
-    ));
-    service.synchronizePersistedSnapshot(new TrackingSnapshotPersistedEvent(
-        1, "00000000-0000-0000-0000-000000000001", olderNonTerminal, NOW
     ));
 
     assertThat(jdbcTemplate.queryForObject(
         "SELECT auto_refresh_enabled FROM cp_tracking_refresh_jobs WHERE shipment_id = 1",
         Boolean.class
-    )).isFalse();
-    assertThat(nextAttempt(1)).isNull();
+    )).isTrue();
+    assertThat(nextAttempt(1)).isEqualTo(NOW.plus(Duration.ofHours(48)));
   }
 
   private void insertShipment(long id, String publicId, String latestEvent) {
     String snapshot = "{\"summary\":{\"latestEvent\":{\"name\":\"" + latestEvent + "\"}}}";
     jdbcTemplate.update(
-        "INSERT INTO cp_shipments (id, public_id, carrier_code, current_snapshot_id) VALUES (?, ?, 'COSCO', ?)",
-        id, publicId, id
+        "INSERT INTO cp_shipments (id, public_id, carrier_code, tracking_status, current_snapshot_id) "
+            + "VALUES (?, ?, 'COSCO', ?, ?)",
+        id, publicId, latestEvent, id
     );
     jdbcTemplate.update(
         "INSERT INTO cp_tracking_snapshots (id, shipment_id, snapshot_json) VALUES (?, ?, ?)",
@@ -727,7 +749,7 @@ class ShipmentAutoRefreshServiceTest {
     jdbcTemplate.execute("""
         CREATE TABLE cp_shipments (
           id BIGINT PRIMARY KEY, public_id CHAR(36) NOT NULL, carrier_code VARCHAR(32) NOT NULL,
-          current_snapshot_id BIGINT
+          tracking_status VARCHAR(255), current_snapshot_id BIGINT
         )
         """);
     jdbcTemplate.execute("""

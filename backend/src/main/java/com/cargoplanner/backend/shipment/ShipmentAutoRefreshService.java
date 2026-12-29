@@ -9,10 +9,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
@@ -97,28 +93,55 @@ public class ShipmentAutoRefreshService {
   void alignRegularScheduleOnce() {
     if (!regularScheduleAligned.compareAndSet(false, true)) return;
     Instant now = clock.instant();
-    Instant nextAttempt = nextRegularAttempt(now, "");
-    int aligned = jdbcTemplate.update(
+    List<LegacyEmptyReturnedJob> legacyJobs = jdbcTemplate.query(
         """
-        UPDATE cp_tracking_refresh_jobs
-        SET next_attempt_at = ?, updated_at = ?
-        WHERE auto_refresh_enabled = TRUE
-          AND refresh_scope = 'FULL'
-          AND terminal_status IS NULL
-          AND failure_count = 0
-          AND lease_token IS NULL
-          AND (next_attempt_at IS NULL OR next_attempt_at <> ?)
+        SELECT j.shipment_id, j.last_success_at, s.public_id, s.tracking_status,
+               t.snapshot_json
+        FROM cp_tracking_refresh_jobs j
+        JOIN cp_shipments s ON s.id = j.shipment_id
+        JOIN cp_tracking_snapshots t ON t.id = s.current_snapshot_id
+        WHERE j.terminal_status = 'EMPTY_RETURNED'
+          AND j.refresh_scope = 'FULL' AND j.lease_token IS NULL
         """,
-        timestamp(nextAttempt),
-        timestamp(now),
-        timestamp(nextAttempt)
+        (rs, rowNumber) -> new LegacyEmptyReturnedJob(
+            rs.getLong("shipment_id"),
+            rs.getString("public_id"),
+            rs.getString("tracking_status"),
+            rs.getString("snapshot_json"),
+            rs.getTimestamp("last_success_at") == null
+                ? null
+                : rs.getTimestamp("last_success_at").toInstant()
+        )
     );
+    int aligned = 0;
+    for (LegacyEmptyReturnedJob job : legacyJobs) {
+      boolean emptyReturned = TrackingTerminalState.isEmptyReturned(
+          readSnapshot(job.snapshotJson())
+      );
+      boolean businessCompleted = TrackingTerminalState.isBusinessCompletedStatus(
+          job.trackingStatus()
+      ) || TrackingTerminalState.isBusinessCompleted(readSnapshot(job.snapshotJson()));
+      Instant base = job.lastSuccessAt() == null ? now : job.lastSuccessAt();
+      Instant nextAttempt = businessCompleted
+          ? null
+          : nextRegularAttempt(base, job.publicId(), emptyReturned);
+      if (nextAttempt != null && nextAttempt.isBefore(now)) nextAttempt = now;
+      aligned += jdbcTemplate.update(
+          """
+          UPDATE cp_tracking_refresh_jobs
+          SET auto_refresh_enabled = ?, terminal_status = ?,
+              next_attempt_at = ?, updated_at = ?
+          WHERE shipment_id = ? AND terminal_status = 'EMPTY_RETURNED'
+          """,
+          !businessCompleted,
+          businessCompleted ? "BUSINESS_COMPLETED" : null,
+          timestamp(nextAttempt), timestamp(now), job.shipmentId()
+      );
+    }
     if (aligned > 0) {
       log.info(
-          "Aligned {} shipment auto-refresh jobs to the next daily run at {} ({})",
-          aligned,
-          properties.getDailyTime(),
-          properties.getTimeZone()
+          "Migrated {} legacy empty-returned refresh jobs to the current cadence rules",
+          aligned
       );
     }
   }
@@ -126,7 +149,7 @@ public class ShipmentAutoRefreshService {
   int registerMissingJobs(Instant now) {
     List<UnregisteredShipment> shipments = jdbcTemplate.query(
         """
-        SELECT s.id, s.public_id, t.snapshot_json
+        SELECT s.id, s.public_id, s.tracking_status, t.snapshot_json
         FROM cp_shipments s
         JOIN cp_tracking_snapshots t ON t.id = s.current_snapshot_id
         LEFT JOIN cp_tracking_refresh_jobs j ON j.shipment_id = s.id
@@ -137,14 +160,22 @@ public class ShipmentAutoRefreshService {
         LIMIT ?
         """,
         (rs, rowNumber) -> new UnregisteredShipment(
-            rs.getLong("id"), rs.getString("public_id"), rs.getString("snapshot_json")
+            rs.getLong("id"), rs.getString("public_id"), rs.getString("tracking_status"),
+            rs.getString("snapshot_json")
         ),
         bounded(properties.getDiscoveryBatchSize(), 1, 5_000)
     );
     int inserted = 0;
     for (UnregisteredShipment shipment : shipments) {
-      boolean terminal = TrackingTerminalState.isEmptyReturned(readSnapshot(shipment.snapshotJson()));
-      Instant nextAttempt = terminal ? null : nextRegularAttempt(now, shipment.publicId());
+      boolean emptyReturned = TrackingTerminalState.isEmptyReturned(
+          readSnapshot(shipment.snapshotJson())
+      );
+      boolean businessCompleted = TrackingTerminalState.isBusinessCompletedStatus(
+          shipment.trackingStatus()
+      ) || TrackingTerminalState.isBusinessCompleted(readSnapshot(shipment.snapshotJson()));
+      Instant nextAttempt = businessCompleted
+          ? null
+          : nextRegularAttempt(now, shipment.publicId(), emptyReturned);
       try {
         inserted += jdbcTemplate.update(
             """
@@ -154,8 +185,8 @@ public class ShipmentAutoRefreshService {
             ) VALUES (?, ?, ?, ?, 0, ?, ?)
             """,
             shipment.id(),
-            !terminal,
-            terminal ? "EMPTY_RETURNED" : null,
+            !businessCompleted,
+            businessCompleted ? "BUSINESS_COMPLETED" : null,
             timestamp(nextAttempt),
             timestamp(now),
             timestamp(now)
@@ -211,15 +242,15 @@ public class ShipmentAutoRefreshService {
         WHERE s.public_id = ?
         ON DUPLICATE KEY UPDATE
           auto_refresh_enabled = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN auto_refresh_enabled ELSE TRUE END,
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN FALSE ELSE TRUE END,
           supplemental_sources = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN supplemental_sources
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN supplemental_sources
             WHEN refresh_scope = 'SUPPLEMENTAL'
               AND supplemental_sources <> VALUES(supplemental_sources)
               THEN 'bookingInfo,containerInfo'
             ELSE VALUES(supplemental_sources) END,
           next_attempt_at = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN NULL
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN NULL
             WHEN lease_token IS NOT NULL THEN VALUES(next_attempt_at)
             WHEN refresh_scope = 'SUPPLEMENTAL' AND next_attempt_at < VALUES(next_attempt_at)
               THEN next_attempt_at
@@ -227,11 +258,12 @@ public class ShipmentAutoRefreshService {
           failure_count = CASE
             WHEN refresh_scope = 'SUPPLEMENTAL' THEN failure_count ELSE 0 END,
           refresh_scope = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN refresh_scope ELSE 'SUPPLEMENTAL' END,
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN refresh_scope
+            ELSE 'SUPPLEMENTAL' END,
           lease_token = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN lease_token ELSE NULL END,
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN lease_token ELSE NULL END,
           lease_until = CASE
-            WHEN terminal_status = 'EMPTY_RETURNED' THEN lease_until ELSE NULL END,
+            WHEN terminal_status = 'BUSINESS_COMPLETED' THEN lease_until ELSE NULL END,
           last_error = VALUES(last_error), updated_at = VALUES(updated_at)
         """,
         trim(sources, 128),
@@ -288,42 +320,32 @@ public class ShipmentAutoRefreshService {
 
   void synchronizePersistedSnapshot(TrackingSnapshotPersistedEvent event) {
     Instant now = clock.instant();
-    boolean terminal = TrackingTerminalState.isEmptyReturned(event.snapshot());
+    boolean emptyReturned = TrackingTerminalState.isEmptyReturned(event.snapshot());
+    boolean businessCompleted = TrackingTerminalState.isBusinessCompleted(event.snapshot());
     boolean supplementalPending = event.snapshot() != null
         && event.snapshot().path("supplementalDetails")
             .path("pendingRefresh").asBoolean(false);
-    Instant nextAttempt = terminal ? null : nextRegularAttempt(now, event.shipmentPublicId());
-    int updated;
-    if (terminal) {
-      updated = jdbcTemplate.update(
-          """
-          UPDATE cp_tracking_refresh_jobs
-          SET auto_refresh_enabled = FALSE, refresh_scope = 'FULL',
-              supplemental_sources = NULL, terminal_status = 'EMPTY_RETURNED',
-              next_attempt_at = NULL, failure_count = 0, last_error = NULL,
-              last_success_at = ?, updated_at = ?
-          WHERE shipment_id = ?
-          """,
-          timestamp(event.persistedAt()), timestamp(now), event.shipmentId()
-      );
-    } else {
-      updated = jdbcTemplate.update(
-          """
-          UPDATE cp_tracking_refresh_jobs
-          SET auto_refresh_enabled = TRUE, refresh_scope = 'FULL',
-              supplemental_sources = CASE
-                WHEN ? = TRUE THEN COALESCE(NULLIF(supplemental_sources, ''),
-                  'bookingInfo,containerInfo')
-                ELSE NULL END,
-              next_attempt_at = ?, failure_count = 0,
-              last_error = NULL, last_success_at = ?, updated_at = ?
-          WHERE shipment_id = ? AND lease_token IS NULL AND terminal_status IS NULL
-            AND refresh_scope = 'FULL'
-          """,
-          supplementalPending,
-          timestamp(nextAttempt), timestamp(event.persistedAt()), timestamp(now), event.shipmentId()
-      );
-    }
+    Instant nextAttempt = businessCompleted
+        ? null
+        : nextRegularAttempt(now, event.shipmentPublicId(), emptyReturned);
+    int updated = jdbcTemplate.update(
+        """
+        UPDATE cp_tracking_refresh_jobs
+        SET auto_refresh_enabled = ?, refresh_scope = 'FULL',
+            supplemental_sources = CASE
+              WHEN ? = TRUE AND ? = FALSE
+                THEN COALESCE(NULLIF(supplemental_sources, ''),
+                'bookingInfo,containerInfo')
+              ELSE NULL END,
+            terminal_status = ?, next_attempt_at = ?, failure_count = 0,
+            last_error = NULL, last_success_at = ?, updated_at = ?
+        WHERE shipment_id = ? AND lease_token IS NULL AND refresh_scope = 'FULL'
+        """,
+        !businessCompleted,
+        supplementalPending, businessCompleted,
+        businessCompleted ? "BUSINESS_COMPLETED" : null,
+        timestamp(nextAttempt), timestamp(event.persistedAt()), timestamp(now), event.shipmentId()
+    );
     if (updated != 0 || refreshJobExists(event.shipmentId())) return;
 
     try {
@@ -335,21 +357,21 @@ public class ShipmentAutoRefreshService {
             failure_count, last_success_at, created_at, updated_at
           ) VALUES (?, ?, 'FULL', ?, ?, ?, 0, ?, ?, ?)
           """,
-          event.shipmentId(), !terminal,
-          supplementalPending && !terminal ? "bookingInfo,containerInfo" : null,
-          terminal ? "EMPTY_RETURNED" : null,
+          event.shipmentId(), !businessCompleted,
+          supplementalPending && !businessCompleted ? "bookingInfo,containerInfo" : null,
+          businessCompleted ? "BUSINESS_COMPLETED" : null,
           timestamp(nextAttempt), timestamp(event.persistedAt()), timestamp(now), timestamp(now)
       );
     } catch (DuplicateKeyException race) {
-      if (terminal) synchronizePersistedSnapshot(event);
+      synchronizePersistedSnapshot(event);
     }
   }
 
   private List<RefreshClaim> claimDueJobs(Instant now, boolean includeFullRefresh) {
     List<JobCandidate> candidates = jdbcTemplate.query(
         """
-        SELECT j.shipment_id, j.failure_count, s.public_id,
-               j.refresh_scope, j.supplemental_sources
+        SELECT j.shipment_id, j.failure_count, s.public_id, s.tracking_status,
+               j.refresh_scope, j.supplemental_sources, t.snapshot_json
         FROM cp_tracking_refresh_jobs j
         JOIN cp_shipments s ON s.id = j.shipment_id
         JOIN cp_tracking_snapshots t ON t.id = s.current_snapshot_id
@@ -368,7 +390,12 @@ public class ShipmentAutoRefreshService {
             rs.getInt("failure_count"),
             rs.getString("public_id"),
             rs.getString("refresh_scope"),
-            rs.getString("supplemental_sources")
+            rs.getString("supplemental_sources"),
+            TrackingTerminalState.isEmptyReturned(readSnapshot(rs.getString("snapshot_json"))),
+            TrackingTerminalState.isBusinessCompletedStatus(rs.getString("tracking_status"))
+                || TrackingTerminalState.isBusinessCompleted(
+                    readSnapshot(rs.getString("snapshot_json"))
+                )
         ),
         timestamp(now),
         includeFullRefresh,
@@ -406,6 +433,14 @@ public class ShipmentAutoRefreshService {
           candidate.supplementalSources()
       );
       if (claimed != 1) continue;
+      if (candidate.businessCompleted()) {
+        disableClaim(
+            new RefreshClaim(candidate, token, null),
+            "BUSINESS_COMPLETED",
+            "Business shipment is complete"
+        );
+        continue;
+      }
       RefreshReference reference = findRefreshReference(candidate.shipmentId());
       RefreshClaim claim = new RefreshClaim(candidate, token, reference);
       if (reference == null) {
@@ -483,8 +518,11 @@ public class ShipmentAutoRefreshService {
             claim.candidate().publicId(), true, null, null, claim.token()
         );
       }
-      boolean terminal = TrackingTerminalState.isEmptyReturned(response.path("snapshot"));
-      completeClaim(claim, terminal, preservePendingSources);
+      boolean emptyReturned = TrackingTerminalState.isEmptyReturned(response.path("snapshot"));
+      boolean businessCompleted = TrackingTerminalState.isBusinessCompleted(
+          response.path("snapshot")
+      );
+      completeClaim(claim, emptyReturned, businessCompleted, preservePendingSources);
     } catch (RuntimeException error) {
       if (supplemental) {
         try {
@@ -536,23 +574,23 @@ public class ShipmentAutoRefreshService {
 
   private void completeClaim(
       RefreshClaim claim,
-      boolean terminal,
+      boolean emptyReturned,
+      boolean businessCompleted,
       boolean preservePendingSources
   ) {
     Instant now = clock.instant();
-    Instant nextAttempt = terminal ? null : nextRegularAttempt(now, claim.candidate().publicId());
+    Instant nextAttempt = businessCompleted
+        ? null
+        : nextRegularAttempt(now, claim.candidate().publicId(), emptyReturned);
     jdbcTemplate.update(
         """
           UPDATE cp_tracking_refresh_jobs
-          SET auto_refresh_enabled = CASE
-              WHEN terminal_status = 'EMPTY_RETURNED' THEN FALSE ELSE ? END,
-            terminal_status = CASE
-              WHEN terminal_status = 'EMPTY_RETURNED' THEN terminal_status ELSE ? END,
-            next_attempt_at = CASE
-              WHEN terminal_status = 'EMPTY_RETURNED' THEN NULL ELSE ? END,
+          SET auto_refresh_enabled = ?,
+            terminal_status = ?,
+            next_attempt_at = ?,
             refresh_scope = 'FULL',
             supplemental_sources = CASE
-              WHEN ? = TRUE AND terminal_status IS NULL
+              WHEN ? = TRUE AND ? = FALSE
                 THEN COALESCE(NULLIF(supplemental_sources, ''),
                   'bookingInfo,containerInfo')
               ELSE NULL END,
@@ -560,10 +598,10 @@ public class ShipmentAutoRefreshService {
             last_success_at = ?, updated_at = ?
         WHERE shipment_id = ? AND lease_token = ?
         """,
-        !terminal,
-        terminal ? "EMPTY_RETURNED" : null,
+        !businessCompleted,
+        businessCompleted ? "BUSINESS_COMPLETED" : null,
         timestamp(nextAttempt),
-        preservePendingSources,
+        preservePendingSources, businessCompleted,
         timestamp(now),
         timestamp(now),
         claim.candidate().shipmentId(),
@@ -581,16 +619,16 @@ public class ShipmentAutoRefreshService {
         && "SUPPLEMENTAL".equalsIgnoreCase(claim.candidate().refreshScope())
         && nextFailureCount >= supplementalFailureLimit;
     Instant retryAt = yieldToFull
-        ? nextRegularAttempt(now, claim.candidate().publicId())
+        ? nextRegularAttempt(
+            now, claim.candidate().publicId(), claim.candidate().emptyReturned()
+        )
         : retryAt(now, claim.candidate().publicId(), nextFailureCount);
     jdbcTemplate.update(
         """
         UPDATE cp_tracking_refresh_jobs
-        SET next_attempt_at = CASE
-              WHEN terminal_status = 'EMPTY_RETURNED' THEN NULL ELSE ? END,
-            refresh_scope = CASE
-              WHEN terminal_status = 'EMPTY_RETURNED' THEN refresh_scope
-              WHEN ? = TRUE THEN 'FULL' ELSE refresh_scope END,
+        SET next_attempt_at = ?,
+            terminal_status = NULL,
+            refresh_scope = CASE WHEN ? = TRUE THEN 'FULL' ELSE refresh_scope END,
             lease_token = NULL, lease_until = NULL,
             failure_count = ?, last_error = ?, updated_at = ?
         WHERE shipment_id = ? AND lease_token = ?
@@ -616,15 +654,14 @@ public class ShipmentAutoRefreshService {
   }
 
   Instant nextRegularAttempt(Instant now, String stableKey) {
-    ZoneId zone = properties.getTimeZone();
-    LocalTime dailyTime = properties.getDailyTime();
-    ZonedDateTime zonedNow = now.atZone(zone);
-    LocalDate scheduledDate = zonedNow.toLocalDate();
-    ZonedDateTime candidate = scheduledDate.atTime(dailyTime).atZone(zone);
-    if (!candidate.toInstant().isAfter(now)) {
-      candidate = scheduledDate.plusDays(1).atTime(dailyTime).atZone(zone);
-    }
-    return candidate.toInstant();
+    return nextRegularAttempt(now, stableKey, false);
+  }
+
+  Instant nextRegularAttempt(Instant now, String stableKey, boolean emptyReturned) {
+    Duration interval = emptyReturned
+        ? valid(properties.getEmptyReturnedRefreshInterval(), Duration.ofHours(48))
+        : valid(properties.getActiveRefreshInterval(), Duration.ofHours(24));
+    return now.plus(interval);
   }
 
   private Instant retryAt(Instant now, String stableKey, int failureCount) {
@@ -852,13 +889,27 @@ public class ShipmentAutoRefreshService {
     return value == null ? null : Timestamp.from(value);
   }
 
-  private record UnregisteredShipment(long id, String publicId, String snapshotJson) {}
+  private record UnregisteredShipment(
+      long id,
+      String publicId,
+      String trackingStatus,
+      String snapshotJson
+  ) {}
+  private record LegacyEmptyReturnedJob(
+      long shipmentId,
+      String publicId,
+      String trackingStatus,
+      String snapshotJson,
+      Instant lastSuccessAt
+  ) {}
   private record JobCandidate(
       long shipmentId,
       int failureCount,
       String publicId,
       String refreshScope,
-      String supplementalSources
+      String supplementalSources,
+      boolean emptyReturned,
+      boolean businessCompleted
   ) {}
   private record RefreshReference(String carrier, String type, String number) {}
   private record RefreshClaim(JobCandidate candidate, String token, RefreshReference reference) {}

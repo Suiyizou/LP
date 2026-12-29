@@ -218,6 +218,7 @@ public class ShipmentTrackingService {
     );
 
     boolean importedDetailsChanged = persistImportedBusinessFields(shipment.id(), details, now);
+    boolean noteChanged = ensureIncompleteInformationNote(shipment.id(), now);
     if (created || !hasCurrentSnapshot(shipment.id())) {
       ObjectNode snapshot = objectMapper.createObjectNode();
       snapshot.putObject("provider").put("code", carrier);
@@ -276,8 +277,8 @@ public class ShipmentTrackingService {
     response.put("persisted", true);
     response.put("manualEntry", true);
     response.put("created", created);
-    response.put("updated", created || importedDetailsChanged);
-    response.put("unchanged", !created && !importedDetailsChanged);
+    response.put("updated", created || importedDetailsChanged || noteChanged);
+    response.put("unchanged", !created && !importedDetailsChanged && !noteChanged);
     response.put("cacheSource", "IMPORTED_PLACEHOLDER");
     return response;
   }
@@ -403,6 +404,19 @@ public class ShipmentTrackingService {
     return true;
   }
 
+  private boolean ensureIncompleteInformationNote(long shipmentId, Instant now) {
+    return jdbcTemplate.update(
+        """
+        UPDATE cp_shipments
+        SET business_note = ?, updated_at = ?
+        WHERE id = ? AND (business_note IS NULL OR TRIM(business_note) = '')
+        """,
+        "信息不完整",
+        timestamp(now),
+        shipmentId
+    ) == 1;
+  }
+
   private String firstNonNull(String preferred, String fallback) {
     return preferred == null ? fallback : preferred;
   }
@@ -491,6 +505,7 @@ public class ShipmentTrackingService {
     response.put("cacheSource", "MYSQL_ASSIGNED");
     response.put("fileAccess", true);
     response.put("customerReadOnly", true);
+    attachInlandTrackingLinks(response.path("snapshot"), cached.shipmentId());
     return response;
   }
 
@@ -547,6 +562,7 @@ public class ShipmentTrackingService {
     response.put("cacheSource", "MYSQL_ASSIGNED");
     response.put("fileAccess", true);
     response.put("customerReadOnly", true);
+    attachInlandTrackingLinks(response.path("snapshot"), cached.shipmentId());
     return response;
   }
 
@@ -756,6 +772,9 @@ public class ShipmentTrackingService {
     }
     Map<Long, List<AssignedCustomer>> assignedCustomers =
         assignedCustomersByShipment(customer, records, selectedCustomerId);
+    Map<Long, JsonNode> inlandLinks = inlandTrackingLinks(
+        records.stream().map(record -> record.cached().shipmentId()).toList()
+    );
     ObjectNode response = objectMapper.createObjectNode();
     ArrayNode items = response.putArray("items");
     for (CustomerAssignedShipment record : records) {
@@ -802,6 +821,10 @@ public class ShipmentTrackingService {
             "snapshot",
             overlayStoredBusinessFields(readJson(cached.snapshotJson()), record.businessFields())
         );
+        ((ObjectNode) item.path("snapshot")).set(
+            "inlandTrackingLinks",
+            inlandLinks.getOrDefault(cached.shipmentId(), objectMapper.createArrayNode())
+        );
       }
     }
     response.put("total", total);
@@ -846,6 +869,27 @@ public class ShipmentTrackingService {
     return response;
   }
 
+  private void attachInlandTrackingLinks(JsonNode snapshot, long shipmentId) {
+    if (snapshot instanceof ObjectNode object) {
+      object.set("inlandTrackingLinks", inlandTrackingLinks(List.of(shipmentId))
+          .getOrDefault(shipmentId, objectMapper.createArrayNode()));
+    }
+  }
+
+  private Map<Long, JsonNode> inlandTrackingLinks(List<Long> shipmentIds) {
+    Map<Long, JsonNode> links = new LinkedHashMap<>();
+    if (shipmentIds.isEmpty()) return links;
+    String placeholders = String.join(",", shipmentIds.stream().map(id -> "?").toList());
+    jdbcTemplate.query(
+        "SELECT shipment_id, links_json FROM cp_shipment_inland_tracking_links WHERE shipment_id IN ("
+            + placeholders + ")",
+        (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+            links.put(rs.getLong("shipment_id"), readJson(rs.getString("links_json"))),
+        shipmentIds.toArray()
+    );
+    return links;
+  }
+
   private String normalizeEtaSort(String requestedEtaSort) {
     if (requestedEtaSort == null || requestedEtaSort.isBlank()) return null;
     String normalized = requestedEtaSort.trim().toLowerCase(Locale.ROOT);
@@ -855,19 +899,8 @@ public class ShipmentTrackingService {
   private String terminalShipmentSql(String shipmentAlias) {
     String status = "UPPER(REPLACE(REPLACE(COALESCE(" + shipmentAlias
         + ".tracking_status, ''), '_', ' '), '-', ' '))";
-    String emptyEquipment = "(" + status + " LIKE '%EMPTY%' OR "
-        + status + " LIKE '%MTY%')";
-    return "(" + status + " IN ('EMPTY RETURN', 'MTY RETURN')"
-        + " OR " + status + " LIKE '%RETURN OF EMPTY%'"
-        + " OR " + status + " LIKE '%EMPTY DROP OFF%'"
-        + " OR (" + emptyEquipment + " AND ("
-        + status + " LIKE '%RETURNED%'"
-        + " OR " + status + " LIKE '%RETURN COMPLETE%'"
-        + " OR " + status + " LIKE '%RETURN CONFIRMED%'"
-        + " OR " + status + " LIKE '%RECEIVED AT DEPOT%'"
-        + " OR " + status + " LIKE '%RECEIVED IN DEPOT%'"
-        + " OR " + status + " LIKE '%IN DEPOT%'"
-        + " OR " + status + " LIKE '%AT DEPOT%')))";
+    return status + " IN ('COMPLETED', 'BUSINESS COMPLETED', 'BUSINESS CLOSED', 'CLOSED', "
+        + "'业务结束', '业务完成', '已结束', '已完成')";
   }
 
   private void sortAssignedShipmentsByArrival(
@@ -3040,6 +3073,7 @@ public class ShipmentTrackingService {
     response.put("fetchedAt", cached.fetchedAt() == null ? null : cached.fetchedAt().toString());
     response.put("freshUntil", cached.freshUntil() == null ? null : cached.freshUntil().toString());
     response.put("fileAccess", accessService.hasAccess(cached.shipmentPublicId(), user));
+    applyAuthorizedInlandTrackingLinks(response, cached.shipmentId(), user);
     return response;
   }
 
@@ -3059,6 +3093,7 @@ public class ShipmentTrackingService {
     response.put("freshUntil", persisted.freshUntil().toString());
     response.put("persisted", true);
     response.put("fileAccess", accessService.hasAccess(persisted.shipmentPublicId(), user));
+    applyAuthorizedInlandTrackingLinks(response, persisted.shipmentId(), user);
     return response;
   }
 
@@ -3072,7 +3107,19 @@ public class ShipmentTrackingService {
     response.put("stale", false);
     response.put("persisted", false);
     response.put("fileAccess", false);
+    applyAuthorizedInlandTrackingLinks(response, 0, null);
     return response;
+  }
+
+  private void applyAuthorizedInlandTrackingLinks(
+      ObjectNode response, long shipmentId, AuthenticatedUser user
+  ) {
+    if (response.path("snapshot") instanceof ObjectNode snapshot) {
+      snapshot.remove("inlandTrackingLinks");
+      if (user != null && response.path("fileAccess").asBoolean()) {
+        attachInlandTrackingLinks(snapshot, shipmentId);
+      }
+    }
   }
 
   private NormalizedTrackRequest normalize(ShipmentTrackRequest input) {

@@ -61,6 +61,8 @@ public class ShipmentBatchTrackingService {
       "HTTP_502",
       "HTTP_503",
       "HTTP_504",
+      "ADAPTER_TIMEOUT",
+      "ADAPTER_UNAVAILABLE",
       "ADAPTER_FAILURE"
   );
   private static final Pattern PROXY_ATTEMPTS_PATTERN = Pattern.compile(
@@ -233,10 +235,9 @@ public class ShipmentBatchTrackingService {
       BatchItem item = trustedExistingReferences
           ? normalizeExistingReference(requestedItems.get(index), index)
           : normalizeItem(requestedItems.get(index), index);
-      uniqueItems.putIfAbsent(
-          item.request.carrier() + "|" + item.request.type() + "|" + item.queryNumber,
-          item
-      );
+      String itemKey = item.request.carrier() + "|" + item.request.type() + "|"
+          + item.queryNumber;
+      uniqueItems.merge(itemKey, item, this::mergeDuplicateItems);
     }
     List<BatchItem> items = new ArrayList<>(uniqueItems.values());
     if (forceRefresh && !"IMPORT".equals(mode)) {
@@ -327,12 +328,25 @@ public class ShipmentBatchTrackingService {
           } else {
             trackWithRetry(task, item);
           }
-          assignImportedShipment(task, item);
+          try {
+            assignImportedShipment(task, item);
+          } catch (PostProcessingException postProcessingError) {
+            markPostProcessingFailure(task, item, postProcessingError);
+          }
         } catch (ProtectionPauseException paused) {
           RuntimeException protectionError = paused.getCause() instanceof RuntimeException cause
               ? cause
               : paused;
+          Instant retryAt = carrierState(task.channel).cooldownUntil;
           markFinalFailure(task, item, protectionError);
+          synchronized (task) {
+            task.stopReason = "UPSTREAM_PROTECTION";
+            task.stopMessage = "[" + errorCode(protectionError) + "] "
+                + safeMessage(protectionError);
+            task.cooldownUntil = retryAt;
+            task.nextAttemptAt = retryAt;
+            item.nextRetryAt = retryAt;
+          }
           finalStatus = "PAUSED";
           break;
         } catch (RuntimeException error) {
@@ -360,20 +374,28 @@ public class ShipmentBatchTrackingService {
     if (item.shipmentId == null || item.shipmentId.isBlank()) {
       throw new ApiException(HttpStatus.BAD_GATEWAY, "Tracking result did not return a shipment id");
     }
-    customerService.bindShipment(
-        task.customerId,
-        new CustomerShipmentBindingRequest(item.shipmentId, null, null, null),
-        task.owner,
-        "batch:" + task.id
-    );
-    if (task.publishToCustomer) {
-      customerService.setShipmentPublication(
+    try {
+      customerService.bindShipment(
           task.customerId,
-          item.shipmentId,
-          new ShipmentPublicationRequest(true),
+          new CustomerShipmentBindingRequest(item.shipmentId, null, null, null),
           task.owner,
           "batch:" + task.id
       );
+    } catch (RuntimeException error) {
+      throw new PostProcessingException("CUSTOMER_BINDING", error);
+    }
+    if (task.publishToCustomer) {
+      try {
+        customerService.setShipmentPublication(
+            task.customerId,
+            item.shipmentId,
+            new ShipmentPublicationRequest(true),
+            task.owner,
+            "batch:" + task.id
+        );
+      } catch (RuntimeException error) {
+        throw new PostProcessingException("CUSTOMER_PUBLICATION", error);
+      }
     }
   }
 
@@ -896,6 +918,32 @@ public class ShipmentBatchTrackingService {
     persistRefreshOutcome(task, item);
   }
 
+  private void markPostProcessingFailure(
+      BatchTask task,
+      BatchItem item,
+      PostProcessingException error
+  ) {
+    RuntimeException cause = error.getCause() instanceof RuntimeException runtimeCause
+        ? runtimeCause
+        : error;
+    synchronized (task) {
+      // The carrier result was already saved successfully. Customer binding/publication is a
+      // separate phase and must not rewrite that durable success as a tracking failure.
+      item.status = "PARTIAL";
+      item.error = safeMessage(cause);
+      item.errorCode = "POST_PROCESSING_FAILED";
+      Map<String, Object> details = new LinkedHashMap<>();
+      if (cause instanceof ApiException apiError) details.putAll(apiError.details());
+      details.put("stage", error.stage);
+      details.put("causeCode", errorCode(cause));
+      item.errorDetails = details;
+      item.nextRetryAt = null;
+      item.updatedAt = clock.instant();
+      item.finishedAt = item.updatedAt;
+      task.updatedAt = item.updatedAt;
+    }
+  }
+
   private void persistRefreshOutcome(BatchTask task, BatchItem item) {
     String shipmentId = item.shipmentId;
     if ((shipmentId == null || shipmentId.isBlank()) && task.mode.startsWith("REFRESH_")) {
@@ -996,6 +1044,11 @@ public class ShipmentBatchTrackingService {
   }
 
   private String batchCircuitErrorCode(BatchItem item) {
+    // Supplemental detail failures must not stop later main tracking queries. A PARTIAL item
+    // already has a successfully persisted main snapshot and its failed supplemental sources
+    // are scheduled independently for retry. Counting those warnings here made a batch pause
+    // after three otherwise successful shipments.
+    if ("SUCCEEDED".equals(item.mainStatus)) return null;
     List<String> candidates = new ArrayList<>();
     if (item.errorCode != null) candidates.add(item.errorCode);
     for (Map<String, Object> subtask : item.subtasks) {
@@ -1072,8 +1125,10 @@ public class ShipmentBatchTrackingService {
   private void finish(BatchTask task, String status) {
     synchronized (task) {
       task.status = status;
-      task.nextAttemptAt = null;
-      task.cooldownUntil = null;
+      if (!"PAUSED".equals(status)) {
+        task.nextAttemptAt = null;
+        task.cooldownUntil = null;
+      }
       task.finishedAt = clock.instant();
       task.updatedAt = task.finishedAt;
       for (BatchItem item : task.items) {
@@ -1185,6 +1240,8 @@ public class ShipmentBatchTrackingService {
         || "COSCO_UPSTREAM_BLOCKED".equals(code)
         || "COSCO_UPSTREAM_RATE_LIMITED".equals(code)
         || "RATE_LIMITED".equals(code)
+        || "ADAPTER_TIMEOUT".equals(code)
+        || "ADAPTER_UNAVAILABLE".equals(code)
         || "ADAPTER_FAILURE".equals(code);
   }
 
@@ -1368,6 +1425,48 @@ public class ShipmentBatchTrackingService {
         sanitized.clientPoNumber(), sanitized.estimatedDeparture(),
         sanitized.estimatedArrival(), sanitized.volume(), sanitized.clientNameCode()
     ).anyMatch(value -> value != null && !value.isBlank()) ? sanitized : null;
+  }
+
+  private BatchItem mergeDuplicateItems(BatchItem first, BatchItem duplicate) {
+    ShipmentImportDetails mergedDetails = mergeImportedDetails(
+        first.request.importedDetails(), duplicate.request.importedDetails()
+    );
+    boolean manualOnly = first.manualOnly || duplicate.manualOnly;
+    ShipmentBatchItemRequest mergedRequest = new ShipmentBatchItemRequest(
+        first.request.id(),
+        first.request.carrier(),
+        first.request.type(),
+        first.request.number(),
+        first.request.displayNumber(),
+        manualOnly,
+        mergedDetails
+    );
+    return new BatchItem(mergedRequest, first.queryNumber, manualOnly);
+  }
+
+  private ShipmentImportDetails mergeImportedDetails(
+      ShipmentImportDetails first,
+      ShipmentImportDetails duplicate
+  ) {
+    if (first == null) return duplicate;
+    if (duplicate == null) return first;
+    return new ShipmentImportDetails(
+        firstPresent(first.carrierPrefix(), duplicate.carrierPrefix()),
+        firstPresent(first.originalBillOfLading(), duplicate.originalBillOfLading()),
+        firstPresent(first.forwarderJobNumber(), duplicate.forwarderJobNumber()),
+        firstPresent(first.vesselVoyage(), duplicate.vesselVoyage()),
+        firstPresent(first.portOfLoading(), duplicate.portOfLoading()),
+        firstPresent(first.portOfDischarge(), duplicate.portOfDischarge()),
+        firstPresent(first.clientPoNumber(), duplicate.clientPoNumber()),
+        firstPresent(first.estimatedDeparture(), duplicate.estimatedDeparture()),
+        firstPresent(first.estimatedArrival(), duplicate.estimatedArrival()),
+        firstPresent(first.volume(), duplicate.volume()),
+        firstPresent(first.clientNameCode(), duplicate.clientNameCode())
+    );
+  }
+
+  private String firstPresent(String first, String fallback) {
+    return first == null || first.isBlank() ? fallback : first;
   }
 
   private BatchTask requireOwnedTask(String taskId, AuthenticatedUser user) {
@@ -1662,6 +1761,15 @@ public class ShipmentBatchTrackingService {
   private static final class ProtectionPauseException extends RuntimeException {
     private ProtectionPauseException(RuntimeException cause) {
       super(cause);
+    }
+  }
+
+  private static final class PostProcessingException extends RuntimeException {
+    private final String stage;
+
+    private PostProcessingException(String stage, RuntimeException cause) {
+      super(cause);
+      this.stage = stage;
     }
   }
 }

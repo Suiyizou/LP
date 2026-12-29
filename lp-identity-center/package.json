@@ -1,0 +1,35 @@
+{
+  "name": "lp-identity-center",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:booking-policy": "node --test tests/directory.test.mjs tests/store.test.mjs tests/dual/sources.test.mjs tests/dual/config.test.mjs tests/dual/access.test.mjs tests/dual/workbench.test.mjs",
+    "test:booking-sso": "node tests/dual/run.cjs && node tests/dual/sso-gallery.cjs",
+    "test": "node --test tests/directory.test.mjs tests/store.test.mjs && node tests/identity-contract.cjs && node tests/identity-visual.cjs && node tests/roles-sso.cjs",
+    "demo:seed": "node tests/local-profile.cjs",
+    "test:roles": "node tests/roles-sso.cjs",
+    "test:booking-login": "node tests/booking-login.cjs",
+    "test:booking-preview": "node tests/booking-preview.cjs",
+    "test:receiver": "node tests/identity-receiver.cjs",
+    "test:native": "node tests/native-sso.cjs",
+    "trial:direct": "node tests/booking-direct.cjs --open",
+    "test:direct": "node tests/booking-direct.cjs",
+    "trial:business": "node tests/booking-business.cjs --open",
+    "test:business": "node tests/booking-business.cjs && node tests/native/business-report.cjs",
+    "trial": "node tests/trial.cjs",
+    "test:trial": "node tests/trial.cjs --check",
+    "preview:booking": "node tests/trial.cjs --preview",
+    "test:preview": "node tests/trial.cjs --preview --check",
+    "report": "node tests/report.cjs",
+    "test:identity": "node tests/identity-contract.cjs",
+    "test:ui": "node tests/identity-visual.cjs"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "oidc-provider": "9.16.1",
+    "openid-client": "6.9.1"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
+}

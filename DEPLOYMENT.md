@@ -1,4 +1,4 @@
-# Deployment
+# LogisticsPlus 部署
 
 当前项目采用单仓库、统一入口、分服务容器部署：
 
@@ -12,8 +12,10 @@
 | 外部路径 | 目标 |
 | --- | --- |
 | `/` | Vue 公开品牌主页 |
+| `/schedules` | Vue 公开船期查询 |
 | `/planner/*`、`/admin`、`/workbenches` 等 | Vue 企业登录与权限门禁 |
 | `/api/*` | Spring Boot |
+| `/api/public/sailing-schedules/*` | Spring Boot 船期查询接口，按来源 IP 限流 |
 | `/tracking/*` | Node.js 公开追踪服务 |
 
 `/tracking/` 页面和查询 API 面向访客公开。CMA 会话维护区会读取同域平台登录 token，但只允许 `BUSINESS`/`ADMIN` 调用 Spring 的受保护维护接口；普通员工、客户和匿名访客不能上传或查看会话。Nginx 代理到 Node 时仍会清空浏览器 `Cookie`，并只对成本较高的追踪查询与通道检查接口按来源 IP 限流；国旗、承运人列表与状态接口不计入该限流。
@@ -25,6 +27,22 @@
 ```bash
 docker compose up -d --build
 ```
+
+### 船期服务
+
+已部署 OceanScope 时，在 LogisticsPlus 的 `.env` 中设置 `APP_SAILING_SCHEDULE_BASE_URL` 为 Spring Boot 可访问的 OceanScope HTTP(S) 根地址。重建后端容器后，从 LogisticsPlus 的 `/schedules` 查询。OceanScope 需要已导入港口主数据并启用实时船期查询。
+
+也可以由 Compose 一起部署。在 LogisticsPlus 的 `.env` 中为 `OCEANSCOPE_DB_PASSWORD` 和 `OCEANSCOPE_NEXTAUTH_SECRET` 各设置一个生成的随机值，例如分别执行一次 `openssl rand -hex 32`。数据库密码使用十六进制可直接写入 MySQL 连接串。
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.schedules.yml up -d --build
+```
+
+附加编排从固定的 OceanScope 提交构建镜像，并为其创建单独的 MySQL 服务和数据卷。服务启动时应用上游迁移并导入港口主数据。OceanScope 端口仅供容器访问，访客通过 LogisticsPlus 查询。实时结果取决于船司数据源的可用性。需要 Maersk 时可在私有环境中设置有权使用的 `MAERSK_CONSUMER_KEY`。
+
+本地开发可按照[上游部署说明](https://github.com/butterfly99800-beep/oceanscope/blob/6456d90f8cf29dac0c40c783ce987b71bf83b4d1/docs/DEPLOYMENT.md)初始化独立 MySQL 库、生成 Prisma Client 并导入港口。然后在 OceanScope 目录运行 `npm run dev -- --hostname 127.0.0.1 --port 3100`。本地 Spring Boot 默认连接该地址，Vite 将查询请求代理到 Spring Boot。若采用其他端口，启动 Spring Boot 时设置 `APP_SAILING_SCHEDULE_BASE_URL`。
+
+### LogisticsPlus 数据库
 
 首次启动 MySQL 时会自动执行：
 
@@ -64,16 +82,16 @@ APP_BOOTSTRAP_ADMIN_DISPLAY_NAME=系统管理员
 
 海外代理保留与客户主页一致的“总览”看板，更新操作集中在“分配票单”页面。代理只能更新业务员已授权给自己的票单，可使用单票更新、勾选批量更新和一键更新；业务员仍可在原工作台手动更新。
 
-系统定时自动更新默认关闭：
+系统定时自动更新默认开启：
 
 ```env
-APP_TRACKING_AUTO_REFRESH_ENABLED=false
-APP_TRACKING_AUTO_REFRESH_DAILY_TIME=00:00
-APP_TRACKING_AUTO_REFRESH_TIME_ZONE=Asia/Shanghai
+APP_TRACKING_AUTO_REFRESH_ENABLED=true
+APP_TRACKING_AUTO_REFRESH_ACTIVE_INTERVAL=24h
+APP_TRACKING_AUTO_REFRESH_EMPTY_RETURNED_INTERVAL=48h
 APP_TRACKING_AUTO_REFRESH_CLAIM_BATCH_SIZE=10
 ```
 
-部署环境应保持 `APP_TRACKING_AUTO_REFRESH_ENABLED=false`。一键更新会跳过已空箱归还的终止票单，批量更新仅处理代理勾选的授权票单；所有接口都会重新校验海外代理与票单的有效授权关系。
+定时任务默认启用：普通未结束票单在上次成功更新 24 小时后再次更新；已还空箱票单仍会继续追踪，但间隔调整为 48 小时。批量更新仅处理代理勾选的授权票单；所有接口都会重新校验海外代理与票单的有效授权关系。如需临时停用，可显式设置 `APP_TRACKING_AUTO_REFRESH_ENABLED=false`。
 
 Compose 把 `frontend`、`backend`、`tracking` 放入 `app` 网络，只让 `backend` 额外加入内部 `data` 网络访问 MySQL。这样公开的 Node/Playwright 追踪服务无法直接连接数据库。附件实体文件由 `SHIPMENT_FILE_HOST_PATH` 挂载到宿主机固态硬盘，MySQL 只保存安全文件名、路径和可见性元数据；该目录必须纳入独立备份并限制宿主机权限。
 

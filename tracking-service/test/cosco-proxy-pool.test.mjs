@@ -134,6 +134,37 @@ test("rotates a node before its configured request budget is exceeded", async ()
   assert.equal(pool.status().currentNode, "HK-S02");
 });
 
+test("does not reuse a single proxy after its request budget is exhausted", async () => {
+  const calls = [];
+  const config = readCoscoProxyPoolConfig({
+    COSCO_PROXY_POOL_CONTROLLER: "http://proxy-pool:9090",
+    COSCO_PROXY_POOL_MAX_REQUESTS_PER_NODE: "2",
+    COSCO_PROXY_POOL_NODE_COOLDOWN_MS: "60000"
+  });
+  const pool = createCoscoProxyPool(config, {
+    now: () => 1_000,
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ now: "HK-S01", all: ["HK-S01"] })
+      };
+    }
+  });
+
+  assert.equal((await pool.prepareAttempt()).requestCount, 1);
+  assert.equal((await pool.prepareAttempt()).requestCount, 2);
+  const exhausted = await pool.prepareAttempt();
+
+  assert.equal(exhausted.budgetExhausted, true);
+  assert.equal(exhausted.reason, "REQUEST_BUDGET_EXHAUSTED");
+  assert.equal(exhausted.requestCount, 2);
+  assert.equal(exhausted.requestBudget, 2);
+  assert.equal(exhausted.retryAfterMs, 60_000);
+  assert.equal(calls.filter((call) => (call.options.method ?? "GET") === "PUT").length, 0);
+});
+
 test("treats the deprecated rotations variable as a total-attempt cap", () => {
   const config = readCoscoProxyPoolConfig({
     COSCO_PROXY_POOL_CONTROLLER: "http://proxy-pool:9090",

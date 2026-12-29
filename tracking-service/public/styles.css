@@ -4393,6 +4393,31 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.inland-tracking-links {
+  display: grid;
+  gap: 10px;
+}
+
+.inland-tracking-link {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.inland-tracking-link span {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.inland-tracking-link a {
+  color: #1769c2;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .business-reference-grid > div {
   min-width: 0;
   padding: 11px 12px;
@@ -11365,6 +11390,12 @@ body.is-embedded .content { width: min(100% - 32px, 1420px); margin: 0 auto; pad
   font-size: 11px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.batch-result-error.is-warning {
+  border-left-color: #e1a331;
+  color: #7e550c;
+  background: #fff9e9;
 }
 
 .batch-workspace-dialog .batch-subtask-details {

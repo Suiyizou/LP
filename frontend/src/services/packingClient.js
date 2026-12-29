@@ -3,30 +3,24 @@ import { packingResumeFingerprint } from "../utils/packingResumeFingerprint.js";
 let currentJob = null;
 let currentJobId = 0;
 
-const PACKING_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
-const PACKING_HARD_TIMEOUT_MAX_MS = 5 * 60 * 1000;
+export function cancelPackingCalculation() {
+  currentJob?.cancel();
+}
+
+export function stopPackingWithCurrentResult() {
+  return currentJob?.stopWithCurrentResult() || false;
+}
+
+const PACKING_IDLE_NOTICE_MS = 3 * 60 * 1000;
+const PACKING_LONG_RUNNING_NOTICE_MS = 5 * 60 * 1000;
 const EXPECTED_BUDGET_MS = {
   light: 30 * 1000,
   medium: 90 * 1000,
   heavy: 3 * 60 * 1000
 };
-const HARD_BUDGET_MS = {
-  light: 90 * 1000,
-  medium: 3 * 60 * 1000,
-  heavy: 5 * 60 * 1000
-};
 const MINIMUM_BOX_RESCUE_BUDGET_SECONDS = 8;
 const MINIMUM_BOX_RESCUE_MAX_UNITS = 240;
 const MINIMUM_BOX_RESCUE_MAX_TYPES = 12;
-
-class PackingTimeoutError extends Error {
-  constructor(message, details = {}) {
-    super(message);
-    this.name = "PackingTimeoutError";
-    this.code = "PACKING_TIMEOUT";
-    Object.assign(this, details);
-  }
-}
 
 export function calculatePacking(payload, options = {}) {
   currentJob?.cancel();
@@ -39,18 +33,21 @@ export function calculatePacking(payload, options = {}) {
   const onDecision = typeof options.onDecision === "function" ? options.onDecision : null;
   const onPartialResult = typeof options.onPartialResult === "function" ? options.onPartialResult : null;
   const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+  const onLongRunning = typeof options.onLongRunning === "function" ? options.onLongRunning : null;
+  const onActivity = typeof options.onActivity === "function" ? options.onActivity : null;
 
   return new Promise((resolve, reject) => {
-    let idleTimer = 0;
-    let hardTimer = 0;
+    let noticeTimer = 0;
     let settled = false;
     let lastActivityAt = startedAt;
     let lastProgress = null;
     let lastPartialResult = null;
 
     const cleanup = () => {
-      window.clearTimeout(idleTimer);
-      window.clearTimeout(hardTimer);
+      globalThis.clearTimeout(noticeTimer);
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
       worker.terminate();
       if (currentJob?.id === jobId) currentJob = null;
     };
@@ -62,32 +59,47 @@ export function calculatePacking(payload, options = {}) {
       callback();
     };
 
-    const rejectTimeout = (timeoutKind) => {
-      const timeoutMs = timeoutKind === "idle"
-        ? timeoutPolicy.idleTimeoutMs
-        : timeoutPolicy.hardTimeoutMs;
-      settle(() => reject(new PackingTimeoutError("PACKING_TIMEOUT", {
-        elapsedMs: Date.now() - startedAt,
-        timeoutMs,
-        timeoutKind,
-        idleTimeoutMs: timeoutPolicy.idleTimeoutMs,
-        expectedMs: timeoutPolicy.expectedMs,
-        hardTimeoutMs: timeoutPolicy.hardTimeoutMs,
+    const activityInfo = () => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const lastActivityAgeMs = Math.max(0, Date.now() - lastActivityAt);
+      const estimate = workload.fixedContainerGoal
+        ? null
+        : estimateRemainingPackingTime(lastProgress, elapsedMs, lastActivityAgeMs);
+      return {
+        elapsedMs,
         lastActivityAt,
+        lastActivityAgeMs,
+        idle: lastActivityAgeMs >= PACKING_IDLE_NOTICE_MS,
         lastProgress,
         partialResult: lastPartialResult,
-        workload
-      })));
+        workload,
+        estimatedRemainingMs: estimate ? { min: estimate.minSeconds * 1000, max: estimate.maxSeconds * 1000 } : null,
+        estimatedRemainingSeconds: estimate
+      };
     };
 
-    const markActivity = () => {
+    const markActivity = (kind) => {
       lastActivityAt = Date.now();
-      window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => rejectTimeout("idle"), timeoutPolicy.idleTimeoutMs);
+      onActivity?.({ ...activityInfo(), kind });
     };
 
     currentJob = {
       id: jobId,
+      stopWithCurrentResult() {
+        if (settled || !lastPartialResult) return false;
+        settle(() => resolve({
+          ...lastPartialResult,
+          searchStopped: true,
+          evaluations: Array.isArray(lastPartialResult.evaluations)
+            ? lastPartialResult.evaluations.map((evaluation) => ({
+              ...evaluation,
+              searchStopped: true,
+              searchMode: evaluation.searchMode || workload.searchMode
+            }))
+            : lastPartialResult.evaluations
+        }));
+        return true;
+      },
       cancel() {
         settle(() => {
           const error = new Error("PACKING_CANCELLED");
@@ -97,24 +109,27 @@ export function calculatePacking(payload, options = {}) {
       }
     };
 
-    markActivity();
-    hardTimer = window.setTimeout(() => rejectTimeout("hard"), timeoutPolicy.hardTimeoutMs);
+    // Elapsed time is an advisory, never a reason to discard an ongoing search.
+    noticeTimer = globalThis.setTimeout(() => {
+      if (settled || currentJob?.id !== jobId) return;
+      onLongRunning?.(activityInfo());
+    }, timeoutPolicy.longRunningNoticeMs);
 
     worker.onmessage = (event) => {
       const { id, type, result, message, decisions, progress } = event.data || {};
-      if (id !== jobId) return;
-      markActivity();
+      if (settled || id !== jobId || currentJob?.id !== jobId) return;
+      if (type === "progress") lastProgress = progress || null;
+      if (type === "partial") lastPartialResult = result || null;
+      markActivity(type);
       if (type === "decision") {
         onDecision?.(Array.isArray(decisions) ? decisions : []);
         return;
       }
       if (type === "progress") {
-        lastProgress = progress || null;
         onProgress?.(progress || null);
         return;
       }
       if (type === "partial") {
-        lastPartialResult = result || null;
         onPartialResult?.(result);
         return;
       }
@@ -123,24 +138,33 @@ export function calculatePacking(payload, options = {}) {
     };
 
     worker.onerror = (error) => {
+      if (settled || currentJob?.id !== jobId) return;
       settle(() => reject(new Error(error.message || "本机计算失败")));
     };
+    worker.onmessageerror = () => {
+      if (settled || currentJob?.id !== jobId) return;
+      settle(() => reject(new Error("PACKING_MESSAGE_ERROR")));
+    };
 
-    worker.postMessage({
-      id: jobId,
-      payload: {
-        ...toWorkerPayload(payload),
-        traceOptions: {
-          enabled: Boolean(onDecision),
-          maxEntries: Number(options.maxDecisionEntries || 240),
-          batchSize: Number(options.decisionBatchSize || 12)
-        },
-        progressOptions: {
-          enabled: Boolean(onProgress),
-          intervalMs: Number(options.progressIntervalMs || 250)
+    try {
+      worker.postMessage({
+        id: jobId,
+        payload: {
+          ...toWorkerPayload(payload),
+          traceOptions: {
+            enabled: Boolean(onDecision),
+            maxEntries: Number(options.maxDecisionEntries || 240),
+            batchSize: Number(options.decisionBatchSize || 12)
+          },
+          progressOptions: {
+            enabled: Boolean(onProgress || onLongRunning || onActivity),
+            intervalMs: Number(options.progressIntervalMs || 250)
+          }
         }
-      }
-    });
+      });
+    } catch (error) {
+      settle(() => reject(error));
+    }
   });
 }
 
@@ -149,24 +173,44 @@ function toWorkerPayload(payload) {
 }
 
 export function packingTimeoutPolicyFromEstimate(estimate = {}) {
-  const estimatedMs = Math.max(0, Number(estimate.seconds || 0)) * 1000;
   const level = ["light", "medium", "heavy"].includes(estimate.level) ? estimate.level : "light";
-  const specialMs = Math.max(0, Number(estimate.specialContainerCount || 0)) * 45000;
-  const hardTimeoutMs = Math.min(
-    PACKING_HARD_TIMEOUT_MAX_MS,
-    Math.max(HARD_BUDGET_MS[level], estimatedMs * 4 + specialMs)
-  );
   return {
     level,
     expectedMs: EXPECTED_BUDGET_MS[level],
-    idleTimeoutMs: PACKING_IDLE_TIMEOUT_MS,
-    hardTimeoutMs
+    // Retain the old field names for callers, but explicitly disable deadlines.
+    idleTimeoutMs: null,
+    hardTimeoutMs: null,
+    autoTerminate: false,
+    longRunningNoticeMs: PACKING_LONG_RUNNING_NOTICE_MS
+  };
+}
+
+export function estimateRemainingPackingTime(progress, elapsedMs, lastActivityAgeMs = 0) {
+  // A progress percent is a phase indicator, not a linear measure of search work.
+  // Only an explicit comparable-work signal makes extrapolation defensible.
+  if (!progress || progress.estimateComparableContainers !== true || progress.fixedContainerGoal === true) return null;
+  const completed = Number(progress.completedContainers);
+  const total = Number(progress.totalContainers);
+  const elapsed = Number(elapsedMs);
+  const idleAge = Number(lastActivityAgeMs);
+  if (!Number.isInteger(completed) || !Number.isInteger(total) || completed < 1 || total <= completed) return null;
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || !Number.isFinite(idleAge) || idleAge < 0 || idleAge > 60000) return null;
+  const projectedSeconds = elapsed / completed * (total - completed) / 1000;
+  return {
+    minSeconds: Math.max(1, Math.floor(projectedSeconds * 0.6)),
+    maxSeconds: Math.max(2, Math.ceil(projectedSeconds * 1.8))
   };
 }
 
 export function estimatePackingWorkload(payload = {}) {
   const cargos = payload.cargos || [];
-  const containersById = new Map((payload.containers || []).map((container) => [String(container?.id || ""), container]));
+  const fixedContainerGoal = payload.loadingGoal?.mode === "fixed-capacity";
+  const searchMode = payload.searchMode === "fast" ? "fast" : "standard";
+  const selectedContainerId = String(payload.loadingGoal?.containerId || "");
+  const eligibleContainers = fixedContainerGoal
+    ? (payload.containers || []).filter((container) => String(container?.id || "") === selectedContainerId).slice(0, 1)
+    : (payload.containers || []);
+  const containersById = new Map(eligibleContainers.map((container) => [String(container?.id || ""), container]));
   const completedContainerIds = new Set(
     (payload.resumeEvaluations || [])
       .filter((evaluation) => {
@@ -180,7 +224,7 @@ export function estimatePackingWorkload(payload = {}) {
       .map((evaluation) => String(evaluation.container.id))
       .filter((id) => id && id !== "mixed-plan")
   );
-  const containers = (payload.containers || []).filter((container) => !completedContainerIds.has(String(container?.id || "")));
+  const containers = eligibleContainers.filter((container) => !completedContainerIds.has(String(container?.id || "")));
   const rawUnitCount = cargos.reduce((sum, cargo) => sum + Math.max(0, Math.floor(Number(cargo.quantity || 0))), 0);
   const typeCount = cargos.length;
   const activeTypeCount = cargos.filter((cargo) => Math.max(0, Math.floor(Number(cargo.quantity || 0))) > 0).length;
@@ -195,12 +239,12 @@ export function estimatePackingWorkload(payload = {}) {
   const diversityPenalty = typeCount >= 80 ? 2.2 : typeCount >= 40 ? 1.55 : 1;
   const containerCount = Math.max(1, containers.length);
   const specialContainerCount = containers.filter(isSpecialContainerForEstimate).length;
-  const strategyFactor = 1 + (LOCAL_SEARCH_PASS_ESTIMATE / 10);
+  const strategyFactor = searchMode === "fast" ? 0.55 : 1 + (LOCAL_SEARCH_PASS_ESTIMATE / 10);
   const specialPenalty = 1 + specialContainerCount * 0.38;
   const mixedPlanPenalty = containerCount >= 2 ? 1.22 : 1;
   const score = solverUnitCount * containerCount * typeFactor * diversityPenalty * strategyFactor * specialPenalty * mixedPlanPenalty;
   const baseSeconds = Math.max(2, Math.ceil(score / 120));
-  const minimumBoxRescueCandidateCount = rawUnitCount > 0
+  const minimumBoxRescueCandidateCount = !fixedContainerGoal && searchMode !== "fast" && rawUnitCount > 0
     && rawUnitCount <= MINIMUM_BOX_RESCUE_MAX_UNITS
     && activeTypeCount <= MINIMUM_BOX_RESCUE_MAX_TYPES
     ? containers.filter((container) => !isFlatRackContainerForEstimate(container)).length
@@ -233,7 +277,10 @@ export function estimatePackingWorkload(payload = {}) {
     minimumBoxRescueCandidateCount,
     minimumBoxRescueBudgetSeconds,
     completedContainerCount: completedContainerIds.size,
-    hasGrouping
+    hasGrouping,
+    fixedContainerGoal,
+    searchMode,
+    estimateIsGuarantee: false
   };
 }
 

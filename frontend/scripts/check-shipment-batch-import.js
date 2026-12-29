@@ -259,6 +259,20 @@ assert.match(shipmentTableSource, /shipmentBusinessStateLabel\(row\)/);
 assert.doesNotMatch(shipmentTableSource, /row\.lastTrackedAt \|\| row\.updatedAt/);
 assert.match(businessCustomerPage, /confirmExistingBatchBookings\(batchTrackItems\.value\)/);
 assert.match(businessCustomerPage, /customers\.elapsedUnderSecond/);
+assert.match(
+  businessCustomerPage,
+  /refreshTrackingResponse\.warning[\s\S]*?customers\.updateTrackingWarningToast/
+);
+assert.match(
+  businessCustomerPage,
+  /if \(refreshWarning\) showWarning\("customers\.refreshReturnedNoData"\)/
+);
+const batchPollSource = businessCustomerPage.slice(
+  businessCustomerPage.indexOf("async function pollBatchTrackTask"),
+  businessCustomerPage.indexOf("async function restoreBatchTrackTask")
+);
+assert.match(batchPollSource, /catch \(error\) \{\s*markApiErrorHandled\(error\);/);
+assert.match(businessCustomerPage, /\.batch-track-result-row\.partial \{[\s\S]*?#f59e0b/);
 
 const shipmentSaveSource = businessCustomerPage.slice(
   businessCustomerPage.indexOf("async function saveShipmentDetail"),

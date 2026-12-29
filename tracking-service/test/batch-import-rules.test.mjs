@@ -117,3 +117,20 @@ test("deduplicates repeated booking rows while retaining punctuation", () => {
   assert.equal(items[0].number, "ABC/123.45");
   assert.equal(items[0].importedDetails.originalBillOfLading, "COSU6502406170");
 });
+
+test("merges supplementary data from duplicate non-COSCO booking rows", () => {
+  const rows = [
+    ["Booking No.", "JOB NUMBER", "POD", "PO No."],
+    ["SMLM-BOOKING-01", "JOB-01", "", ""],
+    ["SMLM-BOOKING-01", "", "SAVANNAH", "PO-99"]
+  ];
+
+  const header = findBatchColumns(rows);
+  const items = [...collectBatchItems(rows, header).values()];
+
+  assert.equal(items.length, 1);
+  assert.equal(items[0].manualOnly, true);
+  assert.equal(items[0].importedDetails.forwarderJobNumber, "JOB-01");
+  assert.equal(items[0].importedDetails.portOfDischarge, "SAVANNAH");
+  assert.equal(items[0].importedDetails.clientPoNumber, "PO-99");
+});

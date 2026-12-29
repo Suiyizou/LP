@@ -103,6 +103,36 @@ class ShipmentTrackingServiceTest {
   }
 
   @Test
+  void inlandLinksArePublishedOnlyToAssignedCustomersAndSurviveRefresh() throws Exception {
+    NormalizedTrackRequest normalized = new NormalizedTrackRequest("COSCO", "AUTO", "BOOKING", "BK-10001");
+    JsonNode refreshedResponse = adapterClient.track(normalized).deepCopy();
+    when(adapterClient.track(normalized, true)).thenReturn(refreshedResponse);
+    ShipmentTrackRequest request = new ShipmentTrackRequest("COSCO", "AUTO", "BOOKING", "BK-10001", false);
+    String shipmentId = service.track(request, business).path("shipmentId").asText();
+    long databaseId = jdbcTemplate.queryForObject("SELECT id FROM cp_shipments WHERE public_id = ?", Long.class, shipmentId);
+    String linksJson = "[{\"loadNumber\":\"1006422\",\"url\":\"https://tracking.example.com/?l=a%2Bb%3D\"}]";
+    jdbcTemplate.update("INSERT INTO cp_shipment_inland_tracking_links (shipment_id, links_json) VALUES (?, ?)", databaseId, linksJson);
+    jdbcTemplate.update("INSERT INTO cp_customers (id, public_id, username, display_name, party_role, status) VALUES (901, 'customer-inland', 'inland-customer', 'Customer', 'SHIPPER', 'ACTIVE')");
+    CustomerPrincipal customer = new CustomerPrincipal(901, "customer-inland", "inland-customer", "Customer", "SHIPPER", "ACTIVE");
+    assertThatThrownBy(() -> service.readAssignedSnapshotByShipmentId(shipmentId, customer)).isInstanceOf(ApiException.class);
+    jdbcTemplate.update("INSERT INTO cp_customer_shipment_access (shipment_id, customer_id, relationship_role, publication_status) VALUES (?, 901, 'SHIPPER', 'DRAFT')", databaseId);
+    assertThat(service.listAssignedSnapshots(customer).path("items").isEmpty()).isTrue();
+    assertThatThrownBy(() -> service.readAssignedSnapshotByShipmentId(shipmentId, customer)).isInstanceOf(ApiException.class);
+    assertThat(service.track(request, null).path("snapshot").has("inlandTrackingLinks")).isFalse();
+
+    jdbcTemplate.update("UPDATE cp_customer_shipment_access SET publication_status = 'PUBLISHED' WHERE customer_id = 901");
+    JsonNode expected = objectMapper.readTree(linksJson);
+    assertThat(service.readAssignedSnapshotByShipmentId(shipmentId, customer).path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.readAssignedSnapshot(request, customer).path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.listAssignedSnapshots(customer).path("items").get(0).path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.track(request, business).path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.track(new ShipmentTrackRequest("COSCO", "AUTO", "BOOKING", "BK-10001", true), business)
+        .path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.readAssignedSnapshotByShipmentId(shipmentId, customer).path("snapshot").path("inlandTrackingLinks")).isEqualTo(expected);
+    assertThat(service.track(request, null).path("snapshot").has("inlandTrackingLinks")).isFalse();
+  }
+
+  @Test
   void marksTheProductionConstructorForSpringInjection() {
     var autowiredConstructors = Arrays.stream(ShipmentTrackingService.class.getDeclaredConstructors())
         .filter(constructor -> constructor.isAnnotationPresent(Autowired.class))
@@ -709,8 +739,8 @@ class ShipmentTrackingServiceTest {
         customer, 1, 5, false, null, "desc", true
     );
     assertThat(unfinishedPage.path("allTotal").asLong()).isEqualTo(7L);
-    assertThat(unfinishedPage.path("unfinishedTotal").asLong()).isEqualTo(6L);
-    assertThat(unfinishedPage.path("total").asLong()).isEqualTo(6L);
+    assertThat(unfinishedPage.path("unfinishedTotal").asLong()).isEqualTo(7L);
+    assertThat(unfinishedPage.path("total").asLong()).isEqualTo(7L);
     assertThat(unfinishedPage.path("totalPages").asInt()).isEqualTo(2);
     assertThat(unfinishedPage.path("unfinishedOnly").asBoolean()).isTrue();
 
@@ -2076,6 +2106,9 @@ class ShipmentTrackingServiceTest {
     assertThat(jdbcTemplate.queryForObject(
         "SELECT client_name_code FROM cp_shipments", String.class
     )).isEqualTo("Hayden US");
+    assertThat(jdbcTemplate.queryForObject(
+        "SELECT business_note FROM cp_shipments", String.class
+    )).isEqualTo("信息不完整");
     assertThat(stored.path("extraInformation").findValuesAsText("name")).isEmpty();
 
     ShipmentImportDetails secondDetails = new ShipmentImportDetails(
@@ -2286,6 +2319,7 @@ class ShipmentTrackingServiceTest {
   }
 
   private void createSchema() {
+    jdbcTemplate.execute("CREATE TABLE cp_shipment_inland_tracking_links (shipment_id BIGINT PRIMARY KEY, links_json LONGTEXT NOT NULL)");
     jdbcTemplate.execute("""
         CREATE TABLE cp_users (
           id BIGINT PRIMARY KEY,

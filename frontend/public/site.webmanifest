@@ -1,7 +1,7 @@
 {
-  "name": "DrewesLogistics",
-  "short_name": "DrewesLogistics",
-  "description": "DrewesLogistics freight forwarding digital operations platform.",
+  "name": "LogisticsPlus",
+  "short_name": "LogisticsPlus",
+  "description": "LogisticsPlus freight forwarding operations platform.",
   "icons": [
     {
       "src": "/icon-192.png",

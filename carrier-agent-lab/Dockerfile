@@ -20,7 +20,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY public ./public
 COPY .pi ./.pi
-RUN mkdir -p /app/artifacts && chown -R pwuser:pwuser /app
+RUN mkdir -p /app/artifacts && chown pwuser:pwuser /app/artifacts
 
 USER pwuser
 EXPOSE 4317

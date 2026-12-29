@@ -208,6 +208,16 @@ public class BusinessCustomerController {
     return service.updateShipment(shipmentId, request, actor, ClientInfo.ip(httpRequest));
   }
 
+  @PutMapping("/shipments/{shipmentId}/inland-tracking-links")
+  public Map<String, Object> updateInlandTrackingLinks(
+      @PathVariable String shipmentId,
+      @RequestBody ShipmentInlandTrackingLinksRequest request,
+      @RequestAttribute(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE) AuthenticatedUser actor,
+      HttpServletRequest httpRequest
+  ) {
+    return service.updateInlandTrackingLinks(shipmentId, request, actor, ClientInfo.ip(httpRequest));
+  }
+
   @PostMapping("/shipments/{shipmentId}/manual-snapshot")
   public Map<String, Object> updateManualSnapshot(
       @PathVariable String shipmentId,

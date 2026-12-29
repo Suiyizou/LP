@@ -318,7 +318,7 @@
       </div>
       <div class="bottom-button-group">
         <el-button :icon="Picture" :disabled="exportDisabled" :loading="exporting" @click="$emit('export-image')">{{ tr("导出可视化截图") }}</el-button>
-        <el-button :icon="Document" :disabled="exportDisabled" :loading="exporting" @click="$emit('export-pdf')">{{ tr("导出装箱方案 PDF") }}</el-button>
+        <el-button :icon="Document" :disabled="exportDisabled" :loading="exporting" @click="$emit('export-pdf')">{{ diagnosticPdf || tr(seaPdfLabel) }}</el-button>
         <el-button :icon="DataAnalysis" :disabled="exportDisabled" :loading="exporting" @click="$emit('export-remaining-pdf')">{{ t("sceneOptions.exportRemainingReport") }}</el-button>
         <el-button type="primary" :icon="Download" :disabled="zipDisabled" :loading="exporting" @click="$emit('export-zip')">{{ tr(exportZipLabel) }}</el-button>
         <el-button :icon="Printer" @click="$emit('print')">{{ tr("打印") }}</el-button>
@@ -346,6 +346,7 @@ import { PackingSceneRenderer } from "../visualization/packingSceneRenderer";
 import type { SceneHoverItem, SceneRemainingBlock, SceneViewMode, SceneViewPreset, SliceAxis } from "../visualization/packingSceneTypes";
 import { analyzeRemainingSpace } from "../utils/remainingSpace";
 import { currentLocale, t } from "../i18n";
+import { seaPdfLabel } from "../i18n/loadingAccessText.js";
 import { translateLegacyText } from "../i18n/legacyText";
 import SystemWaitOverlay from "./SystemWaitOverlay.vue";
 
@@ -361,6 +362,7 @@ const props = defineProps({
   waitingForResult: { type: Boolean, default: false },
   exporting: { type: Boolean, default: false },
   exportZipLabel: { type: String, default: "导出整套 ZIP" },
+  diagnosticPdf: { type: String, default: "" },
   canExport: { type: Boolean, default: true },
   canExportZip: { type: Boolean, default: true },
   errorMessage: { type: String, default: "" }

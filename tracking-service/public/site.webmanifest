@@ -1,7 +1,7 @@
 {
-  "name": "DrewesLogistics Shipment Track",
+  "name": "LogisticsPlus Shipment Track",
   "short_name": "Shipment Track",
-  "description": "DrewesLogistics multi-carrier shipment tracking workspace.",
+  "description": "LogisticsPlus multi-carrier shipment tracking workspace.",
   "icons": [
     {
       "src": "./icon-192.png",

@@ -9,3 +9,4 @@ backend/target
 *.log
 deployed-*.html
 deployed-*.js
+tmp/oceanscope-upstream

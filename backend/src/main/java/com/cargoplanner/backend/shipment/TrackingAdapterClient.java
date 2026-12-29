@@ -88,7 +88,7 @@ public class TrackingAdapterClient {
           failure.details()
       );
     } catch (ResourceAccessException error) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Tracking adapter is unavailable");
+      throw adapterAccessFailure("running the main tracking query", error);
     }
   }
 
@@ -105,7 +105,7 @@ public class TrackingAdapterClient {
     } catch (RestClientResponseException error) {
       throw new ApiException(HttpStatus.BAD_GATEWAY, adapterMessage(error));
     } catch (ResourceAccessException error) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Tracking adapter is unavailable");
+      throw adapterAccessFailure("cancelling the batch task", error);
     }
   }
 
@@ -142,7 +142,7 @@ public class TrackingAdapterClient {
           failure.details()
       );
     } catch (ResourceAccessException error) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Tracking adapter is unavailable");
+      throw adapterAccessFailure("loading the container list", error);
     }
   }
 
@@ -191,8 +191,34 @@ public class TrackingAdapterClient {
           failure.details()
       );
     } catch (ResourceAccessException error) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Tracking adapter is unavailable");
+      throw adapterAccessFailure("loading supplemental details", error);
     }
+  }
+
+  private ApiException adapterAccessFailure(String operation, ResourceAccessException error) {
+    Throwable rootCause = error;
+    boolean timedOut = false;
+    for (Throwable current = error; current != null; current = current.getCause()) {
+      rootCause = current;
+      String causeName = current.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+      String causeMessage = String.valueOf(current.getMessage()).toLowerCase(java.util.Locale.ROOT);
+      if (causeName.contains("timeout") || causeMessage.contains("timed out")) timedOut = true;
+    }
+    String code = timedOut ? "ADAPTER_TIMEOUT" : "ADAPTER_UNAVAILABLE";
+    String message = timedOut
+        ? "Tracking adapter timed out while " + operation
+            + "; the request may still be queued in the adapter"
+        : "Tracking adapter could not be reached while " + operation;
+    return new ApiException(
+        timedOut ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.BAD_GATEWAY,
+        code,
+        message,
+        null,
+        Map.of(
+            "operation", operation,
+            "cause", rootCause.getClass().getSimpleName()
+        )
+    );
   }
 
   private String adapterMessage(RestClientResponseException error) {
@@ -240,6 +266,8 @@ public class TrackingAdapterClient {
         copyDiagnosticInteger(details, diagnosticDetails, "apiProxyAttempts");
         copyDiagnosticInteger(details, diagnosticDetails, "playwrightAttempts");
         copyDiagnosticInteger(details, diagnosticDetails, "upstreamStatus");
+        copyDiagnosticInteger(details, diagnosticDetails, "requestCount");
+        copyDiagnosticInteger(details, diagnosticDetails, "requestBudget");
         copyDiagnosticNodes(details, diagnosticDetails, "triedNodes");
         copyDiagnosticNodes(details, diagnosticDetails, "apiTriedNodes");
         copyDiagnosticWarnings(details, diagnosticDetails);

@@ -20,7 +20,7 @@
           </svg>
         </div>
         <div class="app-login-brand-lockup">
-          <strong>Drewes<span>Logistics</span></strong>
+          <strong>Logistics<span>Plus</span></strong>
         </div>
       </div>
     </header>
@@ -190,7 +190,7 @@
     </section>
 
     <footer class="app-login-page-footer">
-      <span>© 2026 DrewesLogistics</span>
+      <span>© 2026 LogisticsPlus</span>
     </footer>
   </main>
 </template>

@@ -1,5 +1,9 @@
 import { normalizeContainerHeightFields } from "../services/localData.js";
+import { cargoConstraintFlags, cargoHandlingUnitType } from "../utils/cargoConstraints.js";
 import { packingResumeFingerprint } from "../utils/packingResumeFingerprint.js";
+import { measureRailBalance, RAIL_LIMITS } from "../utils/railBalance.js";
+import { fitsRailDoor } from "../utils/railDoor.js";
+import { planLoadingAccess } from "../services/loadingAccess.js";
 import {
   PACKING_WORKER_TEXT,
   fixedLayerCompleteText,
@@ -243,6 +247,7 @@ function traceProgress(entry) {
 }
 
 export function calculate(request = {}, options = {}) {
+  if (request.loadingGoal?.mode === "fixed-capacity") return calculateFixedCapacity(request, options);
   const globalGapCm = safeGlobalGapCm(request.globalGapCm);
   const cargos = request.cargos || [];
   const total = totals(request.cargos || []);
@@ -250,7 +255,9 @@ export function calculate(request = {}, options = {}) {
   const balanceSettings = normalizeBalanceSettings(request.balanceSettings);
   const supportSettings = normalizeSupportSettings(request);
   const rawContainersById = new Map((request.containers || []).map((container) => [String(container?.id || ""), container]));
-  const allOrderedContainers = orderContainersForCalculation((request.containers || []).map(normalizeContainerHeightFields));
+  const allOrderedContainers = orderContainersForCalculation((request.containers || []).map(
+    raw => withAccessHint(normalizeContainerHeightFields(raw), request, total)
+  ));
   const evaluations = resumeBaseEvaluations(request.resumeEvaluations, allOrderedContainers, request, rawContainersById);
   const completedContainerIds = new Set(evaluations.map((evaluation) => String(evaluation.container.id)));
   const orderedContainers = allOrderedContainers.filter((container) => !completedContainerIds.has(String(container.id)));
@@ -269,7 +276,7 @@ export function calculate(request = {}, options = {}) {
 
   for (let i = 0; i < orderedContainers.length; i += 1) {
     const container = orderedContainers[i];
-    const runtimeContainer = { ...container, balanceSettings, supportSettings };
+    const runtimeContainer = { ...container, balanceSettings, supportSettings, searchMode: request.searchMode };
     traceProgress({
       phase: "container",
       totalContainers: orderedContainers.length,
@@ -303,6 +310,7 @@ export function calculate(request = {}, options = {}) {
     });
     const evaluation = evaluateContainer(runtimeContainer, units, total, utilization, globalGapCm);
     evaluation.container = { ...container };
+    evaluation.searchMode = request.searchMode === "fast" ? "fast" : "standard";
     evaluation.resumeFingerprint = packingResumeFingerprint(rawContainersById.get(String(container.id)) || container, request);
     evaluations.push(evaluation);
     completedContainerIds.add(String(container.id));
@@ -346,7 +354,7 @@ export function calculate(request = {}, options = {}) {
     });
   }
 
-  const mixedEvaluation = shouldBuildMixedContainerEvaluation(allOrderedContainers, total)
+  const mixedEvaluation = request.searchMode !== "fast" && shouldBuildMixedContainerEvaluation(allOrderedContainers, total)
     ? safeBuildMixedContainerEvaluation(allOrderedContainers, cargos, total, utilization, globalGapCm, balanceSettings, supportSettings, evaluations)
     : null;
   if (mixedEvaluation) {
@@ -377,6 +385,291 @@ export function calculate(request = {}, options = {}) {
     pendingContainers: 0,
     pendingContainerIds: []
   });
+}
+
+// A fixed-capacity run is a priority-constrained selection problem, not a cheaper
+// all-cargo plan. Never use packMultiple here: it is allowed to allocate more bins.
+function calculateFixedCapacity(request, options) {
+  const rail = request.balanceSettings?.profile === "rail";
+  const goal = {
+    mode: "fixed-capacity",
+    containerId: String(request.loadingGoal.containerId || "40hq"),
+    containerCount: Math.max(1, Math.min(MAX_DETAILED_BOXES, Math.floor(Number(request.loadingGoal.containerCount) || 1))),
+    optionalObjective: request.loadingGoal.optionalObjective === "quantity" ? "quantity" : "volume"
+  };
+  const rawContainer = (request.containers || []).find((item) => String(item.id) === goal.containerId);
+  if (!rawContainer) throw new Error(`Fixed container not found: ${goal.containerId}`);
+  const searchMode = request.searchMode === "fast" ? "fast" : "standard";
+  const container = {
+    ...normalizeContainerHeightFields(rawContainer), searchMode,
+    balanceSettings: normalizeBalanceSettings(request.balanceSettings),
+    supportSettings: normalizeSupportSettings(request)
+  };
+  const cargos = request.cargos || [];
+  const total = totals(cargos);
+  withAccessHint(container, request, total);
+  const gap = safeGlobalGapCm(request.globalGapCm);
+  const units = buildUnits(cargos, gap, container, total);
+  const required = units.filter((unit) => unit.loadRequirement !== "optional");
+  const optional = units.filter((unit) => unit.loadRequirement === "optional");
+  const strategies = packingStrategies(container).filter((strategy) =>
+    !usesNonStackFoundationFirst(strategy) || required.some((unit) => unit.nonStack)
+  );
+  const fingerprint = packingResumeFingerprint(rawContainer, request);
+  let best = null;
+  const emit = (evaluation, partial = true) => {
+    evaluation.resumeFingerprint = fingerprint;
+    const result = buildCalculationResult([evaluation], {
+      loadingGoal: goal, searchMode, partial, stage: partial ? "fixed-candidate" : "complete",
+      completedContainers: partial ? 0 : 1,
+      completedContainerIds: partial ? [] : [goal.containerId],
+      pendingContainers: partial ? 1 : 0,
+      pendingContainerIds: partial ? [goal.containerId] : [],
+      latestContainerId: goal.containerId, latestContainerName: container.name
+    });
+    if (partial) options.onStageResult?.(result);
+    return result;
+  };
+  traceProgress({ phase: "fixed-required", totalContainers: 1, containerName: container.name,
+    remainingUnits: sumUnitQuantity(required), stageFraction: 0.04, force: true });
+  traceDecision({ phase: "fixed-required", text: `Fixed capacity: ${goal.containerCount} x ${container.name}; ${sumUnitQuantity(required)} required, ${sumUnitQuantity(optional)} optional. Computational groups add no packaging.` });
+
+  // A saved intermediate candidate must not be interpreted as a fully searched
+  // container. It is only a baseline; the strategies below still run.
+  // Re-derive railway placements from the manifest; a saved result is not an audit.
+  for (const saved of rail ? [] : request.resumeEvaluations || []) {
+    if (saved?.resumeFingerprint === fingerprint && saved.requiredFulfilled && saved.fitStatus === FIT_STATUS.FIT) {
+      best = saved;
+      emit(best);
+    }
+  }
+  // Repeated cartons are also searched as exact full-height columns. Unlike a
+  // wooden crate, this seed adds no shell, tare or rigidity; every carton retains
+  // its own dimensions and is validated individually before accepting the plan.
+  const columnSeeds = goal.containerCount === 1 ? fixedColumnSeeds(container, cargos, gap) : [];
+  for (let seedIndex = 0; seedIndex < columnSeeds.length; seedIndex += 1) {
+    traceProgress({ phase: "fixed-required", strategyId: "fixed-carton-columns", strategyIndex: seedIndex + 1,
+      strategyCount: columnSeeds.length + strategies.length, stageFraction: 0.06, force: true });
+    const seeded = columnSeeds[seedIndex];
+    if (rail ? !validateAllPlacements(container, seeded.placed) : !fixedBoxIsSafe(container, seeded)) continue;
+    const baseline = buildFixedEvaluation(container, units, cargos, total, [seeded], [], optional, goal, request, searchMode);
+    if (!best || compareFixedEvaluation(baseline, best, goal) < 0) { best = baseline; emit(best); }
+    if (rail) {
+      if (best.goalStatus === "complete" && railPlanScore(best) < 1e-8 && accessSearchDone(container, best.packedBoxes)) return emit(best, false);
+      if (!optional.length || !baseline.requiredFulfilled) continue;
+    }
+    traceProgress({ phase: "fixed-optional", partialReady: true, remainingUnits: sumUnitQuantity(optional), force: true });
+    const filled = fillFixedOptional(container, seeded, optional, SEARCH_STRATEGIES[0], goal.optionalObjective);
+    const evaluation = buildFixedEvaluation(container, units, cargos, total, [filled], [], filled.unplaced, goal, request, searchMode);
+    if (!best || compareFixedEvaluation(evaluation, best, goal) < 0) { best = evaluation; emit(best); }
+    if (best?.goalStatus === "complete" && (!rail || railPlanScore(best) < 1e-8) && accessSearchDone(container, best.packedBoxes)) return emit(best, false);
+  }
+  for (let index = 0; index < strategies.length; index += 1) {
+    const strategy = strategies[index];
+    traceProgress({ phase: "fixed-required", strategyIndex: index + 1, strategyCount: strategies.length,
+      strategyId: strategy.id, stageFraction: index / strategies.length, force: true });
+    let pendingRequired = required.map(stripPlacement);
+    const boxes = [];
+    for (let boxIndex = 0; boxIndex < goal.containerCount; boxIndex += 1) {
+      traceProgress({ phase: "fixed-required", boxIndex: boxIndex + 1, remainingUnits: sumUnitQuantity(pendingRequired) });
+      let packed = packLayerLaff(container, orderUnits(pendingRequired, strategy.unitOrder), strategy);
+      if (searchMode !== "fast" && packed.unplaced.length) packed = enhanceWithBlockDowngrade(container, packed, strategy);
+      packed = finalizeAttempt(container, packed, strategy);
+      boxes.push(packed);
+      pendingRequired = packed.unplaced.map(stripPlacement);
+      if (!pendingRequired.length) break;
+    }
+    const requiredValid = !pendingRequired.length && boxes.every((box) => fixedBoxIsSafe(container, box));
+    let pendingOptional = optional.map(stripPlacement);
+    if (requiredValid && (!rail || pendingOptional.length)) {
+      // Publish the first usable required-only plan immediately, before optional
+      // refinement. The UI may stop and keep it without sacrificing required cargo.
+      const baseline = buildFixedEvaluation(container, units, cargos, total, boxes,
+        pendingRequired, pendingOptional, goal, request, searchMode);
+      if (baseline.loadedTotals.totalQuantity > 0 && (!best || compareFixedEvaluation(baseline, best, goal) < 0)) { best = baseline; emit(best); }
+      traceProgress({ phase: "fixed-optional", partialReady: true, remainingUnits: sumUnitQuantity(pendingOptional), force: true });
+      while (boxes.length < goal.containerCount && pendingOptional.length) {
+        boxes.push(makePackedBox([], [], strategy, {}));
+      }
+      for (let boxIndex = 0; boxIndex < boxes.length && pendingOptional.length; boxIndex += 1) {
+        const filled = fillFixedOptional(container, boxes[boxIndex], pendingOptional, strategy, goal.optionalObjective);
+        boxes[boxIndex] = filled;
+        pendingOptional = filled.unplaced.map(stripPlacement);
+      }
+    }
+    const evaluation = buildFixedEvaluation(container, units, cargos, total, boxes,
+      pendingRequired, pendingOptional, goal, request, searchMode);
+    if (!best || compareFixedEvaluation(evaluation, best, goal) < 0) { best = evaluation; emit(best); }
+    traceDecision({ phase: "fixed-candidate", text: `${strategy.id}: required ${evaluation.requiredFulfilled ? "fulfilled" : "not fulfilled"}, loaded ${evaluation.loadedTotals.totalQuantity}, remaining ${evaluation.unloadedByCargo.reduce((sum, row) => sum + row.quantity, 0)}.` });
+    if (evaluation.requiredFulfilled && evaluation.goalStatus === "complete" && (!rail || railPlanScore(evaluation) < 1e-8) && accessSearchDone(container, evaluation.packedBoxes)) break;
+  }
+  traceProgress({ phase: "recommendation", completedContainers: 1, totalContainers: 1, stageFraction: 1, force: true });
+  return emit(best, false);
+}
+
+function fixedColumnSeeds(container, cargos, gap) {
+  const rows = cargos.map((cargo, cargoIndex) => ({ cargo, cargoIndex }))
+    .filter(({ cargo }) => cargo.loadRequirement !== "optional" && Number(cargo.quantity) > 0);
+  if (!rows.length || rows.length > 8) return [];
+  let beam = [{ selections: [], depth: 0 }];
+  for (const { cargo, cargoIndex } of rows) {
+    const rule = cargoPackingRule(cargo, container);
+    const cargoId = String(cargo.id || `cargo-${cargoIndex}`);
+    const sample = makeCargoUnit(cargo, cargoIndex, cargoId, 0, 1, rule, gap + rule.extraGapCm, gap);
+    const orientations = generateOrientations(sample).map((dims) => {
+      const countY = Math.floor((container.widthCm + EPS) / dims.widthCm);
+      const countZ = rule.nonStack ? 1 : Math.floor((containerHeightLimit(container) + EPS) / dims.heightCm);
+      const countX = countY && countZ ? Math.ceil(Number(cargo.quantity) / (countY * countZ)) : Infinity;
+      return { cargo, cargoIndex, cargoId, sample, dims, countY, countZ, depth: countX * dims.lengthCm };
+    }).filter((item) => item.countY > 0 && item.countZ > 0 && item.depth <= container.lengthCm + EPS)
+      .sort((a, b) => a.depth - b.depth).slice(0, 4);
+    if (!orientations.length) return [];
+    beam = beam.flatMap((entry) => orientations.map((item) => ({
+      selections: [...entry.selections, item], depth: entry.depth + item.depth
+    }))).filter((entry) => entry.depth <= container.lengthCm + EPS)
+      .sort((a, b) => a.depth - b.depth).slice(0, 12);
+    if (!beam.length) return [];
+  }
+  const seeds = [];
+  const limit = container.searchMode === "fast" ? 2 : 6;
+  for (const plan of beam.slice(0, limit)) {
+    let offsetX = 0;
+    const placed = [];
+    for (const selection of plan.selections) {
+      const { cargo, cargoIndex, cargoId, sample, dims, countY, countZ, depth } = selection;
+      for (let index = 0; index < Math.floor(Number(cargo.quantity)); index += 1) {
+        const unit = { ...copyUnit(sample), unitKey: `fixed-column-${cargoIndex}-${cargoId}-${index}`, itemIndex: index };
+        const x = offsetX + Math.floor(index / (countY * countZ)) * dims.lengthCm;
+        const y = Math.floor(index / countZ) % countY * dims.widthCm;
+        const z = index % countZ * dims.heightCm;
+        placed.push(applyPlacement(unit, { ...dims, x: round3(x), y: round3(y), z: round3(z) }));
+      }
+      offsetX += depth;
+    }
+    const strategy = { id: "fixed-carton-columns", name: "Computational carton columns (no repackaging)" };
+    seeds.push(finalizeAttempt(container, makePackedBox(placed, [], strategy, { fixedCartonColumns: 1 }), strategy));
+  }
+  return seeds;
+}
+
+function fixedBoxIsSafe(container, box) {
+  return validateAllPlacements(container, box.placed || [])
+    && box.balanceValidation?.severity !== "red" && !box.strategySummary?.complianceBlocked;
+}
+
+function fillFixedOptional(container, base, optional, strategy, objective) {
+  const placed = base.placed.map(copyUnit);
+  const unplaced = [];
+  const failedAtCurrentLayout = new Set();
+  const ordered = [...optional].sort((a, b) => objective === "quantity"
+    ? cargoVolumeM3(a) / unitQuantity(a) - cargoVolumeM3(b) / unitQuantity(b)
+    : cargoVolumeM3(b) - cargoVolumeM3(a));
+  const tryPlace = (unit) => {
+    const key = equivalentUnitSearchKey(unit);
+    if (failedAtCurrentLayout.has(key)) return false;
+    const placement = unit.nonStack
+      ? findTopExposedPlacement(container, placed, unit, strategy)
+      : packExtremePoint(container, placed, unit, strategy);
+    if (!placement) { failedAtCurrentLayout.add(key); return false; }
+    placed.push(applyPlacement(unit, placement));
+    failedAtCurrentLayout.clear();
+    return true;
+  };
+  for (const unit of ordered) {
+    traceProgress({ phase: "fixed-optional", placedUnits: sumUnitQuantity(placed),
+      remainingUnits: Math.max(0, sumUnitQuantity(optional) - (sumUnitQuantity(placed) - sumUnitQuantity(base.placed))),
+      partialReady: true });
+    if (tryPlace(unit)) continue;
+    if (unitQuantity(unit) > 1) {
+      for (const piece of downgradeUnits([unit], 1, container)) {
+        if (!tryPlace(piece)) unplaced.push(stripPlacement(piece));
+      }
+    } else unplaced.push(stripPlacement(unit));
+  }
+  const candidate = finalizeAttempt(container, makePackedBox(placed, unplaced, strategy, {
+    ...base.strategySummary, fixedRequiredPreserved: 1, optionalObjective: objective
+  }), strategy);
+  return fixedBoxIsSafe(container, candidate) ? candidate : makePackedBox(base.placed, optional, strategy, base.strategySummary);
+}
+
+function buildFixedEvaluation(container, units, cargos, total, boxes, requiredRemaining, optionalRemaining, goal, request, searchMode) {
+  const packedBoxes = boxes.filter((box) => box.placed.length);
+  const allPlaced = packedBoxes.flatMap((box) => box.placed);
+  const loadedTotals = { totalQuantity: sumUnitQuantity(allPlaced), totalWeightKg: allPlaced.reduce((sum, unit) => sum + Number(unit.weightKg || 0), 0), totalRawVolumeM3: sumCargoVolumeM3(allPlaced) };
+  const firstBox = packedBoxes[0] || makePackedBox([], units, SEARCH_STRATEGIES[0], {});
+  const evaluation = buildEvaluation(container, units, loadedTotals, safeUtilizationPercent(request.utilizationPercent), safeGlobalGapCm(request.globalGapCm), {
+    firstBox, packedBoxes, boxes: packedBoxes.length, estimated: false, fatalOversize: false
+  });
+  const loadedQuantities = new Map();
+  for (const unit of allPlaced) loadedQuantities.set(unit.cargoIndex, (loadedQuantities.get(unit.cargoIndex) || 0) + unitQuantity(unit));
+  const rows = cargos.map((cargo, cargoIndex) => {
+    const quantity = Math.max(0, Math.floor(Number(cargo.quantity) || 0));
+    const loaded = loadedQuantities.get(cargoIndex) || 0;
+    return { cargoId: String(cargo.id || `cargo-${cargoIndex}`), cargoIndex, name: cargoDisplayName(cargo),
+      quantity, loaded, requirement: cargo.loadRequirement === "optional" ? "optional" : "required",
+      unitWeight: cargoUnitWeightKg(cargo), unitVolume: Number(cargo.lengthCm) * Number(cargo.widthCm) * Number(cargo.heightCm) / 1e6 };
+  });
+  const requiredFulfilled = !requiredRemaining.length && rows.every((row) => row.requirement === "optional" || row.loaded === row.quantity)
+    && packedBoxes.every((box) => fixedBoxIsSafe(container, box));
+  const accountRow = (row, quantity, reason) => ({ cargoId: row.cargoId, cargoIndex: row.cargoIndex, name: row.name,
+    quantity, requirement: row.requirement, reason, weightKg: quantity * row.unitWeight, volumeM3: quantity * row.unitVolume });
+  evaluation.loadingGoal = goal;
+  evaluation.searchMode = searchMode;
+  evaluation.requiredFulfilled = requiredFulfilled;
+  evaluation.loadedByCargo = rows.map((row) => accountRow(row, row.loaded, ""));
+  evaluation.unloadedByCargo = rows.filter((row) => row.loaded < row.quantity).map((row) => accountRow(row, row.quantity - row.loaded,
+    row.requirement === "required" ? "required-not-packed" : requiredFulfilled ? "capacity-or-constraints" : "required-priority"));
+  evaluation.goalStatus = !requiredFulfilled ? "required-unfulfilled" : evaluation.unloadedByCargo.length ? "partial" : "complete";
+  // Reconcile from source rows, not thousands of additions of a repeating
+  // decimal unit weight (e.g. 7160 / 2208 kg).
+  const loadedWeightKg = rows.reduce((sum, row) => sum + row.loaded * row.unitWeight, 0);
+  loadedTotals.totalWeightKg = container.balanceSettings?.profile === "rail"
+    ? loadedWeightKg
+    : Math.round(loadedWeightKg * 1e6) / 1e6;
+  loadedTotals.totalRawVolumeM3 = Math.round(rows.reduce((sum, row) => sum + row.loaded * row.unitVolume, 0) * 1e9) / 1e9;
+  evaluation.loadedTotals = loadedTotals;
+  evaluation.totalUnits = total.totalQuantity;
+  evaluation.totalWeightKg = total.totalWeightKg;
+  evaluation.totalRawVolumeM3 = total.totalRawVolumeM3;
+  evaluation.optionalLoadedQuantity = rows.filter((row) => row.requirement === "optional").reduce((sum, row) => sum + row.loaded, 0);
+  evaluation.optionalLoadedVolumeM3 = rows.filter((row) => row.requirement === "optional").reduce((sum, row) => sum + row.loaded * row.unitVolume, 0);
+  evaluation.boxes = packedBoxes.length;
+  if (!requiredFulfilled) {
+    // Preserve a fully packed but unsafe layout for diagnosis only.
+    const railBlocked = container.balanceSettings?.profile === "rail" && evaluation.balanceBlocked
+      && evaluation.geometryFeasible && !evaluation.unloadedByCargo.length;
+    evaluation.fitStatus = railBlocked ? FIT_STATUS.BALANCE_BLOCKED : "required-unfulfilled";
+    evaluation.feasible = false;
+    evaluation.complianceFeasible = false;
+  } else if (loadedTotals.totalQuantity > 0) {
+    evaluation.fitStatus = FIT_STATUS.FIT;
+    evaluation.feasible = true;
+    evaluation.complianceFeasible = true;
+  } else {
+    evaluation.fitStatus = FIT_STATUS.OVERSIZE;
+    evaluation.feasible = false;
+    evaluation.complianceFeasible = false;
+  }
+  evaluation.recommendation = buildRecommendation(evaluation);
+  return evaluation;
+}
+
+function railPlanScore(evaluation) {
+  return evaluation.packedBoxes.reduce((sum, box) => sum + (box.balanceValidation?.rail?.score ?? Infinity), 0);
+}
+
+function compareFixedEvaluation(a, b, goal) {
+  const rail = a.container.balanceSettings?.profile === "rail";
+  if (a.requiredFulfilled !== b.requiredFulfilled) return a.requiredFulfilled ? -1 : 1;
+  if (!a.requiredFulfilled) {
+    const requiredCount = (evaluation) => evaluation.loadedByCargo.filter((row) => row.requirement === "required").reduce((sum, row) => sum + row.quantity, 0);
+    return requiredCount(b) - requiredCount(a) || (rail ? railPlanScore(a) - railPlanScore(b) : 0);
+  }
+  const primary = goal.optionalObjective === "quantity" ? "optionalLoadedQuantity" : "optionalLoadedVolumeM3";
+  const secondary = goal.optionalObjective === "quantity" ? "optionalLoadedVolumeM3" : "optionalLoadedQuantity";
+  return b[primary] - a[primary] || b[secondary] - a[secondary] || a.boxes - b.boxes
+    || compareAccessPlans(a.container, a.packedBoxes, b.packedBoxes)
+    || (rail ? railPlanScore(a) - railPlanScore(b) : 0);
 }
 
 function resumeBaseEvaluations(resumeEvaluations, containers, request, rawContainersById) {
@@ -457,6 +750,15 @@ function evaluateContainerFromReusable(container, units, total, utilizationPerce
 }
 
 function buildEvaluation(container, units, total, utilizationPercent, globalGapCm, multi) {
+  if (container[ACCESS_HINT] && !multi.estimated && !multi.fatalOversize && !multi.balanceBlocked &&
+      multi.packedBoxes.length > 1 && multi.packedBoxes.every(box => !box.container && box.balanceValidation?.severity !== "red") &&
+      multi.packedBoxes.reduce((n, box) => n + sumUnitQuantity(box.placed), 0) === container[ACCESS_HINT].totalQuantity) {
+    // Only reposition the contents of each box after the full allocation.
+    const packedBoxes = multi.packedBoxes.map(box =>
+      tryAccessiblePlacement(container, box, box.strategySummary?.balanceRejectedCount || 0)
+    );
+    multi = { ...multi, firstBox: packedBoxes[0], packedBoxes };
+  }
   const usableVolume = volumeM3(container) * utilizationPercent / 100;
   const usage = usageMetricsForPackedBoxes(container, multi.packedBoxes, utilizationPercent);
   const firstPackedRawVolume = sumCargoVolumeM3(multi.firstBox.placed);
@@ -531,7 +833,8 @@ function buildEvaluation(container, units, total, utilizationPercent, globalGapC
     }),
     packedBoxes: multi.packedBoxes.map((box, index) => {
       const balanceValidation = packedBoxBalances[index] || validateWeightBalance(box.container || container, box.placed);
-      const placedForOutput = expandGroupedPlacements(box.placed);
+      const rail = container.balanceSettings?.profile === "rail";
+      const placedForOutput = expandGroupedPlacements(box.placed, rail);
       return {
         index: index + 1,
         container: box.container ? { ...box.container } : undefined,
@@ -539,7 +842,7 @@ function buildEvaluation(container, units, total, utilizationPercent, globalGapC
         strategyName: box.strategyName,
         strategySummary: box.strategySummary,
         balanceValidation,
-        placed: placedForOutput.map(toPlacementDto),
+        placed: placedForOutput.map((unit) => toPlacementDto(unit, rail)),
         unplacedUnitKeys: box.unplaced.map((unit) => unit.unitKey)
       };
     }),
@@ -599,7 +902,10 @@ function packMultiple(container, allUnits) {
       && !box.strategySummary?.complianceBlocked
     );
   const baselineComplete = baseline.packedBoxes.reduce((sum, box) => sum + sumUnitQuantity(box.placed), 0) === sumUnitQuantity(allUnits);
-  const useDeferred = deferredComplete && (!baselineComplete || deferred.boxes <= baseline.boxes);
+  let useDeferred = deferredComplete && (!baselineComplete || deferred.boxes <= baseline.boxes);
+  if (container[ACCESS_HINT] && useDeferred && baselineComplete && !baseline.balanceBlocked &&
+      container.optimizationGoal !== "peak" && deferred.boxes === baseline.boxes &&
+      compareAccessPlans(container, deferred.packedBoxes, baseline.packedBoxes) > 0) useDeferred = false;
   return preferMinimumBoxColumnRescue(
     container,
     allUnits,
@@ -610,7 +916,7 @@ function packMultiple(container, allUnits) {
 }
 
 function preferMinimumBoxColumnRescue(container, allUnits, plan, mode, comparison = {}) {
-  const rescued = buildMinimumBoxColumnRescue(container, allUnits, plan);
+  const rescued = container.searchMode === "fast" ? null : buildMinimumBoxColumnRescue(container, allUnits, plan);
   const useRescue = rescued
     && rescued.boxes > 0
     && rescued.boxes < plan.boxes
@@ -2151,7 +2457,7 @@ function buildUnits(cargos, globalGapCm, container = null, total = null) {
   }, new Map());
   const unitKeyPrefixes = uniqueUnitKeyPrefixes(resolvedCargoIds, cargoIdCounts);
   cargos.forEach((cargo, cargoIndex) => {
-    const rule = cargoPackingRule(cargo);
+    const rule = cargoPackingRule(cargo, container);
     const gap = globalGapCm + rule.extraGapCm;
     const cargoId = resolvedCargoIds[cargoIndex];
     const unitKeyPrefix = unitKeyPrefixes[cargoIndex];
@@ -2196,29 +2502,17 @@ function groupingMaxBlockQuantity(totalQuantity) {
   return Math.min(4, GROUPING_MAX_BLOCK_QUANTITY);
 }
 
-function cargoPackingRule(cargo = {}) {
-  const legacyType = String(cargo.type || "normal").trim().toLowerCase();
-  const handlingUnit = String(
-    cargo?.packageInfo?.handlingUnitType
-    || cargo?.packageInfo?.packageUnit
-    || ""
-  ).trim().toLowerCase();
-  const physicalType = ["pallet", "skid", "crate", "wooden", "wooden-case"].includes(handlingUnit)
-    ? "pallet"
-    : legacyType === "pallet" ? "pallet" : "normal";
-  const baseRule = TYPE_RULES[physicalType] || TYPE_RULES.normal;
-  const nonStack = cargo.nonStack === false
-    ? false
-    : cargo.nonStack === true || cargo.nonStackable === true || legacyType === "nonstack";
-  const keepUpright = cargo.keepUpright === false
-    ? false
-    : cargo.keepUpright === true || cargo.upright === true || legacyType === "upright";
+function cargoPackingRule(cargo = {}, container = null) {
+  const baseRule = TYPE_RULES[cargoHandlingUnitType(cargo)] || TYPE_RULES.normal;
+  const { nonStack, keepUpright, noRotate } = cargoConstraintFlags(cargo);
   return {
     ...baseRule,
     nonStack,
-    keepUpright,
-    rotatable: keepUpright ? true : baseRule.rotatable,
-    extraGapCm: baseRule.extraGapCm
+    keepUpright: keepUpright || container?.balanceSettings?.profile === "rail",
+    rotatable: baseRule.rotatable && !noRotate,
+    railDoor: container?.balanceSettings?.profile === "rail"
+      ? { doorWidthCm: container.doorWidthCm, doorHeightCm: container.doorHeightCm }
+      : undefined
   };
 }
 
@@ -2301,6 +2595,7 @@ function makeCargoUnit(cargo, cargoIndex, cargoId, itemIndex, groupQuantity, rul
     unitKey: groupQuantity > 1 ? `${unitKeyPrefix}-g${itemIndex}-x${groupQuantity}` : `${unitKeyPrefix}-${itemIndex}`,
     cargoId,
     cargoIndex,
+    loadRequirement: cargo.loadRequirement === "optional" ? "optional" : "required",
     itemIndex,
     name: cargoDisplayName(cargo),
     baseName: cargo.name,
@@ -2325,8 +2620,9 @@ function makeCargoUnit(cargo, cargoIndex, cargoId, itemIndex, groupQuantity, rul
     x: 0,
     y: 0,
     z: 0,
-    weightKg: Number(cargo.weightKg || 0) * groupQuantity,
+    weightKg: cargoUnitWeightKg(cargo) * groupQuantity,
     rotatable: rule.rotatable,
+    railDoor: rule.railDoor,
     nonStack: rule.nonStack,
     keepUpright: rule.keepUpright,
     extraGapCm: rule.extraGapCm,
@@ -2407,7 +2703,8 @@ function generateOrientations(unit, options = {}) {
       canonicalOccupiedWidthCm
     )
   ];
-  if (unit.keepUpright || (grouped && unit.rotatable)) {
+  // A direction lock overrides the two upright poses, even for grouped blocks.
+  if (unit.rotatable && (unit.keepUpright || grouped)) {
     base.push(
       make(
         rawWidth,
@@ -2432,6 +2729,7 @@ function generateOrientations(unit, options = {}) {
 
   const seen = new Set();
   const orientations = base.filter((dims) => {
+    if (unit.railDoor && !allowsOrientation(unit, dims)) return false;
     const key = `${round3(dims.lengthCm)}/${round3(dims.widthCm)}/${round3(dims.heightCm)}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -2456,21 +2754,28 @@ function axisOrientationCode(axis) {
   return "?";
 }
 
+function packingStrategies(container) {
+  return container.searchMode === "fast"
+    ? SEARCH_STRATEGIES.filter((strategy) => ["laff-footprint", LAYER_ROW_FILL_STRATEGY_ID].includes(strategy.id))
+    : SEARCH_STRATEGIES;
+}
+
 function packContainer(container, units, options = {}) {
   const { stackable, nonStack } = splitUnitsForFinalNonStackPass(units);
   const stackableContainer = container;
   const baseAttempts = [];
   const attempts = [];
   let rejectedByBalance = 0;
-  for (let strategyIndex = 0; strategyIndex < SEARCH_STRATEGIES.length; strategyIndex += 1) {
-    const strategy = SEARCH_STRATEGIES[strategyIndex];
+  const strategies = packingStrategies(container);
+  for (let strategyIndex = 0; strategyIndex < strategies.length; strategyIndex += 1) {
+    const strategy = strategies[strategyIndex];
     if (usesNonStackFoundationFirst(strategy) && (!nonStack.length || options.deferNonStackAcrossBoxes)) continue;
     traceProgress({
       phase: "strategy",
       strategyIndex: strategyIndex + 1,
-      strategyCount: SEARCH_STRATEGIES.length,
+      strategyCount: strategies.length,
       strategyId: strategy.id,
-      stageFraction: 0.28 + strategyIndex / Math.max(1, SEARCH_STRATEGIES.length) * 0.26
+      stageFraction: 0.28 + strategyIndex / Math.max(1, strategies.length) * 0.26
     });
     traceDecision({
       phase: "strategy",
@@ -2489,14 +2794,15 @@ function packContainer(container, units, options = {}) {
       level: "summary",
       text: `${container.name} · base strategy "${strategy.id}" placed ${sumUnitQuantity(attempt.placed)} pcs, remaining ${sumUnitQuantity(attempt.unplaced)} pcs, ${attempt.strategySummary?.layerCount || 0} layers, balance ${balanceDecisionText(attempt.balanceValidation)}.`
     });
-    const rowFillAttempted = SEARCH_STRATEGIES
+    const rowFillAttempted = strategies
       .slice(0, strategyIndex + 1)
       .some((candidate) => usesLayerRowFill(candidate));
-    if (!attempt.unplaced.length && attempt.balanceValidation?.severity !== "red" && rowFillAttempted) break;
+    if (!attempt.unplaced.length && attempt.balanceValidation?.severity !== "red" && rowFillAttempted &&
+        !canImproveAccess(attempt.strategySummary?.loadingAccessPenalty)) break;
   }
 
   const baseBest = selectBestAttempt(container, baseAttempts);
-  if (baseBest?.placed?.length && isFlatRackUsage(container)) {
+  if (container.searchMode !== "fast" && baseBest?.placed?.length && isFlatRackUsage(container)) {
     const bestStrategy = strategyById(baseBest.strategyId);
     traceProgress({
       phase: "repair",
@@ -2521,7 +2827,7 @@ function packContainer(container, units, options = {}) {
       });
     }
   }
-  if (baseBest?.unplaced?.length) {
+  if (container.searchMode !== "fast" && baseBest?.unplaced?.length) {
     const bestStrategy = strategyById(baseBest.strategyId);
     traceProgress({
       phase: "repair",
@@ -2675,6 +2981,127 @@ function finalizeWithDeferredNonStack(container, stackableAttempt, deferredNonSt
   return finalizeAttempt(container, attempt, strategy, rejectedByBalance);
 }
 
+// Keep the optional search hint on runtime copies only. A symbol survives the
+// worker's object spreads but is absent from the serialized result and cache.
+const ACCESS_HINT = Symbol("candidate loading access");
+const ACCESS_SEARCH_MAX_PIECES = 120;
+const ACCESS_BLOCKED = 100; // Larger than the set of distinct issue codes.
+const ACCESS_CAN_IMPROVE = new Set([
+  "confirmShift", "stack", "stackAtDoor", "forkSupport", "support",
+  "cycle", "sideShift", "doorWidth", "doorHeight", "doorReserve", "roof", "lift", "forkWall", "staging"
+]);
+
+function withAccessHint(container, request, total) {
+  if (!request.accessSettings || !(total.totalQuantity > 0) ||
+    total.totalQuantity > ACCESS_SEARCH_MAX_PIECES || isFlatRackLike(container)) return container;
+  container[ACCESS_HINT] = {
+    totalQuantity: total.totalQuantity,
+    singleAllCargo: total.totalQuantity === 1 && request.loadingGoal?.mode !== "fixed-capacity",
+    settings: { ...request.accessSettings, gapCm: safeGlobalGapCm(request.globalGapCm), searchOnly: true }
+  };
+  return container;
+}
+
+// Rank fully placed peer candidates only. Never infer loading order from the
+// solver's insertion order, or treat this hint as the delivered plan's audit.
+function accessPenalty(container, placed) {
+  const pieces = expandGroupedPlacements(placed, true).map(unit => {
+    const { x, y, z, lengthCm, widthCm, heightCm } = physicalPlacementBox(unit);
+    return {
+      unitKey: unit.unitKey, cargoIndex: unit.cargoIndex, cargoId: unit.cargoId,
+      xCm: x, yCm: y, zCm: z, lengthCm, widthCm, heightCm,
+      nonStack: unit.nonStack, weightKg: unit.weightKg, horizontalGapCm: unit.gapCm
+    };
+  });
+  const result = planLoadingAccess(container, pieces, container[ACCESS_HINT].settings);
+  // Missing equipment data cannot be fixed by trying more layouts. The UI
+  // still retains every warning and must recheck the final physical pieces.
+  const penalty = result.issues.filter(issue => ACCESS_CAN_IMPROVE.has(issue.code)).length;
+  if (result.status !== "blocked") return penalty;
+  if (result.issues.some(issue => issue.severity === "blocked" && !ACCESS_CAN_IMPROVE.has(issue.code))) return ACCESS_BLOCKED;
+  return ACCESS_BLOCKED + penalty;
+}
+
+function canImproveAccess(penalty) {
+  return penalty > 0 && penalty !== ACCESS_BLOCKED;
+}
+
+function tryAccessiblePlacement(container, attempt, rejectedByBalance) {
+  if (!container[ACCESS_HINT] || !attempt.placed.length || !attempt.balanceValidation ||
+      attempt.balanceValidation.severity === "red" || attempt.strategySummary?.complianceBlocked) return attempt;
+
+  const original = attempt.placed;
+  let best = { ...attempt };
+  let penalty = accessPenalty(container, original);
+  if (canImproveAccess(penalty)) {
+    // A balanced group can be too close to a jamb. Reverse positions, not
+    // cargo orientation, for loads where the alternative end gives a clear run.
+    const bounds = placementBounds(original);
+    const dy = (container.widthCm - bounds.maxY - bounds.minY) / 2;
+    const dx = (container.lengthCm - bounds.maxX - bounds.minX) / 2;
+    const candidates = [];
+    if (Math.abs(dy) > EPS) candidates.push([0, dy, false]);
+    if (Math.abs(dx) > EPS) candidates.push([dx, dy, false]);
+    if (original.length > 1) {
+      candidates.push([0, 0, true]);
+      if (Math.abs(dx) > EPS) candidates.push([dx * 2, 0, true]);
+      if (Math.abs(dx) > EPS || Math.abs(dy) > EPS) candidates.push([dx, dy, true]);
+    }
+    const consider = placed => {
+      const next = accessPenalty(container, placed);
+      if (next >= penalty || !validateAllPlacements(container, placed)) return;
+      const trial = withBalanceValidation(container, { ...attempt, placed }, rejectedByBalance);
+      if (trial.balanceValidation.severity !== attempt.balanceValidation.severity) return;
+      best = trial;
+      penalty = next;
+    };
+    for (const [mx, my, reverse] of candidates) {
+      consider(original.map(unit => ({
+        ...unit,
+        x: (reverse ? bounds.minX + bounds.maxX - unit.x - unit.lengthCm : unit.x) + mx,
+        y: unit.y + my
+      })));
+      if (!canImproveAccess(penalty)) break;
+    }
+    // All-cargo strategies may all seed the same pose for a single item.
+    // Use the solver's own allowed orientations and keep its original identity.
+    const unit = original[0];
+    if (container[ACCESS_HINT].singleAllCargo && unit.rotatable && canImproveAccess(penalty)) {
+      for (const dims of generateOrientations(unit)) {
+        if (dims.orientationKey === unit.orientationKey || !allowsOrientation(unit, dims)) continue;
+        consider([applyPlacement(unit, {
+          ...dims, x: (container.lengthCm - dims.lengthCm) / 2, y: (container.widthCm - dims.widthCm) / 2, z: 0
+        })]);
+        if (!canImproveAccess(penalty)) break;
+      }
+      if (best.placed[0].orientationKey !== unit.orientationKey) {
+        best.strategySummary = {
+          ...best.strategySummary, maxTopCm: round(maxTop(best.placed)),
+          occupiedVolumeM3: round(sumOccupiedVolumeM3(best.placed))
+        };
+      }
+    }
+  }
+  best.strategySummary = { ...best.strategySummary, loadingAccessPenalty: penalty };
+  return best;
+}
+
+function accessPlanPenalty(boxes) {
+  return boxes.reduce((max, box) => Math.max(max, box.strategySummary?.loadingAccessPenalty ?? 0), 0);
+}
+
+function compareAccessPlans(container, a, b) {
+  if (!container[ACCESS_HINT] || a.length !== b.length ||
+      a.some((box, i) => box.balanceValidation?.severity !== b[i].balanceValidation?.severity ||
+        box.strategySummary?.loadingAccessPenalty == null || b[i].strategySummary?.loadingAccessPenalty == null)) return 0;
+  return accessPlanPenalty(a) - accessPlanPenalty(b);
+}
+
+
+function accessSearchDone(container, boxes) {
+  return !container[ACCESS_HINT] || !canImproveAccess(accessPlanPenalty(boxes));
+}
+
 function finalizeAttempt(container, attempt, strategy, rejectedByBalance = 0) {
   let next = centerPackedLayout(container, attempt, strategy);
   const residual = residualPlanMetrics(container, next.unplaced);
@@ -2687,6 +3114,12 @@ function finalizeAttempt(container, attempt, strategy, rejectedByBalance = 0) {
     oversizeNonStackQuantity: residual.oversizeNonStackQuantity
   };
   next = withBalanceValidation(container, next, rejectedByBalance);
+  // Shifting required freight while optional cargo is pending can strand
+  // that cargo. Keep all intermediate seeds intact until the load is complete.
+  if (container[ACCESS_HINT] && !next.unplaced.length &&
+      sumUnitQuantity(next.placed) === container[ACCESS_HINT].totalQuantity) {
+    next = tryAccessiblePlacement(container, next, rejectedByBalance);
+  }
   return next;
 }
 
@@ -3019,7 +3452,11 @@ function bestFixedLayerPlacement(container, placed, active, strategy, layerBotto
   const activeIndex = new Map(active.map((unit, index) => [unit.unitKey, index]));
   const layerHeight = targetLayerTop - layerBottom;
   let best = null;
+  const searched = new Set();
   for (const unit of layerCandidates) {
+    const searchKey = equivalentUnitSearchKey(unit);
+    if (searched.has(searchKey)) continue;
+    searched.add(searchKey);
     const index = activeIndex.get(unit.unitKey);
     if (!Number.isInteger(index)) continue;
     const orientations = unit.orientations?.length ? unit.orientations : generateOrientations(unit);
@@ -4067,6 +4504,9 @@ function sameRepackCargo(a, b) {
   if (!a || !b) return false;
   return a.cargoId === b.cargoId
     && a.type === b.type
+    && a.rotatable === b.rotatable
+    && a.keepUpright === b.keepUpright
+    && a.nonStack === b.nonStack
     && Math.abs(singleRawLengthCm(a) - singleRawLengthCm(b)) < EPS
     && Math.abs(singleRawWidthCm(a) - singleRawWidthCm(b)) < EPS
     && Math.abs(singleRawHeightCm(a) - singleRawHeightCm(b)) < EPS
@@ -5071,7 +5511,16 @@ function lowerGapSwapSupportRatio(container, unit) {
   return supportRatioForUnit(container, unit);
 }
 
+function allowsOrientation(unit, placement) {
+  if (unit.rotatable === false && placement.orientationKey !== "LWH") return false;
+  if (unit.keepUpright && placement.heightAxis !== AXIS_HEIGHT) return false;
+  if (!unit.railDoor) return true;
+  const width = placement.widthAxis === AXIS_LENGTH ? singleRawLengthCm(unit) : singleRawWidthCm(unit);
+  return fitsRailDoor(unit.railDoor, width, singleRawHeightCm(unit), unit.gapCm);
+}
+
 function validatePlacement(container, placed, unit, placement, supportRatio = DEFAULT_SUPPORT_RATIO) {
+  if (!allowsOrientation(unit, placement)) return { valid: false, reason: "orientation-restricted" };
   if (Number(container?.payloadKg || 0) > 0
     && placedWeightKg(placed) + Math.max(0, Number(unit?.weightKg || 0)) > Number(container.payloadKg) + EPS) {
     return { valid: false, reason: "payload-exceeded" };
@@ -5093,6 +5542,7 @@ function validateAllPlacementsDetailed(container, placed) {
   }
   for (let i = 0; i < placed.length; i += 1) {
     const current = placed[i];
+    if (!allowsOrientation(current, current)) return { valid: false, reason: "orientation-restricted", unit: current.unitKey };
     if (!fitsContainerDims(container, current)) return { valid: false, reason: "out-of-bounds", unit: current.unitKey };
     for (let j = i + 1; j < placed.length; j += 1) {
       if (intersects(current, placed[j])) return { valid: false, reason: "intersects", unit: current.unitKey, other: placed[j].unitKey };
@@ -5106,8 +5556,102 @@ function validateAllPlacementsDetailed(container, placed) {
   return { valid: true };
 }
 
+// Every rail comparison uses the expanded physical cargo, never the empty
+// clearance between cartons or the bounding rectangle of a computed group.
+function railPieces(placed) {
+  return expandGroupedPlacements(placed, true).map((unit) => {
+    const { x, y, z, lengthCm, widthCm, heightCm } = physicalPlacementBox(unit);
+    return { xCm: x, yCm: y, zCm: z, lengthCm, widthCm, heightCm, weightKg: unit.weightKg };
+  });
+}
+
+function railBetter(a, b) {
+  return a.withinLimits !== b.withinLimits ? a.withinLimits : a.score < b.score;
+}
+
+function railTranslation(container, placed) {
+  const pieces = railPieces(placed);
+  const measure = () => measureRailBalance(container, pieces, container.balanceSettings.spanMm);
+  const initial = measure();
+  if (!Number.isFinite(initial.score)) return { placed, metric: initial };
+  const bounds = placementBounds(placed);
+  const minX = -bounds.minX;
+  const maxX = Number(container.lengthCm) - bounds.maxX;
+  const dy = clamp(-initial.lateralMm / 10, -bounds.minY, Number(container.widthCm) - bounds.maxY);
+  const originalX = pieces.map((piece) => piece.xCm);
+  for (const piece of pieces) piece.yCm += dy;
+  const at = (dx) => {
+    for (let i = 0; i < pieces.length; i++) pieces[i].xCm = originalX[i] + dx;
+    return measure();
+  };
+  let shift = clamp(-initial.longitudinalMm / 10, minX, maxX);
+  let best = at(shift);
+
+  // Both signed rear-minus-front differences are monotone in a rigid X
+  // translation. Their zeroes and equal/opposite point cover the optimum
+  // of the larger absolute difference, including near the admissible edge.
+  if (maxX > minX && Math.abs(best.halfDiffKg) > 1e-8) {
+    // A boundary can be the only valid translation. Bisection never samples the ends.
+    for (const dx of [minX, maxX, 0]) {
+      const metric = at(dx);
+      if (railBetter(metric, best)) { best = metric; shift = dx; }
+    }
+    for (const combined of [true, false]) {
+      let lo = minX;
+      let hi = maxX;
+      for (let step = 0; step < 48; step++) {
+        const dx = (lo + hi) / 2;
+        const metric = at(dx);
+        if (railBetter(metric, best)) { best = metric; shift = dx; }
+        const delta = metric.halfDiffKg + (combined ? metric.bogieDiffKg ?? 0 : 0);
+        if (delta === 0) break;
+        if (delta < 0) lo = dx;
+        else hi = dx;
+      }
+    }
+  }
+  // Clean only arithmetic noise in translated coordinates. The limits and
+  // cargo measurements themselves are never rounded for acceptance.
+  const coordinate = (value) => {
+    const simple = Number(value.toFixed(10));
+    return Math.abs(simple - value) <= 4 * Number.EPSILON * Math.max(1, Math.abs(value)) ? simple : value;
+  };
+  const moved = placed.map((unit) => ({
+    ...unit, x: coordinate(unit.x + shift), y: coordinate(unit.y + dy)
+  }));
+  return { placed: moved, metric: measureRailBalance(container, railPieces(moved), container.balanceSettings.spanMm) };
+}
+
+function centerRailLayout(container, attempt) {
+  let best = railTranslation(container, attempt.placed);
+  // A snug load may have no room to translate. Exchange a bounded number
+  // of matching footprints in the same layer. Unstackable tops may differ in height.
+  let budget = 64;
+  for (let pass = 0; pass < 3 && budget && best.metric.score > 1e-8; pass++) {
+    const slots = best.placed;
+    if (slots.length > 80) break;
+    for (let i = 0; budget && i < slots.length; i++) {
+      for (let j = i + 1; budget && j < slots.length; j++) {
+        const a = slots[i], b = slots[j];
+        if (a.weightKg === b.weightKg || a.z !== b.z || a.lengthCm !== b.lengthCm ||
+          a.widthCm !== b.widthCm || (!a.nonStack && a.heightCm !== b.heightCm) || a.nonStack !== b.nonStack ||
+          a.gapCm !== b.gapCm) continue;
+        budget--;
+        const swapped = slots.slice();
+        swapped[i] = { ...a, x: b.x, y: b.y };
+        swapped[j] = { ...b, x: a.x, y: a.y };
+        const candidate = railTranslation(container, swapped);
+        if (railBetter(candidate.metric, best.metric)) best = candidate;
+      }
+    }
+    if (slots === best.placed) break;
+  }
+  return validateAllPlacements(container, best.placed) ? { ...attempt, placed: best.placed } : attempt;
+}
+
 function centerPackedLayout(container, attempt, strategy) {
   if (!attempt?.placed?.length) return attempt;
+  if (container.balanceSettings?.profile === "rail") return centerRailLayout(container, attempt);
   if (isBalanceExempt(container, attempt.placed)) return attempt;
   const balance = calculateWeightBalance(container, attempt.placed);
   if (!balance.valid) return attempt;
@@ -5153,8 +5697,12 @@ function pickLayerSeedIndex(units, container, placed, strategy, options = {}) {
   let bestStackableScore = null;
   let bestNonStack = -1;
   let bestNonStackScore = null;
+  const searched = new Set();
   for (let i = 0; i < units.length; i += 1) {
     const unit = units[i];
+    const searchKey = equivalentUnitSearchKey(unit);
+    if (searched.has(searchKey)) continue;
+    searched.add(searchKey);
     const placement = packExtremePoint(container, placed, unit, strategy, options);
     if (!placement) continue;
     const score = layerSeedScore(units, unit, placement, container, strategy);
@@ -5223,6 +5771,17 @@ function orderLayerCandidates(units, layerBottom, layerTop, strategy, layerSeed 
     if (aCanShare !== bCanShare) return aCanShare ? -1 : 1;
     return Number(baseRank.get(a.unitKey) || 0) - Number(baseRank.get(b.unitKey) || 0);
   });
+}
+
+// Identical cartons/blocks have identical feasible points and scores. Evaluate
+// only the first representative for this placement, then consume one real unit.
+// This is exact symmetry reduction, not geometry rounding or a new physical box.
+function equivalentUnitSearchKey(unit) {
+  return [unit.cargoIndex, unit.cargoId, unit.type, unit.baseLengthCm, unit.baseWidthCm, unit.baseHeightCm,
+    unit.canonicalPhysicalLengthCm, unit.canonicalPhysicalWidthCm, unit.canonicalPhysicalHeightCm,
+    unit.canonicalOccupiedLengthCm, unit.canonicalOccupiedWidthCm, unit.canonicalOccupiedHeightCm,
+    unit.groupQuantity, unit.groupCols, unit.groupRows, unit.weightKg, unit.nonStack,
+    unit.keepUpright, unit.rotatable, unit.isHeavy, unit.gapCm].join('|');
 }
 
 function usesLayerRowFill(strategy) {
@@ -5618,6 +6177,10 @@ function comparePackAttempt(container) {
     const aPlacedCount = sumUnitQuantity(a.placed);
     const bPlacedCount = sumUnitQuantity(b.placed);
     if (aPlacedCount !== bPlacedCount) return bPlacedCount - aPlacedCount;
+    if (container[ACCESS_HINT] && !a.unplaced.length && !b.unplaced.length) {
+      const accessDiff = compareAccessPlans(container, [a], [b]);
+      if (accessDiff) return accessDiff;
+    }
     const lowerDeckRevisitDiff = Number(a.strategySummary?.lowerDeckRevisitCount || 0)
       - Number(b.strategySummary?.lowerDeckRevisitCount || 0);
     if (lowerDeckRevisitDiff) return lowerDeckRevisitDiff;
@@ -5715,6 +6278,19 @@ function projectedBalancePenalty(container, placed, unit, placement) {
 }
 
 function validateWeightBalance(container, placed) {
+  if (container.balanceSettings?.profile === "rail") {
+    const pieces = railPieces(placed);
+    const rail = measureRailBalance(container, pieces, container.balanceSettings.spanMm);
+    const physical = pieces.map((p) => ({ ...p, x: p.xCm, y: p.yCm, z: p.zCm }));
+    const balance = calculateWeightBalance(container, physical);
+    return {
+      ...balance, rail, severity: balance.valid && rail.withinLimits ? "green" : "red",
+      score: rail.score, balanceExempt: false,
+      limits: { lateralOffsetLimitCm: RAIL_LIMITS.lateralMm / 10, skipBelowWeightKg: 0,
+        halfDiffKg: RAIL_LIMITS.differenceKg, bogieDiffKg: RAIL_LIMITS.differenceKg },
+      checks: { lateralOffsetCm: rail.valid ? Math.abs(rail.lateralMm) / 10 : null, lightLoadSearchMode: false }
+    };
+  }
   const balance = calculateWeightBalance(container, placed);
   if (!balance.valid) return balance;
   const rules = balanceRuleSettings(container);
@@ -6056,27 +6632,29 @@ function placementScore(placement, unit, container, strategy, placed = []) {
   const front = placement.x + placement.lengthCm;
   const right = placement.y + placement.widthCm;
   const area = placement.lengthCm * placement.widthCm;
+  // Fill the row before centering railway loads. Centering the first crate
+  // can prevent a second crate from fitting on either side.
   if (isFlatRackUsage(container)) {
     const deckGain = deckAreaGainCm2(placed, placement);
     const stackPenalty = placement.z > EPS ? 80_000_000 + placement.z * 1_200_000 : 0;
-    const balanceExempt = isProjectedBalanceExempt(container, placed, unit);
-    const balancePenalty = balanceExempt ? 0 : projectedBalancePenalty(container, placed, unit, placement);
-    const centerPenalty = placement.floorOnly ? 0 : centerDistancePenalty(container, placement) * (unit.isHeavy ? 1800 : 40);
-    const spreadPenalty = balanceExempt ? 0 : zoneSpreadPenalty(container, placed, placement, unit) * (unit.isHeavy ? HEAVY_ZONE_WEIGHT : LIGHT_ZONE_WEIGHT);
+    const deferBalance = container.balanceSettings?.profile === "rail" || isProjectedBalanceExempt(container, placed, unit);
+    const balancePenalty = deferBalance ? 0 : projectedBalancePenalty(container, placed, unit, placement);
+    const centerPenalty = placement.floorOnly || container.balanceSettings?.profile === "rail" ? 0 : centerDistancePenalty(container, placement) * (unit.isHeavy ? 1800 : 40);
+    const spreadPenalty = deferBalance ? 0 : zoneSpreadPenalty(container, placed, placement, unit) * (unit.isHeavy ? HEAVY_ZONE_WEIGHT : LIGHT_ZONE_WEIGHT);
     return stackPenalty + top * 12_000 + balancePenalty + spreadPenalty + centerPenalty + front * 30 + right - deckGain * 450;
   }
   const supportBonus = unit.nonStack ? 0 : area * Math.max(0, 1 - top / Math.max(1, containerHeightLimit(container)));
   const supportCoveragePenalty = unit.nonStack ? 0 : (1 - supportCoverageRatio(placement, placed)) * 1000;
   const verticalPenalty = strategy.blueVertical && shouldPreferVertical(unit) ? -placement.heightCm * 100 : 0;
-  const balanceExempt = isProjectedBalanceExempt(container, placed, unit);
-  const balancePenalty = balanceExempt ? 0 : projectedBalancePenalty(container, placed, unit, placement);
+  const deferBalance = container.balanceSettings?.profile === "rail" || isProjectedBalanceExempt(container, placed, unit);
+  const balancePenalty = deferBalance ? 0 : projectedBalancePenalty(container, placed, unit, placement);
   const centerX = Number(container.lengthCm || 0) / 2;
   const centerY = Number(container.widthCm || 0) / 2;
   const unitCenterX = placement.x + placement.lengthCm / 2;
   const unitCenterY = placement.y + placement.widthCm / 2;
   const centerDistance = Math.abs(unitCenterX - centerX) + Math.abs(unitCenterY - centerY);
-  const heavyCenterPenalty = balanceExempt ? 0 : unit.isHeavy ? centerDistance * HEAVY_CENTER_WEIGHT : centerDistance * 12;
-  const spreadPenalty = balanceExempt ? 0 : zoneSpreadPenalty(container, placed, placement, unit) * (unit.isHeavy ? HEAVY_ZONE_WEIGHT : LIGHT_ZONE_WEIGHT);
+  const heavyCenterPenalty = deferBalance ? 0 : unit.isHeavy ? centerDistance * HEAVY_CENTER_WEIGHT : centerDistance * 12;
+  const spreadPenalty = deferBalance ? 0 : zoneSpreadPenalty(container, placed, placement, unit) * (unit.isHeavy ? HEAVY_ZONE_WEIGHT : LIGHT_ZONE_WEIGHT);
   return top * 1_000_000 + supportCoveragePenalty + balancePenalty + spreadPenalty + front * 1_000 + right + heavyCenterPenalty - supportBonus + verticalPenalty;
 }
 
@@ -6312,11 +6890,11 @@ function hasExposedTopSurface(unit, placed) {
 }
 
 function maxFootprint(unit) {
-  return Math.max(...generateOrientations(unit).map((dims) => dims.lengthCm * dims.widthCm));
+  return Math.max(0, ...generateOrientations(unit).map((dims) => dims.lengthCm * dims.widthCm));
 }
 
 function tallestOrientation(unit) {
-  return Math.max(...generateOrientations(unit).map((dims) => dims.heightCm));
+  return Math.max(0, ...generateOrientations(unit).map((dims) => dims.heightCm));
 }
 
 function smallItemRank(unit) {
@@ -6475,7 +7053,7 @@ function totals(cargos) {
   return cargos.reduce((acc, cargo) => {
     acc.totalQuantity += Math.max(0, Math.floor(Number(cargo.quantity || 0)));
     acc.totalRawVolumeM3 += Number(cargo.lengthCm) * Number(cargo.widthCm) * Number(cargo.heightCm) * Number(cargo.quantity || 0) / 1_000_000;
-    acc.totalWeightKg += Number(cargo.weightKg || 0) * Number(cargo.quantity || 0);
+    acc.totalWeightKg += cargoUnitWeightKg(cargo) * Number(cargo.quantity || 0);
     return acc;
   }, { totalQuantity: 0, totalRawVolumeM3: 0, totalWeightKg: 0 });
 }
@@ -6660,6 +7238,13 @@ function freightConclusionText(evaluation) {
   return currentPlanFreightText(formatFreightCost(estimatedFreightCost(evaluation), recommendation.referenceCurrency));
 }
 
+function cargoUnitWeightKg(cargo) {
+  const quantity = Math.max(0, Math.floor(Number(cargo.quantity) || 0));
+  const totalWeight = cargo.totalWeightKg == null ? Number.NaN : Number(cargo.totalWeightKg);
+  return quantity > 0 && Number.isFinite(totalWeight) && totalWeight >= 0
+    ? totalWeight / quantity : Number(cargo.weightKg || 0);
+}
+
 function formatFreightCost(value, currency = "USD") {
   const numeric = Number(value || 0);
   if (!Number.isFinite(numeric) || numeric <= 0) return "-";
@@ -6750,10 +7335,15 @@ function buildTrace(container, units, total, multi, metrics) {
     balanceRules: {
       frontRearAxis: "container length / X",
       leftRightAxis: "container width / Y",
-      greenLimitPercent: rules.greenLimitPercent,
-      redLimitPercent: rules.redLimitPercent,
-      frontMaxPercent: rules.frontMaxPercent,
-      rearMinPercent40FR: rules.rearMinPercent40FR,
+      ...(rules.profile === "rail" ? {
+        profile: "rail", spanMm: rules.spanMm,
+        halfDiffKg: RAIL_LIMITS.differenceKg, bogieDiffKg: RAIL_LIMITS.differenceKg
+      } : {
+        greenLimitPercent: rules.greenLimitPercent,
+        redLimitPercent: rules.redLimitPercent,
+        frontMaxPercent: rules.frontMaxPercent,
+        rearMinPercent40FR: rules.rearMinPercent40FR
+      }),
       lateralOffsetLimitCm: rules.lateralOffsetLimitCm,
       skipBelowWeightKg: rules.skipBelowWeightKg,
       heightLimitIgnored: isHeightUnlimited(container),
@@ -6827,11 +7417,11 @@ function buildTrace(container, units, total, multi, metrics) {
   };
 }
 
-function expandGroupedPlacements(placed) {
-  return placed.flatMap((unit) => expandGroupedPlacement(unit));
+function expandGroupedPlacements(placed, exact = false) {
+  return placed.flatMap((unit) => expandGroupedPlacement(unit, exact));
 }
 
-function expandGroupedPlacement(unit) {
+function expandGroupedPlacement(unit, exact = false) {
   const quantity = unitQuantity(unit);
   if (quantity <= 1) return [copyUnit(unit)];
 
@@ -6859,8 +7449,8 @@ function expandGroupedPlacement(unit) {
       unitKey: `${unit.unitKey}-p${i + 1}`,
       parentUnitKey: unit.unitKey,
       itemIndex: Number(unit.itemIndex || 0) * 1000 + i,
-      x: round3(x),
-      y: round3(y),
+      x: exact ? x : round3(x),
+      y: exact ? y : round3(y),
       z: Number(unit.z || 0),
       baseLengthCm: rawLength,
       baseWidthCm: rawWidth,
@@ -6898,7 +7488,8 @@ function expandGroupedPlacement(unit) {
   return pieces;
 }
 
-function toPlacementDto(unit) {
+function toPlacementDto(unit, exact = false) {
+  const dimension = exact ? Number : round;
   const axisInfo = placementAxisInfo(unit);
   const { xAxis, yAxis, zAxis, xAxisBaseCm, yAxisBaseCm, zAxisBaseCm } = axisInfo;
   const physical = physicalPlacementBox(unit);
@@ -6912,40 +7503,40 @@ function toPlacementDto(unit) {
     model: unit.model || "",
     color: unit.color,
     type: unit.type,
-    baseLengthCm: round(unit.baseLengthCm),
-    baseWidthCm: round(unit.baseWidthCm),
-    baseHeightCm: round(unit.baseHeightCm),
-    lengthCm: round(unit.lengthCm),
-    widthCm: round(unit.widthCm),
-    heightCm: round(unit.heightCm),
-    occupiedLengthCm: round(unit.lengthCm),
-    occupiedWidthCm: round(unit.widthCm),
-    occupiedHeightCm: round(unit.heightCm),
-    physicalLengthCm: round(physical.lengthCm),
-    physicalWidthCm: round(physical.widthCm),
-    physicalHeightCm: round(physical.heightCm),
+    baseLengthCm: dimension(unit.baseLengthCm),
+    baseWidthCm: dimension(unit.baseWidthCm),
+    baseHeightCm: dimension(unit.baseHeightCm),
+    lengthCm: dimension(unit.lengthCm),
+    widthCm: dimension(unit.widthCm),
+    heightCm: dimension(unit.heightCm),
+    occupiedLengthCm: dimension(unit.lengthCm),
+    occupiedWidthCm: dimension(unit.widthCm),
+    occupiedHeightCm: dimension(unit.heightCm),
+    physicalLengthCm: dimension(physical.lengthCm),
+    physicalWidthCm: dimension(physical.widthCm),
+    physicalHeightCm: dimension(physical.heightCm),
     xAxis,
     yAxis,
     zAxis,
-    xAxisBaseCm: round(xAxisBaseCm),
-    yAxisBaseCm: round(yAxisBaseCm),
-    zAxisBaseCm: round(zAxisBaseCm),
+    xAxisBaseCm: dimension(xAxisBaseCm),
+    yAxisBaseCm: dimension(yAxisBaseCm),
+    zAxisBaseCm: dimension(zAxisBaseCm),
     bottomFace: `${xAxis}×${yAxis}`,
     heightAxis: zAxis,
     bottomFaceDetail: `X\u5411=${xAxis}${round(xAxisBaseCm)}cm / Y\u5411=${yAxis}${round(yAxisBaseCm)}cm`,
     orientationLabel: `\u5e95\u9762 X\u5411${xAxis}${round(xAxisBaseCm)}cm \u00d7 Y\u5411${yAxis}${round(yAxisBaseCm)}cm / \u9ad8\u5ea6Z\u5411${zAxis}${round(zAxisBaseCm)}cm`,
-    xCm: round(unit.x),
-    yCm: round(unit.y),
-    zCm: round(unit.z),
-    physicalXCm: round(physical.x),
-    physicalYCm: round(physical.y),
-    physicalZCm: round(physical.z),
-    globalGapCm: round(unit.globalGapCm),
-    typeExtraGapCm: round(unit.extraGapCm),
-    horizontalGapCm: round(unit.gapCm),
-    clearancePerSideCm: round(Number(unit.gapCm || 0) / 2),
-    weightKg: round(unit.weightKg),
-    volumeM3: round(cargoVolumeM3(unit)),
+    xCm: dimension(unit.x),
+    yCm: dimension(unit.y),
+    zCm: dimension(unit.z),
+    physicalXCm: dimension(physical.x),
+    physicalYCm: dimension(physical.y),
+    physicalZCm: dimension(physical.z),
+    globalGapCm: dimension(unit.globalGapCm),
+    typeExtraGapCm: dimension(unit.extraGapCm),
+    horizontalGapCm: dimension(unit.gapCm),
+    clearancePerSideCm: dimension(Number(unit.gapCm || 0) / 2),
+    weightKg: exact ? Number(unit.weightKg) : Math.round(Number(unit.weightKg || 0) * 1e6) / 1e6,
+    volumeM3: Math.round(cargoVolumeM3(unit) * 1e9) / 1e9,
     geometryVolumeM3: round(occupiedVolumeM3(unit)),
     groupQuantity: unitQuantity(unit),
     groupCols: Number(unit.groupCols || 1),
@@ -6953,7 +7544,8 @@ function toPlacementDto(unit) {
     orientationKey: unit.orientationKey || `${axisOrientationCode(xAxis)}${axisOrientationCode(yAxis)}${axisOrientationCode(zAxis)}`,
     groupRotated: Boolean(unit.groupRotated),
     nonStack: unit.nonStack,
-    keepUpright: Boolean(unit.keepUpright)
+    keepUpright: Boolean(unit.keepUpright),
+    noRotate: unit.rotatable === false
   };
 }
 
@@ -6995,6 +7587,10 @@ function safeGlobalGapCm(value) {
 }
 
 function normalizeBalanceSettings(settings = {}) {
+  if (settings.profile === "rail") {
+    return { profile: "rail", spanMm: settings.spanMm,
+      lateralOffsetLimitCm: RAIL_LIMITS.lateralMm / 10, skipBelowWeightKg: 0 };
+  }
   const redLimitPercent = clampNumber(settings.redLimitPercent, 3, 12, BALANCE_RED_LIMIT_PERCENT);
   return {
     greenLimitPercent: Math.min(redLimitPercent, clampNumber(settings.greenLimitPercent, 1, 5, BALANCE_GREEN_LIMIT_PERCENT)),

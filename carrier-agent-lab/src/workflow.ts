@@ -31,7 +31,20 @@ export async function executeTracking(options: ExecuteOptions): Promise<Tracking
   }
   if (options.request.demo === true) return executeDemo(options);
   const resolution = resolveCarrier(options.request);
-  options.onEvent(`船司路由：${resolution.kind} / ${resolution.carrierName ?? "未确定"}`);
+  options.onEvent({
+    type: "SYSTEM",
+    message: `船司路由：${resolution.kind} / ${resolution.carrierName ?? "未确定"}`,
+    status: "ROUTED",
+    stage: "ROUTING",
+    rationale: `确定性路由器依据 ${resolution.detectedBy} 选择查询通道；未使用模型猜测船司。`,
+    action: "解析显式船司、业务样本前缀和自定义官方网址。",
+    observation: `路由结果 ${resolution.kind}，船司 ${resolution.carrierName ?? "未确定"}，置信度 ${resolution.confidence}。`,
+    nextStep: resolution.kind === "TRACK"
+      ? "启动受限浏览器并只访问该船司批准的公开站点。"
+      : resolution.kind === "DELEGATE_EXISTING"
+        ? "交由现有 COSCO 准确查询通道处理。"
+        : "返回船司不明确结果，等待业务员明确选择。",
+  });
   if (resolution.kind === "AMBIGUOUS") {
     return nonAgentResult(options, resolution, "AMBIGUOUS", resolution.warnings[0] ?? "Carrier is ambiguous");
   }
@@ -56,6 +69,11 @@ async function executeDemo(options: ExecuteOptions): Promise<TrackingResult> {
     message: "启动本地隔离成功演示；将由真实模型操作真实浏览器",
     status: "DEMO",
     data: { businessData: false },
+    stage: "ROUTING",
+    rationale: "请求显式启用了隔离演示，且部署配置允许演示模式。",
+    action: "启动只包含虚构数据的本地货踪页面。",
+    observation: "演示环境不使用调用方票号或船司业务数据。",
+    nextStep: "让同一模型、工具和浏览器链路操作隔离页面。",
   });
   const fixture = await startDemoFixture();
   try {
@@ -66,6 +84,11 @@ async function executeDemo(options: ExecuteOptions): Promise<TrackingResult> {
       message: `演示路由：${resolution.carrierName}`,
       status: "DEMO_READY",
       data: { reference: "[演示业务标识已隐藏]", referenceType: request.referenceType ?? "BOOKING" },
+      stage: "ROUTING",
+      rationale: "本地演示页面已启动，并已生成固定虚构查询条件。",
+      action: "将演示路由锁定到本地隔离页面。",
+      observation: `演示船司 ${resolution.carrierName} 已就绪。`,
+      nextStep: "启动视觉模型和真实浏览器执行。",
     });
     const submission = await runPiTrackingAgent({
       ...options,

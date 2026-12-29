@@ -1,0 +1,57 @@
+services:
+  backend:
+    environment:
+      APP_SAILING_SCHEDULE_BASE_URL: http://sailing-schedules:3100
+
+  sailing-schedules:
+    build:
+      context: .
+      dockerfile: docker/schedules.Dockerfile
+    environment:
+      DATABASE_URL: mysql://oceanscope:${OCEANSCOPE_DB_PASSWORD:?Set OCEANSCOPE_DB_PASSWORD}@sailing-schedules-db:3306/oceanscope
+      NEXTAUTH_SECRET: ${OCEANSCOPE_NEXTAUTH_SECRET:?Set OCEANSCOPE_NEXTAUTH_SECRET}
+      NEXTAUTH_URL: http://localhost:3100
+      OCEANSCOPE_DATABASE_MODE: fresh-baseline
+      OCEANSCOPE_IMPORT_PORTS: "true"
+      SCHEDULE_LIVE_FETCH_ENABLED: ${SCHEDULE_LIVE_FETCH_ENABLED:-true}
+      MAERSK_CONSUMER_KEY: ${MAERSK_CONSUMER_KEY:-}
+    init: true
+    shm_size: "1gb"
+    depends_on:
+      sailing-schedules-db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - app
+      - schedules-data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/api/ports/search?pageSize=1').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+
+  sailing-schedules-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: oceanscope
+      MYSQL_USER: oceanscope
+      MYSQL_PASSWORD: ${OCEANSCOPE_DB_PASSWORD:?Set OCEANSCOPE_DB_PASSWORD}
+    volumes:
+      - sailing-schedules-db:/var/lib/mysql
+    restart: unless-stopped
+    networks:
+      - schedules-data
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=tcp -h 127.0.0.1 --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sailing-schedules-db:
+
+networks:
+  schedules-data:
+    internal: true

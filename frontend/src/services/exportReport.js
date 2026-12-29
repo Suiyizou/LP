@@ -1,9 +1,14 @@
+import { accessSheetText } from "../i18n/packingAccessText.js";
+import { renderBoxReportSheets, handlingLabels } from "./packingQuickSheet.js";
 import { calculateMassBalance } from "../utils/massBalance";
 import { cargoLabel } from "../utils/format";
 import { localizeCanvasContext, translateLegacyText } from "../i18n/legacyText";
 import { translateUiText } from "../i18n/uiText";
 import { analyzeRemainingSpace } from "../utils/remainingSpace";
 import { groupReportBadges, layoutReportBadges } from "../utils/reportLabelLayout";
+import { crateCartonPlacements } from "./cargoPrepacking";
+import { paginateReport } from "../utils/reportPagination";
+import { packingReportSummary } from "../utils/reportSummary";
 
 const REPORT_COLORS = ["#2a9d8f", "#3b82f6", "#8b5cf6", "#f97316", "#e11d48", "#65a30d", "#0891b2", "#c026d3", "#ca8a04", "#475569"];
 const PAGE_WIDTH = 1800;
@@ -27,18 +32,21 @@ export async function exportPackingReport(options) {
   if (options.format === "pdf") {
     const boxes = collectReportBoxes(options);
     if (!boxes.length) throw new Error("当前方案没有可导出的货舱报告。");
-    const canvases = boxes.map((box) => renderReportCanvas({
-      ...options,
-      container: box.container,
-      placements: box.placements,
-      boxIndex: box.index,
-      generatedAt
-    }));
-    const pdfBlob = await createPdfFromCanvases(canvases);
+    const prepackingCanvas = renderPrepackingPlanCanvas({ ...options, generatedAt });
+    const canvases = boxes.flatMap((box) => {
+      const boxOptions = { ...options, container: box.container, placements: box.placements,
+        boxIndex: box.index, generatedAt };
+      return [...renderBoxReportSheets(boxOptions), renderReportCanvas(boxOptions)];
+    });
+    const pdfBlob = await createPdfFromCanvases([prepackingCanvas, ...renderPrepackingDetailCanvases({ ...options, generatedAt }), ...canvases, renderPackingSummaryCanvas({ ...options, generatedAt })].filter(Boolean));
     downloadBlob(pdfBlob, `${multiReportFileBase(options, generatedAt)}.pdf`);
     return;
   }
-  const canvas = renderReportCanvas({ ...options, generatedAt });
+  const packingCanvas = renderReportCanvas({ ...options, generatedAt });
+  const prepackingCanvas = renderPrepackingPlanCanvas({ ...options, generatedAt });
+  const canvas = stitchBoxImage({ ...options, generatedAt }, [
+    prepackingCanvas, ...renderPrepackingDetailCanvases({ ...options, generatedAt }), packingCanvas
+  ]);
   const fileBase = reportFileBase({ ...options, generatedAt });
   const imageBlob = await canvasToBlob(canvas, "image/png", 1);
   downloadBlob(imageBlob, `${fileBase}.png`);
@@ -71,21 +79,38 @@ export async function exportPackingReportsZip(options) {
   if (document.fonts?.ready) await document.fonts.ready;
   const generatedAt = new Date();
   const files = [];
+  const prepackingCanvas = renderPrepackingPlanCanvas({ ...options, generatedAt });
+  if (prepackingCanvas) {
+    files.push({
+      name: `${reportFileStem(options, generatedAt)}-Crate-Prepacking-Plan.png`,
+      blob: await canvasToBlob(prepackingCanvas, "image/png", 1)
+    });
+    const details = renderPrepackingDetailCanvases({ ...options, generatedAt });
+    for (const [index, canvas] of details.entries()) {
+      files.push({ name: `${reportFileStem(options, generatedAt)}-Crate-Sections-${index + 1}.png`, blob: await canvasToBlob(canvas, "image/png", 1) });
+    }
+  }
   for (const box of boxes) {
     if (!box.placed?.length) continue;
     const boxContainer = box.container || options.container;
-    const canvas = renderReportCanvas({
+    const boxOptions = {
       ...options,
       container: boxContainer,
       placements: box.placed,
       boxIndex: box.index,
       generatedAt
-    });
-    const blob = await canvasToBlob(canvas, "image/png", 1);
-    files.push({
-      name: `${reportFileBase({ ...options, container: boxContainer, boxIndex: box.index, generatedAt })}.png`,
-      blob
-    });
+    };
+    const parts = [];
+    const canvas = stitchBoxImage(boxOptions, [renderReportCanvas(boxOptions)], parts);
+    const stem = reportFileBase(boxOptions);
+    // Split a long hold into separate pages in the ZIP if a combined image is too tall.
+    for (const [index, page] of parts.entries()) {
+      files.push({
+        name: stem + "-Access-" + String(index + 1).padStart(3, "0") + ".png",
+        blob: await canvasToBlob(page, "image/png", 1)
+      });
+    }
+    files.push({ name: stem + ".png", blob: await canvasToBlob(canvas, "image/png", 1) });
   }
   if (!files.length) {
     throw new Error("没有可导出的货舱图片。");
@@ -211,6 +236,377 @@ export function renderReportCanvas(options) {
   canvas.__reportPageBreaks = [...new Set(pageBreaks.map((value) => Math.max(0, Math.min(height, Math.round(value)))))]
     .sort((a, b) => a - b);
   canvas.__reportLocale = reportLocale(options.locale);
+  return canvas;
+}
+
+export function renderPrepackingPlanCanvas(options) {
+  const plan = options?.prepackingPlan;
+  const rows = Array.isArray(plan?.rows) ? plan.rows.filter((row) => row?.status === "ready") : [];
+  if (!rows.length) return null;
+
+  const rowHeight = 300;
+  const height = 150 + 112 + rows.length * (rowHeight + 24) + 150;
+  const canvas = document.createElement("canvas");
+  canvas.width = PAGE_WIDTH;
+  canvas.height = height;
+  const ctx = localizeCanvasContext(canvas.getContext("2d"), options.locale);
+  ctx.fillStyle = "#f4f7fb";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let y = 0;
+  const pageBreaks = [0];
+  drawPrepackingHeader(ctx, options);
+  y += 150;
+  pageBreaks.push(y);
+  drawPrepackingSummary(ctx, 48, y, PAGE_WIDTH - 96, 88, plan);
+  y += 112;
+
+  rows.forEach((row) => {
+    pageBreaks.push(y);
+    drawPrepackingRow(ctx, 48, y, PAGE_WIDTH - 96, rowHeight, row, plan.settings || {});
+    y += rowHeight + 24;
+  });
+
+  drawPrepackingAudit(ctx, 48, y, PAGE_WIDTH - 96, 92, rows);
+  drawFooter(ctx, height - 38);
+  pageBreaks.push(height);
+  canvas.__reportPageBreaks = [...new Set(pageBreaks.map((value) => Math.max(0, Math.min(height, Math.round(value)))))].sort((a, b) => a - b);
+  canvas.__reportLocale = reportLocale(options.locale);
+  return canvas;
+}
+
+export function renderPackingSummaryCanvas(options) {
+  const summary = packingReportSummary(options);
+  const canvas = document.createElement("canvas");
+  canvas.width = PAGE_WIDTH;
+  canvas.height = 2130 + summary.rates.length * 100 + summary.rows.length * 108;
+  const ctx = localizeCanvasContext(canvas.getContext("2d"), options.locale);
+  ctx.fillStyle = "#f4f7fb";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#132033";
+  ctx.font = "800 38px Microsoft YaHei, Arial";
+  ctx.fillText(reportText(ctx, "report.summaryTitle"), 60, 80);
+  ctx.font = "400 20px Microsoft YaHei, Arial";
+  wrapText(ctx, reportText(ctx, "report.summaryPriceCaution"), 60, 124, PAGE_WIDTH - 120, 30, 3);
+  let y = 240;
+  const breaks = [0];
+  const line = (key, params) => {
+    ctx.fillStyle = "#25384d";
+    ctx.font = "600 23px Microsoft YaHei, Arial";
+    fillFittedText(ctx, reportText(ctx, key, params), 80, y, PAGE_WIDTH - 160, 16);
+    y += 58;
+  };
+  if (summary.fixedCapacity) {
+    line("report.goalFixedCapacity", {
+      count: summary.loadingGoal.containerCount || 1,
+      container: String(summary.loadingGoal.containerId || options.container?.name || "-").toUpperCase(),
+      objective: reportText(ctx, summary.loadingGoal.optionalObjective === "quantity" ? "report.goalQuantity" : "report.goalVolume")
+    });
+    line(summary.requiredFulfilled ? "report.goalRequiredMet" : "report.goalRequiredUnmet");
+  } else {
+    line("report.goalAllCargo");
+  }
+  if (summary.userStopped) line("report.goalStoppedSearch");
+  else if (summary.searchMode === "fast") line("report.goalFastSearch");
+  else line("report.goalHeuristicSearch");
+  line("report.summaryCounts", { boxes: summary.actualBoxes, sources: summary.loadedSourceUnits, units: summary.loadedUnits, crates: summary.crateCount });
+  line("report.goalCargoReconciliation", { requested: summary.plannedUnits, loaded: summary.loadedUnits, remaining: summary.remainingUnits });
+  line("report.summaryCargoTotals", { weight: formatNum(summary.weightKg, 2), volume: formatNum(summary.volumeM3, 3), fill: formatNum(summary.fillPercent, 2) });
+  if (summary.virtualGrouping) line("report.goalVirtualGrouping");
+  else line("report.summaryTare", { tare: formatNum(summary.tareKg, 2) });
+  if (summary.rows.length) {
+    y += 25;
+    breaks.push(y - 15);
+    ctx.fillStyle = "#132033";
+    ctx.font = "800 28px Microsoft YaHei, Arial";
+    ctx.fillText(reportText(ctx, "report.goalLedgerTitle"), 60, y);
+    y += 55;
+    const ledgerColumns = [80, 770, 1030, 1230, 1450];
+    ctx.font = "700 21px Microsoft YaHei, Arial";
+    ["report.goalCargoName", "report.goalRequirement", "report.goalRequested", "report.goalLoaded", "report.goalRemaining"]
+      .forEach((key, index) => ctx.fillText(reportText(ctx, key), ledgerColumns[index], y));
+    y += 22;
+    summary.rows.forEach((row, index) => {
+      if (index > 0) breaks.push(y);
+      drawCard(ctx, 60, y, PAGE_WIDTH - 120, 92);
+      ctx.fillStyle = row.requirement === "required" && row.unloaded > 0 ? "#b91c1c" : "#132033";
+      ctx.font = "600 22px Microsoft YaHei, Arial";
+      const cells = [row.name, reportText(ctx, row.requirement === "optional" ? "report.goalOptional" : "report.goalRequired"), String(row.requested), String(row.loaded), String(row.unloaded)];
+      cells.forEach((value, column) => fillFittedText(ctx, value, ledgerColumns[column], y + 36, column === 0 ? 660 : 175, 15));
+      ctx.fillStyle = "#52657b";
+      ctx.font = "400 18px Microsoft YaHei, Arial";
+      const reasonKey = row.unloaded === 0 ? "report.goalRowFullyLoaded"
+        : row.reason === "required-priority" ? "report.goalRowRequiredPriority"
+          : row.requirement === "required" ? "report.goalRowRequiredMissing"
+            : "report.goalRowOptionalRemainder";
+      fillFittedText(ctx, reportText(ctx, reasonKey), 80, y + 70, PAGE_WIDTH - 160, 15);
+      y += 108;
+    });
+  }
+  y += 36;
+  breaks.push(y - 30);
+  ctx.font = "800 28px Microsoft YaHei, Arial";
+  ctx.fillText(reportText(ctx, "report.summaryFreightTitle"), 60, y);
+  y += 65;
+  const columns = [80, 700, 850, 1270];
+  ctx.font = "700 21px Microsoft YaHei, Arial";
+  ["report.summaryEquipment", "report.summaryCount", "report.summaryUnitPrice", "report.summarySubtotal"].forEach((key, index) => ctx.fillText(reportText(ctx, key), columns[index], y));
+  y += 25;
+  for (const rate of summary.rates) {
+    breaks.push(y);
+    drawCard(ctx, 60, y, PAGE_WIDTH - 120, 80);
+    ctx.fillStyle = "#132033";
+    ctx.font = "600 22px Microsoft YaHei, Arial";
+    const known = rate.price != null && rate.currency;
+    const cells = [rate.name, String(rate.count), known ? `${rate.currency} ${formatNum(rate.price, 2)}` : reportText(ctx, "report.summaryUnquoted"), known ? `${rate.currency} ${formatNum(rate.price * rate.count, 2)}` : reportText(ctx, "report.summaryUnquoted")];
+    cells.forEach((value, index) => fillFittedText(ctx, value, columns[index], y + 49, index === 0 ? 570 : index === 1 ? 100 : 350, 14));
+    y += 100;
+  }
+  const totals = Object.entries(summary.subtotals).map(([currency, value]) => `${currency} ${formatNum(value, 2)}`).join(" / ") || reportText(ctx, "report.summaryUnquoted");
+  y += 35;
+  line("report.summaryKnownTotal", { total: totals });
+  if (!summary.quoted || summary.actualBoxes !== summary.plannedBoxes) line("report.summaryIncompletePrices");
+  y += 25;
+  ctx.fillStyle = "#52657b";
+  ctx.font = "400 19px Microsoft YaHei, Arial";
+  const sources = [...new Set(summary.rates.map(rate => rate.source).filter(Boolean))].join("; ") || reportText(ctx, "report.summaryUnquoted");
+  wrapText(ctx, reportText(ctx, "report.summaryQuoteSource", { source: sources }), 80, y, PAGE_WIDTH - 160, 30, 3);
+  y += 125;
+  breaks.push(y - 30);
+  ctx.font = "800 27px Microsoft YaHei, Arial";
+  ctx.fillStyle = "#132033";
+  ctx.fillText(reportText(ctx, "report.summaryOtherFeesTitle"), 60, y);
+  y += 60;
+  line("report.summaryOtherFees");
+  ctx.font = "400 20px Microsoft YaHei, Arial";
+  wrapText(ctx, reportText(ctx, "report.summaryNotAllIn"), 80, y + 8, PAGE_WIDTH - 160, 32, 3);
+  drawFooter(ctx, canvas.height - 38);
+  canvas.__reportPageBreaks = [...breaks, canvas.height];
+  canvas.__reportLocale = reportLocale(options.locale);
+  return canvas;
+}
+
+export function renderPrepackingDetailCanvases(options) {
+  const plan = options?.prepackingPlan;
+  if (!plan?.rows) return [];
+  return plan.rows.filter(row => row.status === "ready").flatMap(row => {
+    return [[row.fullCrate, row.fullCrates, "prepack.fullSuffix"], [row.remainderCrate, 1, "prepack.remainderSuffix"]]
+      .filter(([crate, count]) => crate && count > 0)
+      .map(([crate, count, labelKey]) => {
+        const axes = [AXIS_LENGTH, AXIS_WIDTH, AXIS_HEIGHT];
+        const unused = [0, 1, 2];
+        const orientationAxes = crate.orientationCm.map(value => {
+          const match = unused.findIndex(axis => Math.abs(Number(row.sourceDimensionsCm[axis]) - value) < 0.001);
+          return axes[unused.splice(match < 0 ? 0 : match, 1)[0]];
+        });
+        const placements = crateCartonPlacements(crate, plan.settings?.itemGapCm).map(item => ({
+          ...item, name: row.sourceName, cargoNo: 1, color: REPORT_COLORS[row.index % REPORT_COLORS.length],
+          weightKg: row.sourceUnitWeightKg, xAxis: orientationAxes[0], yAxis: orientationAxes[1], zAxis: orientationAxes[2],
+          xAxisBaseCm: item.lengthCm, yAxisBaseCm: item.widthCm, zAxisBaseCm: item.heightCm,
+        }));
+        const layers = buildLayers(placements);
+        const container = { lengthCm: crate.innerDimensionsCm[0], widthCm: crate.innerDimensionsCm[1], heightCm: crate.innerDimensionsCm[2] };
+        const canvas = document.createElement("canvas");
+        canvas.width = PAGE_WIDTH;
+        canvas.height = 240 + layers.length * 624 + 60;
+        const ctx = localizeCanvasContext(canvas.getContext("2d"), options.locale);
+        ctx.fillStyle = "#f4f7fb";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#132033";
+        ctx.font = "800 34px Microsoft YaHei, Arial";
+        fillFittedText(ctx, reportText(ctx, "report.crateSectionTitle", { name: row.sourceName, variant: reportText(ctx, labelKey) }), 48, 60, PAGE_WIDTH - 96, 22);
+        ctx.font = "600 20px Microsoft YaHei, Arial";
+        fillFittedText(ctx, reportText(ctx, "report.crateSectionMeta", { count, pieces: crate.pieces, grid: crate.grid.join(" × "), dimensions: reportDimensionText(crate.outerDimensionsCm) }), 48, 102, PAGE_WIDTH - 96, 15);
+        ctx.font = "400 18px Microsoft YaHei, Arial";
+        wrapText(ctx, reportText(ctx, "report.crateSectionNote"), 48, 143, PAGE_WIDTH - 96, 28, 3);
+        const breaks = [0];
+        layers.forEach((layer, index) => {
+          const y = 240 + index * 624;
+          if (index > 0) breaks.push(y);
+          drawLayerBreakdown(ctx, 48, y, PAGE_WIDTH - 96, 600, container, layer, index, layers.length);
+        });
+        drawFooter(ctx, canvas.height - 25);
+        canvas.__reportPageBreaks = [...breaks, canvas.height];
+        canvas.__reportLocale = reportLocale(options.locale);
+        return canvas;
+      });
+  });
+}
+
+function drawPrepackingHeader(ctx, options) {
+  const gradient = ctx.createLinearGradient(0, 0, PAGE_WIDTH, 0);
+  gradient.addColorStop(0, "#ffffff");
+  gradient.addColorStop(1, "#e8f5f1");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, PAGE_WIDTH, 150);
+
+  ctx.fillStyle = "#047857";
+  roundRect(ctx, 48, 42, 62, 62, 15);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 24px Microsoft YaHei, Arial";
+  ctx.fillText("PK", 64, 82);
+
+  ctx.fillStyle = "#122033";
+  ctx.font = "800 40px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.prepackTitle"), 132, 68, 900, 28);
+  ctx.fillStyle = "#52657b";
+  ctx.font = "400 18px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.prepackSubtitle"), 134, 104, 1080, 13);
+
+  ctx.fillStyle = "#047857";
+  ctx.font = "800 18px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, options.prepackingPlan?.confirmedByUser
+    ? "report.prepackStatusConfirmed" : "report.prepackStatusDraft"), 1240, 62, 510, 13);
+  ctx.fillStyle = "#52657b";
+  ctx.font = "400 16px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.generatedAt", {
+    value: (options.generatedAt || new Date()).toLocaleString(reportLocale(options.locale))
+  }), 1240, 96, 510, 11);
+}
+
+function drawPrepackingSummary(ctx, x, y, width, height, plan) {
+  drawCard(ctx, x, y, width, height);
+  const metrics = plan.metrics || {};
+  const values = [
+    [reportText(ctx, "report.prepackSummaryTypes"), `${formatNum(metrics.selectedCargoTypes || 0, 0)}`],
+    [reportText(ctx, "report.prepackSummaryUnits"), `${formatNum(metrics.sourceUnitCount || 0, 0)} ctns`],
+    [reportText(ctx, "report.prepackSummaryCrates"), `${formatNum(metrics.generatedHandlingUnitCount || 0, 0)} crates`],
+    [reportText(ctx, "report.prepackSummaryReduction"), `${formatNum(metrics.reductionPercent || 0, 1)}%`],
+    [reportText(ctx, "report.prepackSummaryVolume"), `${formatNum(metrics.sourceVolumeM3 || 0, 2)} → ${formatNum(metrics.generatedVolumeM3 || 0, 2)} m³`]
+  ];
+  values.forEach((item, index) => {
+    const cellWidth = width / values.length;
+    const cellX = x + index * cellWidth + 24;
+    ctx.fillStyle = "#64748b";
+    ctx.font = "400 15px Microsoft YaHei, Arial";
+    fillFittedText(ctx, item[0], cellX, y + 30, cellWidth - 36, 10);
+    ctx.fillStyle = "#132033";
+    ctx.font = "800 22px Microsoft YaHei, Arial";
+    fillFittedText(ctx, item[1], cellX, y + 62, cellWidth - 36, 12);
+  });
+}
+
+function drawPrepackingRow(ctx, x, y, width, height, row, settings) {
+  drawCard(ctx, x, y, width, height);
+  const tailCount = row.remainderPieces > 0 ? 1 : 0;
+  const tailText = tailCount ? reportText(ctx, "report.prepackTailJoin", { count: tailCount }) : "";
+  const full = row.fullCrate || {};
+  const grid = full.grid || [1, 1, 1];
+  const orientation = full.orientationCm || row.sourceDimensionsCm || [];
+  const innerDimensions = full.innerDimensionsCm || grid.map((count, axis) => Number(orientation[axis] || 0) * Number(count || 1));
+  const tareWeightKg = Number(settings.tareWeightKg || 0);
+  const netWeightKg = Number(row.sourceUnitWeightKg || 0) * Number(row.piecesPerFullCrate || 0);
+
+  ctx.fillStyle = "#132033";
+  ctx.font = "800 25px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.prepackHeadline", {
+    name: row.sourceName || "-",
+    full: row.fullCrates || 0,
+    tailText,
+    pieces: row.piecesPerFullCrate || 0
+  }), x + 26, y + 42, width - 52, 17);
+
+  ctx.fillStyle = "#64748b";
+  ctx.font = "400 14px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.prepackSourceLine", {
+    dimensions: reportDimensionText(row.sourceDimensionsCm),
+    quantity: row.sourceQuantity || 0,
+    weight: formatNum(row.sourceUnitWeightKg || 0, 3)
+  }), x + 26, y + 72, width - 52, 10);
+
+  const bulletLines = [
+    reportText(ctx, "report.prepackLayer", {
+      cols: grid[0] || 1,
+      rows: grid[1] || 1,
+      perLayer: Number(grid[0] || 1) * Number(grid[1] || 1),
+      layers: grid[2] || 1
+    }),
+    reportText(ctx, "report.prepackStackSize", { dimensions: reportDimensionText(innerDimensions) }),
+    reportText(ctx, "report.prepackOuterSize", { dimensions: reportDimensionText(full.outerDimensionsCm) }),
+    reportText(ctx, "report.prepackWeight", {
+      net: formatNum(netWeightKg, 2),
+      tare: formatNum(tareWeightKg, 2),
+      gross: formatNum(full.grossWeightKg || 0, 2)
+    })
+  ];
+  if (row.remainderCrate) {
+    const tail = row.remainderCrate;
+    bulletLines.push(reportText(ctx, "report.prepackTail", {
+      pieces: row.remainderPieces || 0,
+      cols: tail.grid?.[0] || 1,
+      rows: tail.grid?.[1] || 1,
+      layers: tail.grid?.[2] || 1,
+      dimensions: reportDimensionText(tail.outerDimensionsCm),
+      net: formatNum(Number(row.sourceUnitWeightKg || 0) * Number(row.remainderPieces || 0), 2),
+      tare: formatNum(tareWeightKg, 2),
+      gross: formatNum(tail.grossWeightKg || 0, 2)
+    }));
+  }
+
+  bulletLines.forEach((text, index) => {
+    const lineY = y + 108 + index * 34;
+    ctx.fillStyle = "#047857";
+    ctx.beginPath();
+    ctx.arc(x + 34, lineY - 5, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#25384d";
+    ctx.font = index === bulletLines.length - 1 && row.remainderCrate
+      ? "700 15px Microsoft YaHei, Arial"
+      : "600 15px Microsoft YaHei, Arial";
+    fillFittedText(ctx, text, x + 52, lineY, width - 78, 11);
+  });
+}
+
+function drawPrepackingAudit(ctx, x, y, width, height, rows) {
+  drawCard(ctx, x, y, width, height);
+  const expression = rows.map((row) => {
+    const full = `${Number(row.fullCrates || 0)}×${Number(row.piecesPerFullCrate || 0)}`;
+    return row.remainderPieces > 0 ? `${full}+${Number(row.remainderPieces || 0)}` : full;
+  }).join(" + ");
+  const total = rows.reduce((sum, row) => sum + Number(row.sourceQuantity || 0), 0);
+  ctx.fillStyle = "#065f46";
+  ctx.font = "800 18px Microsoft YaHei, Arial";
+  fillFittedText(ctx, reportText(ctx, "report.prepackCheck", { expression, total }), x + 24, y + 32, width - 48, 13);
+  ctx.fillStyle = "#64748b";
+  ctx.font = "400 13px Microsoft YaHei, Arial";
+  wrapText(ctx, reportText(ctx, "report.prepackDisclaimer"), x + 24, y + 58, width - 48, 18, 2);
+}
+
+function reportDimensionText(values = []) {
+  return (Array.isArray(values) ? values : [])
+    .map((value) => formatNum(value, Number(value) % 1 ? 1 : 0))
+    .join(" × ");
+}
+
+function stitchBoxImage(options, sections, parts = null) {
+  // Do not silently drop a sequence or a route warning to stay below the single-image limit.
+  const height = sections.reduce((sum, section) => sum + (section?.height || 0), 0);
+  const sheets = renderBoxReportSheets(options);
+  const totalHeight = height + sheets.reduce((sum, page) => sum + page.height, 0);
+  if (totalHeight > 32767) {
+    if (!parts || height > 32767) throw new Error(accessSheetText(options.locale).overflow);
+    parts.push(...sheets);
+    return stitchReportCanvases(sections);
+  }
+  return stitchReportCanvases([...sheets, ...sections]);
+}
+
+function stitchReportCanvases(canvases) {
+  const valid = (Array.isArray(canvases) ? canvases : []).filter(Boolean);
+  if (valid.length <= 1) return valid[0] || null;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(...valid.map((item) => item.width || PAGE_WIDTH));
+  canvas.height = valid.reduce((sum, item) => sum + Number(item.height || 0), 0);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f4f7fb";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let y = 0;
+  valid.forEach((item) => {
+    ctx.drawImage(item, 0, y);
+    y += item.height;
+  });
+  canvas.__reportLocale = valid[0]?.__reportLocale;
   return canvas;
 }
 
@@ -914,6 +1310,7 @@ function drawLegend(ctx, x, y, width, height, catalog) {
     const row = Math.floor(index / columns);
     const cellX = x + 24 + col * cellWidth;
     const cellY = y + 58 + row * 46;
+    const handling = handlingLabels(cargo, ctx.__cargoPlannerLocale).join(" / ");
     ctx.fillStyle = cargo.color;
     roundRect(ctx, cellX, cellY - 2, 34, 30, 8);
     ctx.fill();
@@ -928,7 +1325,7 @@ function drawLegend(ctx, x, y, width, height, catalog) {
     fillFittedText(ctx, reportText(ctx, "report.dimensionsQuantity", {
       dimensions: `${cargo.lengthCm} × ${cargo.widthCm} × ${cargo.heightCm}`,
       quantity: cargo.quantity || 0
-    }), cellX + 46, cellY + 30, cellWidth - 60, 9);
+    }) + (handling ? "   |   " + handling : ""), cellX + 46, cellY + 30, cellWidth - 60, 9);
   });
 }
 
@@ -958,7 +1355,7 @@ function drawLayerBreakdown(ctx, x, y, width, height, container, layer, index, t
 
 function drawTopProjection(ctx, plot, container, items, config = {}) {
   drawPlotFrame(ctx, plot, config.title, config.note);
-  const inner = inset(plot, 36, 52, 26, 34);
+  const inner = inset(plot, 36, 76, 26, 34);
   const scale = Math.min(inner.width / container.lengthCm, inner.height / container.widthCm);
   const w = container.lengthCm * scale;
   const h = container.widthCm * scale;
@@ -1662,7 +2059,10 @@ async function createPdfFromCanvases(sourceCanvases) {
     const ctx = sliceCanvas.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-    ctx.drawImage(slice.sourceCanvas, 0, slice.y, slice.sourceCanvas.width, slice.height, 0, 0, sourceWidth, slice.height);
+    const scale = Math.min(1, contentSliceHeight / slice.height);
+    const renderedWidth = sourceWidth * scale;
+    ctx.drawImage(slice.sourceCanvas, 0, slice.y, slice.sourceCanvas.width, slice.height,
+      (sourceWidth - renderedWidth) / 2, 0, renderedWidth, slice.height * scale);
     ctx.strokeStyle = "#d3deea";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1683,25 +2083,8 @@ async function createPdfFromCanvases(sourceCanvases) {
 }
 
 function reportCanvasSlices(sourceCanvas, contentSliceHeight) {
-  const sourceHeight = Number(sourceCanvas?.height || 0);
-  const breaks = [...new Set((sourceCanvas?.__reportPageBreaks || [])
-    .map((value) => Math.max(0, Math.min(sourceHeight, Number(value || 0)))))]
-    .sort((a, b) => a - b);
-  const slices = [];
-  let y = 0;
-  while (y < sourceHeight - 0.5) {
-    const hardEnd = Math.min(sourceHeight, y + contentSliceHeight);
-    let end = hardEnd;
-    if (hardEnd < sourceHeight - 0.5) {
-      const minimumUsefulEnd = y + contentSliceHeight * 0.42;
-      const safeBreak = breaks.filter((value) => value > minimumUsefulEnd && value <= hardEnd).pop();
-      if (Number.isFinite(safeBreak)) end = safeBreak;
-    }
-    if (!(end > y + 0.5)) end = hardEnd;
-    slices.push({ sourceCanvas, y, height: end - y });
-    y = end;
-  }
-  return slices;
+  return paginateReport(Number(sourceCanvas?.height || 0), contentSliceHeight, sourceCanvas?.__reportPageBreaks || [])
+    .map(slice => ({ ...slice, sourceCanvas }));
 }
 
 function buildPdf(images, imageWidth, imageHeight, pageWidthPt, pageHeightPt) {

@@ -8,18 +8,20 @@
       :message="t('app.loadingAuth')"
     />
     <AdminDashboard
-      v-else-if="activePage === 'admin' && currentUser?.role === 'ADMIN'"
+      v-else-if="(activePage === 'admin' || (schedulesActive && !customerSchedules)) && currentUser?.role === 'ADMIN'"
       :current-user="currentUser"
       :announcement-count="unreadAnnouncementCount"
+      :schedules-active="schedulesActive"
       @logout="handleLogout"
       @user-updated="handleUserUpdated"
       @open-announcements="openAnnouncements"
     />
     <BusinessCustomerPage
-      v-else-if="(activePage === 'customers' || (activePage === 'workbenches' && currentUser?.role === 'OVERSEA_AGENT'))
+      v-else-if="(activePage === 'customers' || schedulesActive || (activePage === 'workbenches' && currentUser?.role === 'OVERSEA_AGENT'))
         && ['BUSINESS', 'ADMIN', 'OVERSEA_AGENT'].includes(currentUser?.role)"
       :current-user="currentUser"
       :announcement-count="unreadAnnouncementCount"
+      :schedules-active="schedulesActive"
       @logout="handleLogout"
       @user-updated="handleUserUpdated"
       @open-announcements="openAnnouncements"
@@ -70,12 +72,13 @@ const unreadAnnouncementCount = computed(() =>
   announcements.value.filter((item) => !item?.read).length
 );
 let loadedAnnouncementIdentity = "";
-const operationsPageNames = new Set(["workbenches", "customers", "admin"]);
 const operationsPageByPath = {
   "/workbenches": "workbenches",
   "/customers": "customers",
-  "/admin": "admin"
+  "/admin": "admin",
+  "/workspace/schedules": "workspace-schedules"
 };
+const operationsPageNames = new Set(Object.values(operationsPageByPath));
 const normalizeOperationsPath = (path) => String(path || "").replace(/\/+$/, "") || "/";
 const activePage = computed(() => {
   const routeName = String(route.name || "");
@@ -87,6 +90,8 @@ const activePage = computed(() => {
   const browserPath = normalizeOperationsPath(window.location.pathname);
   return operationsPageByPath[routePath] || operationsPageByPath[browserPath] || "workbenches";
 });
+const schedulesActive = computed(() => activePage.value === "workspace-schedules");
+const customerSchedules = computed(() => route.query.panel === "customers");
 
 const loadingPage = {
   name: "LoadingOperationsPage",
@@ -172,11 +177,14 @@ async function initializeAuth() {
 async function handleLoggedIn(user) {
   const isOverseaAgent = user?.role === "OVERSEA_AGENT";
   const target = isOverseaAgent ? "/customers" : "/workbenches";
+  const loadTarget = schedulesActive.value && user?.role === "ADMIN" && !customerSchedules.value
+    ? loadAdminDashboard
+    : schedulesActive.value || isOverseaAgent ? loadBusinessCustomerPage : loadWorkbenchPortal;
   loginRedirectText.value = t("portal.entering");
   loginRedirecting.value = true;
   try {
-    await (isOverseaAgent ? loadBusinessCustomerPage() : loadWorkbenchPortal());
-    await router.replace(target);
+    await loadTarget();
+    if (!schedulesActive.value) await router.replace(target);
     currentUser.value = user;
   } finally {
     loginRedirecting.value = false;

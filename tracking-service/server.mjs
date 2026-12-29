@@ -1787,6 +1787,20 @@ async function runCoscoWithProxyRotation(queryChannel, options, operation) {
           budgetError?.message ?? budgetError
         );
       }
+      if (budget?.budgetExhausted) {
+        throw new HttpError(
+          503,
+          `COSCO proxy exit ${budget.current ?? "unknown"} reached its request budget and no healthy alternate exit is available`,
+          {
+            code: "COSCO_PROXY_CAPACITY_WAIT",
+            route: "PROXY",
+            proxyNode: budget.current ?? null,
+            requestCount: budget.requestCount,
+            requestBudget: budget.requestBudget,
+            retryAfterMs: budget.retryAfterMs
+          }
+        );
+      }
     }
     const diagnostics = proxyAttemptDiagnostics(
       activeProxyNode,

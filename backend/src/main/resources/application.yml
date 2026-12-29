@@ -55,10 +55,8 @@ app:
     connect-timeout: ${APP_TRACKING_CONNECT_TIMEOUT:5s}
     read-timeout: ${APP_TRACKING_READ_TIMEOUT:90s}
     auto-refresh:
-      enabled: ${APP_TRACKING_AUTO_REFRESH_ENABLED:false}
+      enabled: ${APP_TRACKING_AUTO_REFRESH_ENABLED:true}
       supplemental-retry-enabled: ${APP_TRACKING_SUPPLEMENTAL_RETRY_ENABLED:true}
-      daily-time: ${APP_TRACKING_AUTO_REFRESH_DAILY_TIME:00:00}
-      time-zone: ${APP_TRACKING_AUTO_REFRESH_TIME_ZONE:Asia/Shanghai}
       initial-delay-ms: ${APP_TRACKING_AUTO_REFRESH_INITIAL_DELAY_MS:60000}
       poll-interval-ms: ${APP_TRACKING_AUTO_REFRESH_POLL_INTERVAL_MS:60000}
       discovery-batch-size: ${APP_TRACKING_AUTO_REFRESH_DISCOVERY_BATCH_SIZE:500}
@@ -66,6 +64,8 @@ app:
       lease-duration: ${APP_TRACKING_AUTO_REFRESH_LEASE_DURATION:5m}
       retry-base-delay: ${APP_TRACKING_AUTO_REFRESH_RETRY_BASE_DELAY:15m}
       retry-max-delay: ${APP_TRACKING_AUTO_REFRESH_RETRY_MAX_DELAY:6h}
+      active-refresh-interval: ${APP_TRACKING_AUTO_REFRESH_ACTIVE_INTERVAL:24h}
+      empty-returned-refresh-interval: ${APP_TRACKING_AUTO_REFRESH_EMPTY_RETURNED_INTERVAL:48h}
       supplemental-retry-min-delay: ${APP_TRACKING_SUPPLEMENTAL_RETRY_MIN_DELAY:15m}
       supplemental-retry-max-delay: ${APP_TRACKING_SUPPLEMENTAL_RETRY_MAX_DELAY:30m}
       supplemental-failure-limit-before-full: ${APP_TRACKING_SUPPLEMENTAL_FAILURE_LIMIT_BEFORE_FULL:3}

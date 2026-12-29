@@ -82,6 +82,25 @@ function fromExplicitCarrier(
 ): CarrierResolution {
   const carrier = CARRIERS[carrierCode];
   const conflicting = prefixCandidates(reference).filter((candidate) => candidate !== carrierCode);
+  const existingSystemConflict = conflicting.find(
+    (candidate) => CARRIERS[candidate].mode === "EXISTING_SYSTEM",
+  );
+  if (existingSystemConflict) {
+    const routedCarrier = CARRIERS[existingSystemConflict];
+    return {
+      kind: "DELEGATE_EXISTING",
+      carrier: routedCarrier.code,
+      carrierName: routedCarrier.name,
+      trackingUrl: routedCarrier.trackingUrl,
+      detectedBy: "PREFIX",
+      confidence: 1,
+      referenceType,
+      warnings: [
+        `票号前缀属于 ${routedCarrier.name}，与人工选择的 ${carrier.name} 冲突；为避免把票号提交到错误官网，已改交现有准确查询通道。`,
+      ],
+      candidates: [routedCarrier.code],
+    };
+  }
   return {
     kind: carrier.mode === "EXISTING_SYSTEM" ? "DELEGATE_EXISTING" : "TRACK",
     carrier: carrier.code,

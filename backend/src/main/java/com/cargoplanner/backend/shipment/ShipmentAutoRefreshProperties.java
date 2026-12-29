@@ -1,21 +1,19 @@
 package com.cargoplanner.backend.shipment;
 
 import java.time.Duration;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 @Component
 @ConfigurationProperties(prefix = "app.shipment-tracking.auto-refresh")
 public class ShipmentAutoRefreshProperties {
-  private boolean enabled = false;
+  private boolean enabled = true;
   private boolean supplementalRetryEnabled = true;
-  private LocalTime dailyTime = LocalTime.MIDNIGHT;
-  private ZoneId timeZone = ZoneId.of("Asia/Shanghai");
   private Duration leaseDuration = Duration.ofMinutes(5);
   private Duration retryBaseDelay = Duration.ofMinutes(15);
   private Duration retryMaxDelay = Duration.ofHours(6);
+  private Duration activeRefreshInterval = Duration.ofHours(24);
+  private Duration emptyReturnedRefreshInterval = Duration.ofHours(48);
   private Duration supplementalRetryMinDelay = Duration.ofMinutes(15);
   private Duration supplementalRetryMaxDelay = Duration.ofMinutes(30);
   private int supplementalFailureLimitBeforeFull = 3;
@@ -26,20 +24,18 @@ public class ShipmentAutoRefreshProperties {
   public void setEnabled(boolean enabled) { this.enabled = enabled; }
   public boolean isSupplementalRetryEnabled() { return supplementalRetryEnabled; }
   public void setSupplementalRetryEnabled(boolean value) { supplementalRetryEnabled = value; }
-  public LocalTime getDailyTime() { return dailyTime; }
-  public void setDailyTime(LocalTime value) {
-    dailyTime = value == null ? LocalTime.MIDNIGHT : value;
-  }
-  public ZoneId getTimeZone() { return timeZone; }
-  public void setTimeZone(ZoneId value) {
-    timeZone = value == null ? ZoneId.of("Asia/Shanghai") : value;
-  }
   public Duration getLeaseDuration() { return leaseDuration; }
   public void setLeaseDuration(Duration value) { this.leaseDuration = value; }
   public Duration getRetryBaseDelay() { return retryBaseDelay; }
   public void setRetryBaseDelay(Duration value) { this.retryBaseDelay = value; }
   public Duration getRetryMaxDelay() { return retryMaxDelay; }
   public void setRetryMaxDelay(Duration value) { this.retryMaxDelay = value; }
+  public Duration getActiveRefreshInterval() { return activeRefreshInterval; }
+  public void setActiveRefreshInterval(Duration value) { activeRefreshInterval = value; }
+  public Duration getEmptyReturnedRefreshInterval() { return emptyReturnedRefreshInterval; }
+  public void setEmptyReturnedRefreshInterval(Duration value) {
+    emptyReturnedRefreshInterval = value;
+  }
   public Duration getSupplementalRetryMinDelay() { return supplementalRetryMinDelay; }
   public void setSupplementalRetryMinDelay(Duration value) {
     supplementalRetryMinDelay = value;

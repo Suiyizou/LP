@@ -1,6 +1,6 @@
-# 货代业务平台（装箱规划 + 货物追踪）
+# LogisticsPlus
 
-这是一个面向货代装箱估算、箱型选择、可视化剖析与货物追踪的统一业务平台。装箱工作台保留浏览器端 WebWorker 本地计算；货物追踪工作台使用 Node.js 双通道适配器；Spring Boot + MySQL 统一负责公司员工账号、设备登录限制和总管理员后台。
+LogisticsPlus 是面向货代团队的数字化运营平台，提供装箱规划、货物追踪和船期查询。装箱在浏览器 WebWorker 中计算，货物追踪由 Node.js 适配器提供，船期由 OceanScope 提供。Spring Boot 和 MySQL 管理员工账号、设备会话及后台运营。
 
 当前角色权限、内部运营追踪、外部客户追踪和智能装箱计算的完整功能说明见
 [平台功能与角色说明](docs/PLATFORM_FUNCTIONS.md)。
@@ -13,6 +13,7 @@
 - 桌面打包：Electron
 - 后端：Spring Boot 3 + JDBC
 - 货物追踪：Node.js + Playwright，源码位于 `tracking-service/`
+- 船期查询由 LogisticsPlus 的 Vue 页面通过 Spring Boot 调用独立的 OceanScope 服务
 - 智能导入：后台可控制 LLM 开关、API Key、Base URL 和模型，未配置 Key 时使用规则兜底
 - 数据库：MySQL 8
 - 部署：单仓库 Docker Compose；Nginx 代理 `/api/` 到 Spring、`/tracking/` 到追踪服务
@@ -30,11 +31,13 @@
 
 ## 公开主页与工作台入口
 
-根路径 `/` 是 DrewesLogistics 公开品牌主页，包含中英文内容、首屏翻页动效、平台能力与建设路线。主页导航和能力卡均提供 Cargo Tracking 入口，可直接访问同域路径 `/tracking/`。
+根路径 `/` 是 LogisticsPlus 的中英文公开主页。货物追踪位于 `/tracking/`，船期查询位于 `/schedules`。
 
 `/tracking/` 页面及其查询 API 面向访客公开，不要求企业账号。船司可在查询表单或左侧适配器卡片中显式选择。CMA 的 DataDome 会话由已登录业务员/管理员在页面维护，后端加密保存且不回显；公开访客只能使用查询能力。Nginx 会清除代理到追踪服务的浏览器 Cookie，并对公开查询 API 按来源 IP 限流。
 
-企业员工登录成功后进入 `/workbenches`，再进入装箱规划工作台；总管理员登录后直接进入 `/admin`。`/workbenches`、`/planner`、`/home`、`/containers`、`/algorithm` 与 `/admin` 等业务路径仍由统一登录状态和角色权限保护。两个模块的源码、入口、网关和 Compose 编排均位于本仓库的 `combine` 分支，运行时继续按清晰的业务边界使用 Spring 与 Node 两个服务容器。
+`/schedules` 可从首页和业务工作台进入。访客可按起运港、目的港和开船日期查询航次、预计到港时间及中转详情。启用数据源的方法见[船期服务部署](DEPLOYMENT.md#船期服务)。
+
+企业员工登录成功后进入 `/workbenches`，再进入装箱规划工作台；总管理员登录后直接进入 `/admin`。`/workbenches`、`/planner`、`/home`、`/containers`、`/algorithm` 与 `/admin` 等业务路径由统一登录状态和角色权限保护。
 
 前端入口链接的构建时变量为：
 
@@ -52,7 +55,7 @@ COSCO 两个查询通道可通过 `COSCO_PROXY_*` 环境变量共用 HTTP(S) 代
 
 客户绑定按关系角色维护。同一票单可以同时绑定一个 `SHIPPER` 和一个 `CONSIGNEE`；同一角色重复绑定给不同客户会返回 `409`。原有绑定与解绑接口保持为 `POST /api/business/customers/{customerId}/shipments` 和 `DELETE /api/business/customers/{customerId}/shipments/{shipmentId}`。
 
-海外代理保留与客户主页一致的“总览”看板；票单操作集中在“分配票单”页面。代理可对授权范围内的票单执行单票更新、勾选批量更新或一键更新全部未结束票单；业务员原有手动更新能力保持不变。系统定时自动更新默认关闭（`APP_TRACKING_AUTO_REFRESH_ENABLED=false`），票单追踪由代理员工或业务员按需触发。
+海外代理保留与客户主页一致的“总览”看板；票单操作集中在“分配票单”页面。代理可对授权范围内的票单执行单票更新、勾选批量更新或一键更新全部未结束票单；业务员原有手动更新能力保持不变。系统定时自动更新默认启用：普通未结束票单每 24 小时更新一次，已还空箱票单每 48 小时更新一次；也可通过 `APP_TRACKING_AUTO_REFRESH_ENABLED=false` 临时停用。
 
 建表脚本：
 

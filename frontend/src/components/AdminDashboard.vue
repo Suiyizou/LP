@@ -84,12 +84,22 @@
             </div>
           </Transition>
         </section>
+        <button
+          class="admin-schedules-nav"
+          type="button"
+          :class="{ active: schedulesActive }"
+          :aria-current="schedulesActive ? 'page' : undefined"
+          @click="selectAdminPage('schedules')"
+        >
+          <span aria-hidden="true"><el-icon><Ship /></el-icon></span>
+          <b>{{ t("landing.capabilities.schedules.title") }}</b>
+        </button>
       </nav>
     </aside>
 
     <main class="admin-console-main">
-      <header class="admin-console-topbar">
-        <div>
+      <header class="admin-console-topbar" :class="{ 'admin-console-topbar--schedules': schedulesActive }">
+        <div v-if="!schedulesActive">
           <p>{{ activePageMeta.eyebrow }}</p>
           <h1>{{ activePageMeta.title }}</h1>
           <span>{{ activePageMeta.subtitle }}</span>
@@ -99,7 +109,7 @@
             {{ announcementCopy.systemMessages }}
             <em v-if="props.announcementCount > 0">{{ props.announcementCount > 99 ? '99+' : props.announcementCount }}</em>
           </button>
-          <button type="button" :disabled="loading" @click="loadDashboard">
+          <button v-if="!schedulesActive" type="button" :disabled="loading" @click="loadDashboard">
             {{ loading ? "刷新中..." : "刷新数据" }}
           </button>
           <button type="button" @click="handleLogout">退出登录</button>
@@ -108,7 +118,8 @@
 
       <p v-if="message" class="admin-message" :class="{ error: hasError }">{{ message }}</p>
 
-      <section v-if="activeAdminPage === 'overview'" class="admin-page-pane">
+      <SailingSchedulesPage v-if="schedulesActive" embedded />
+      <section v-else-if="activeAdminPage === 'overview'" class="admin-page-pane">
         <div class="admin-metrics">
           <div>
             <span>{{ overviewCopy.totalUsers }}</span>
@@ -1549,7 +1560,9 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import { Ship } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus";
 import "element-plus/es/components/message-box/style/css";
 import { init as initEChart, use as useECharts } from "echarts/core";
@@ -1600,9 +1613,12 @@ import { translateUiText } from "../i18n/uiText";
 
 useECharts([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
+const router = useRouter();
+const SailingSchedulesPage = defineAsyncComponent(() => import("./SailingSchedulesPage.vue"));
 const props = defineProps({
   currentUser: { type: Object, default: null },
-  announcementCount: { type: Number, default: 0 }
+  announcementCount: { type: Number, default: 0 },
+  schedulesActive: { type: Boolean, default: false }
 });
 const emit = defineEmits(["logout", "user-updated", "open-announcements"]);
 
@@ -1699,7 +1715,8 @@ const overviewUserChartRef = ref(null);
 const overviewStatusChartRef = ref(null);
 const overviewOperationChartRef = ref(null);
 const llmSettings = ref(null);
-const activeAdminPage = ref("overview");
+const selectedAdminPage = ref("overview");
+const activeAdminPage = computed(() => props.schedulesActive ? "schedules" : selectedAdminPage.value);
 const adminPageTransitioning = ref(false);
 const expandedAdminGroup = ref("overview");
 const loginForm = reactive({ username: "admin", password: "" });
@@ -2409,7 +2426,12 @@ async function loadDashboard(showSuccess = true, refreshUser = true) {
 }
 
 function selectAdminPage(page) {
-  activeAdminPage.value = page;
+  if (page === "schedules") {
+    void router.push({ name: "workspace-schedules" });
+    return;
+  }
+  selectedAdminPage.value = page;
+  if (props.schedulesActive) void router.push({ name: "admin" });
   if (page === "files" && !adminFilesLoaded.value) {
     void withLoading(loadAdminFileListsWithoutLoading);
   }
@@ -4236,6 +4258,14 @@ const CP1252_BYTES = {
 
 .admin-console-main {
   padding: 22px clamp(18px, 2vw, 28px) 28px;
+}
+
+.admin-console-nav .admin-schedules-nav {
+  min-height: 54px;
+}
+
+.admin-console-topbar--schedules .admin-top-actions {
+  margin-inline-start: auto;
 }
 
 .admin-audit-panel {

@@ -1,0 +1,31 @@
+--- a/app/security/ownership.py
++++ b/app/security/ownership.py
+@@ -19,6 +19,9 @@
+     # None for the unmodified password and platform logins. Only the trusted
+     # LP adapter supplies this tuple. Mutating requests receive (id,) only.
+     lp_quote_owner_ids: tuple[int, ...] | None = None
++    lp_subject: str | None = None
++    lp_role: str | None = None
++    lp_owner_key: str | None = None
+ 
+     @property
+     def lp_shared_read(self):
+--- a/app/security/auth.py
++++ b/app/security/auth.py
+@@ -105,7 +105,15 @@
+                         and user.username == parsed[1] and user.session_version == parsed[2]
+                         and (lp is None or user.role == lp[3])):
+                     user = None
+-                principal = Principal(user.id, user.username, user.role) if user else None
++                if lp is not None and user:
++                    visible = request.scope.get("booking.lp_owners")
++                    profile = request.state.lp_identity
++                    if not visible or user.id not in visible:
++                        return _forbidden(request)
++                    principal = Principal(user.id, user.username, user.role, visible, profile["sub"],
++                                          profile["role"], profile["ownerKey"])
++                else:
++                    principal = Principal(user.id, user.username, user.role) if user else None
+             if principal:
+                 request.state.user_id = principal.id
+                 request.state.username = principal.username

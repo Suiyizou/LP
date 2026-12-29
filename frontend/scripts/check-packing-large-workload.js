@@ -44,12 +44,14 @@ assert.equal(
 
 const timeoutPolicy = packingTimeoutPolicyFromEstimate(workload);
 assert.equal(timeoutPolicy.expectedMs, 30 * 1000);
-assert.equal(timeoutPolicy.idleTimeoutMs, 3 * 60 * 1000);
-assert.equal(timeoutPolicy.hardTimeoutMs, 90 * 1000);
+assert.equal(timeoutPolicy.idleTimeoutMs, null, "inactivity must not terminate a search");
+assert.equal(timeoutPolicy.hardTimeoutMs, null, "elapsed time must not terminate a search");
+assert.equal(timeoutPolicy.longRunningNoticeMs, 5 * 60 * 1000);
+assert.equal(timeoutPolicy.autoTerminate, false);
 assert.equal(packingTimeoutPolicyFromEstimate({ level: "medium", seconds: 60 }).expectedMs, 90 * 1000);
-assert.equal(packingTimeoutPolicyFromEstimate({ level: "medium", seconds: 60 }).hardTimeoutMs, 4 * 60 * 1000);
+assert.equal(packingTimeoutPolicyFromEstimate({ level: "medium", seconds: 60 }).hardTimeoutMs, null);
 assert.equal(packingTimeoutPolicyFromEstimate({ level: "heavy", seconds: 180 }).expectedMs, 3 * 60 * 1000);
-assert.equal(packingTimeoutPolicyFromEstimate({ level: "heavy", seconds: 180 }).hardTimeoutMs, 5 * 60 * 1000);
+assert.equal(packingTimeoutPolicyFromEstimate({ level: "heavy", seconds: 180 }).hardTimeoutMs, null);
 
 const firstStage = calculate({
   cargos,
@@ -257,7 +259,7 @@ const furnitureWorkload = estimatePackingWorkload({
 assert.equal(furnitureWorkload.minimumBoxRescueCandidateCount, 4);
 assert.equal(furnitureWorkload.minimumBoxRescueBudgetSeconds, 32);
 assert.equal(furnitureWorkload.level, "medium", "minimum-box rescue must be included in the client workload tier");
-assert.equal(packingTimeoutPolicyFromEstimate(furnitureWorkload).hardTimeoutMs, 3 * 60 * 1000);
+assert.equal(packingTimeoutPolicyFromEstimate(furnitureWorkload).hardTimeoutMs, null);
 
 const furnitureEvaluation = calculate({
   cargos: furnitureCargos,

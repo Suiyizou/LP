@@ -19,3 +19,6 @@ docker/proxy-pool/providers/
 .DS_Store
 .playwright-cli/
 output/playwright/
+/tmp/oceanscope-upstream/
+/tmp/booking-pristine-e2e3886/
+/tmp/drewes-oidc-lab/
