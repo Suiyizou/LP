@@ -9,3 +9,6 @@ backend-v3/src/** -text
 backend-v3/config/** -text
 backend-v3/pom.xml -text
 release/overlay/** -text
+
+# Carrier logo mirrors are checked byte-for-byte against the frontend registry.
+tracking-service/public/carriers/** -text

@@ -5,14 +5,25 @@ import { validatePackingResult } from './check-packing-acceptance-matrix.mjs';
 import { planLoadingAccess } from '../src/services/loadingAccess.js';
 import { buildBox,placementAt } from '../src/features/twin/packingModel.js';
 
-const [before,after]=process.argv.slice(2);
+import { createHash } from 'node:crypto';
+
+// Baseline mode validates today's synthetic inputs against the release's frozen
+// request hashes. The directory-to-directory comparison stays available.
+const [before,after,option]=process.argv.slice(2);
+const baseline=option==='--baseline' ? JSON.parse(readFileSync(before,'utf8')) : null;
+const readCase=(dir,id)=>JSON.parse(readFileSync(resolve(dir,id+'.json'),'utf8'));
+
 const report=[];
 let snapshots=0;
 for(let index=0;index<25;index++){
  const id=index<7?'U'+(index+1):'R'+String(index-6).padStart(2,'0');
- const [old,current]=[before,after].map(dir=>JSON.parse(readFileSync(resolve(dir,id+'.json'),'utf8')));
+ const current=readCase(after,id);
+ const old=baseline ? baseline.cases[id] : readCase(before,id);
  const {request,result,summary}=current;
- assert.deepEqual(request,old.request,id);
+ if (baseline) {
+   assert.equal(createHash('sha256').update(JSON.stringify(request)).digest('hex'),old.requestSHA256,id+' changed input');
+   assert.equal(summary.qty,old.summary.qty,id+' quantity');
+ } else assert.deepEqual(request,old.request,id);
  validatePackingResult(result,request,{id,expect:{boxes:old.summary.boxes}});
  assert.ok(summary.floor>=old.summary.floor && summary.peak<=old.summary.peak+1e-7,id+' floor/height regression');
  const e=result.evaluations[0];

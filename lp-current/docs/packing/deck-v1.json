@@ -1,0 +1,381 @@
+{
+  "release": "20261230-deck-v1",
+  "commit": "df412bcce39a4d5391533ad5f4ed4ca1089681c6",
+  "cases": {
+    "U1": {
+      "requestSHA256": "8c41e37d5bf865f5ba8186ec337cfc89a4400342170dab4902cbeb805b3fa1a8",
+      "summary": {
+        "id": "U1",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 40,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U2": {
+      "requestSHA256": "716f24cc9dee98d817afdd3544f95fa586475e07bb5cd6e64039d02269bcf908",
+      "summary": {
+        "id": "U2",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 39,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U3": {
+      "requestSHA256": "b1591e281a7173abae383ef5feba9aec3b06d95c86055008c8435e877fbde136",
+      "summary": {
+        "id": "U3",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 38,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U4": {
+      "requestSHA256": "f76292f2f36e68acdfd664497a76775168bdbd15d84911f689249947eb1ff115",
+      "summary": {
+        "id": "U4",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U5": {
+      "requestSHA256": "515e02356574cb546842094658ccc962f73f97cac0a7575a51fe989d1c5f7571",
+      "summary": {
+        "id": "U5",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 39,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U6": {
+      "requestSHA256": "588ff8d83d22bab870963a328025b73c5694aff0eff2d2d7c7f47260c78260c3",
+      "summary": {
+        "id": "U6",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "U7": {
+      "requestSHA256": "2edf6d837cbcb54e92792607b0422092dd967c6d7a72dafff70ac0966327fb07",
+      "summary": {
+        "id": "U7",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R01": {
+      "requestSHA256": "6863fada72ebdc21fe64ed7820fb7af7b93e98ff0d4248c59fe42abaa16fb519",
+      "summary": {
+        "id": "R01",
+        "seed": 20261230,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 31,
+        "peak": 66,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R02": {
+      "requestSHA256": "21c5d71a31be4b1e24baa064090bafb987617d18304901c09354034c26573737",
+      "summary": {
+        "id": "R02",
+        "seed": 20262227,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 41,
+        "floor": 36,
+        "peak": 68,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R03": {
+      "requestSHA256": "2066c0874bf3fd51e0703fcbafc0611c59dad867bc03abde31b26982e466a218",
+      "summary": {
+        "id": "R03",
+        "seed": 20263224,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 58,
+        "peak": 60,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R04": {
+      "requestSHA256": "1bb90c7861044624fe553ef3ee15c3d528620b11f3edad85fa3b84819779a83f",
+      "summary": {
+        "id": "R04",
+        "seed": 20264221,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 43,
+        "floor": 34,
+        "peak": 88,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R05": {
+      "requestSHA256": "b83856da139b36b3cac5a4e69d9765c37f5df3f1c408b4cfdbb892bac3352401",
+      "summary": {
+        "id": "R05",
+        "seed": 20265218,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 37,
+        "floor": 33,
+        "peak": 80,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R06": {
+      "requestSHA256": "a8fa7ffec53a4c85c935ac6c77f56f029ed1de463d7d58c3ba7b9c6694d6ac2a",
+      "summary": {
+        "id": "R06",
+        "seed": 20266215,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 69,
+        "peak": 102,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R07": {
+      "requestSHA256": "d1eee455f9a1277610244eee9d0c7032eaefb71c34150c964787b79076563f77",
+      "summary": {
+        "id": "R07",
+        "seed": 20267212,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 34,
+        "peak": 65,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R08": {
+      "requestSHA256": "5f4b60f0dd5a68fd5c2f73ee008bf0e8f0cabc57c81a721bdd9d9c9563abef43",
+      "summary": {
+        "id": "R08",
+        "seed": 20268209,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 57,
+        "floor": 41,
+        "peak": 105,
+        "balance": "yellow",
+        "strategy": "laff-footprint"
+      }
+    },
+    "R09": {
+      "requestSHA256": "00d0ded27b63efdc64a5d8c7957ea396c41226c4d7e9946345700e79f08aa5f6",
+      "summary": {
+        "id": "R09",
+        "seed": 20269206,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 72,
+        "floor": 70,
+        "peak": 63,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R10": {
+      "requestSHA256": "ce7b64d1e30e33334f89fff3301c5f15d9b7b64c79bd116ca659daed980e1539",
+      "summary": {
+        "id": "R10",
+        "seed": 20270203,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 32,
+        "peak": 159,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R11": {
+      "requestSHA256": "e574076bd1b7c1ce7f34f4cc1bbf4f55ecada39fbbcc58a5dc5b7a63a133e8b0",
+      "summary": {
+        "id": "R11",
+        "seed": 20271200,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 47,
+        "floor": 42,
+        "peak": 66,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R12": {
+      "requestSHA256": "74ff4700843da013bc0ac25cab2adeb45eaffc4b03992e2ccb42e3ff4ebf9fdb",
+      "summary": {
+        "id": "R12",
+        "seed": 20272197,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 67,
+        "peak": 126,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R13": {
+      "requestSHA256": "59ae034dc0039529b3454581a7a2788c082de850f78319c636757efaedbb6856",
+      "summary": {
+        "id": "R13",
+        "seed": 20273194,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 30,
+        "peak": 62,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R14": {
+      "requestSHA256": "4ac3c62f68b5f4aa41e9ea60def1deec710438c1c5027324184472be4d238f0d",
+      "summary": {
+        "id": "R14",
+        "seed": 20274191,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 31,
+        "peak": 57,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R15": {
+      "requestSHA256": "a5ff83a5a4fb981aff019275926b86280c730488a834aeeb4a9d82a60d988977",
+      "summary": {
+        "id": "R15",
+        "seed": 20275188,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 120,
+        "floor": 98,
+        "peak": 90,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R16": {
+      "requestSHA256": "3ff44a30060df859cc2feb96340e31416fd93294c83d642c18987372b86bcec5",
+      "summary": {
+        "id": "R16",
+        "seed": 20276185,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 28,
+        "floor": 28,
+        "peak": 52,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R17": {
+      "requestSHA256": "817f8ebc333460f6251ea014b0cc22c826cd3f43539f8b379d8fbb6ba02339b8",
+      "summary": {
+        "id": "R17",
+        "seed": 20277182,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 46,
+        "floor": 34,
+        "peak": 116,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    "R18": {
+      "requestSHA256": "cb3edd604117a433e7967c13e5d10c7f2e4f95fe20c87e4faa128ec6416ae150",
+      "summary": {
+        "id": "R18",
+        "seed": 20278179,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 61,
+        "floor": 61,
+        "peak": 51,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    }
+  }
+}

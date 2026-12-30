@@ -1,6 +1,23 @@
 # LogisticsPlus
 
-**2026-12-30 正式工作区**　从 [lp-current](lp-current/README.md) 开始构建和核验。数字孪生、装箱算法和 LP 助手在 [lp-current/frontend](lp-current/frontend) 中。下文和根目录 frontend、backend 保留早期工程的说明与代码。
+## 当前开发入口
+
+**LP 主系统只从 [lp-current](lp-current/README.md) 开始。** [前端](lp-current/frontend) · [后端](lp-current/backend-v3) · [装箱开发日志](lp-current/docs/packing/CHANGELOG.md) · [回归检查手册](lp-current/docs/packing/REVIEW.md)
+
+最近核验的生产版本为 `20261230-deck-v1`，运行源码基准为 `df412bc`。先按正式工作区说明安装依赖并构建，再从仓库根目录执行以下命令。
+
+~~~sh
+node lp-current/release/verify.mjs --backend
+node lp-current/frontend/scripts/check-packing-history.mjs --full
+node lp-current/frontend/scripts/replay-packing-archive.mjs
+~~~
+
+[历史工程说明](docs/PACKING_CHANGELOG.md) 包含隐藏旧目录及恢复查看方法。早期 frontend、backend、lp-identity-center 只用于历史追溯。请勿用根目录的旧构建命令发布 LP 主系统。
+
+---
+
+## 以下为历史工程资料
+
 
 LogisticsPlus 是面向货代团队的数字化运营平台，提供装箱规划、货物追踪和船期查询。装箱在浏览器 WebWorker 中计算，货物追踪由 Node.js 适配器提供，船期由 OceanScope 提供。Spring Boot 和 MySQL 管理员工账号、设备会话及后台运营。
 
