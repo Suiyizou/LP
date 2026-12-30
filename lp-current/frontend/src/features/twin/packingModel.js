@@ -53,6 +53,16 @@ export function placementAt(model,p,progress) {
   const lower=ease(Math.max(0,(q-0.9)/0.1));
   return {x:start+(enter-start)*slide+(p.x-enter)*travel,y:carry+(p.y-carry)*lower,z:p.entry+(p.z-p.entry)*side};
 }
+export function inspectDeck(model){
+  const {items,L,W}=model;
+  const byBase=items.slice().sort((a,b)=>a.y-b.y||a.index-b.index);
+  const levels=[...new Set(byBase.map(p=>Math.round(p.y*1e7)/1e7))];
+  const onFloor=byBase.filter(p=>p.y<1e-7);
+  const highest=items.reduce((a,b)=>b.y+b.h>a.y+a.h?b:a);
+  return {highest,peak:(highest.y+highest.h)*100,levels,byBase,
+    floor:onFloor.reduce((v,p)=>v+p.count,0),
+    coverage:onFloor.reduce((v,p)=>v+p.d*p.w,0)/(L*W)*100};
+}
 export function progressAt(model,step) {
   const n=model.playable ? Math.min(model.items.length,Math.max(0,Math.floor(step))) : model.items.length;
   const done=model.items.slice(0,n);

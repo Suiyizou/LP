@@ -1,0 +1,655 @@
+{
+  "report": [
+    {
+      "before": {
+        "id": "U1",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 40,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      },
+      "after": {
+        "id": "U1",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 40,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U2",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 32,
+        "peak": 125,
+        "balance": "yellow",
+        "strategy": "laff-footprint"
+      },
+      "after": {
+        "id": "U2",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 39,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U3",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 19,
+        "peak": 225,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "U3",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 38,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U4",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 14,
+        "peak": 235,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "U4",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U5",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 32,
+        "peak": 125,
+        "balance": "yellow",
+        "strategy": "laff-footprint"
+      },
+      "after": {
+        "id": "U5",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 39,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U6",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 17,
+        "peak": 225,
+        "balance": "yellow",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "U6",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "U7",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 13,
+        "peak": 235,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "U7",
+        "seed": null,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 50,
+        "floor": 37,
+        "peak": 82,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R01",
+        "seed": 20261230,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 22,
+        "peak": 125,
+        "balance": "green",
+        "strategy": "layer-row-fill"
+      },
+      "after": {
+        "id": "R01",
+        "seed": 20261230,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 31,
+        "peak": 66,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R02",
+        "seed": 20262227,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 41,
+        "floor": 16,
+        "peak": 236,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R02",
+        "seed": 20262227,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 41,
+        "floor": 36,
+        "peak": 68,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R03",
+        "seed": 20263224,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 17,
+        "peak": 231,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R03",
+        "seed": 20263224,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 58,
+        "peak": 60,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R04",
+        "seed": 20264221,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 43,
+        "floor": 16,
+        "peak": 228,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R04",
+        "seed": 20264221,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 43,
+        "floor": 34,
+        "peak": 88,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R05",
+        "seed": 20265218,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 37,
+        "floor": 31,
+        "peak": 98,
+        "balance": "green",
+        "strategy": "low-rows"
+      },
+      "after": {
+        "id": "R05",
+        "seed": 20265218,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 37,
+        "floor": 33,
+        "peak": 80,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R06",
+        "seed": 20266215,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 40,
+        "peak": 238,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R06",
+        "seed": 20266215,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 69,
+        "peak": 102,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R07",
+        "seed": 20267212,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 17,
+        "peak": 233,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R07",
+        "seed": 20267212,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 34,
+        "peak": 65,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R08",
+        "seed": 20268209,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 57,
+        "floor": 41,
+        "peak": 105,
+        "balance": "yellow",
+        "strategy": "laff-footprint"
+      },
+      "after": {
+        "id": "R08",
+        "seed": 20268209,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 57,
+        "floor": 41,
+        "peak": 105,
+        "balance": "yellow",
+        "strategy": "laff-footprint"
+      }
+    },
+    {
+      "before": {
+        "id": "R09",
+        "seed": 20269206,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 72,
+        "floor": 24,
+        "peak": 228,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R09",
+        "seed": 20269206,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 72,
+        "floor": 70,
+        "peak": 63,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R10",
+        "seed": 20270203,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 15,
+        "peak": 235,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R10",
+        "seed": 20270203,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 58,
+        "floor": 32,
+        "peak": 159,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R11",
+        "seed": 20271200,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 47,
+        "floor": 37,
+        "peak": 108,
+        "balance": "green",
+        "strategy": "low-rows"
+      },
+      "after": {
+        "id": "R11",
+        "seed": 20271200,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 47,
+        "floor": 42,
+        "peak": 66,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R12",
+        "seed": 20272197,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 42,
+        "peak": 234,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R12",
+        "seed": 20272197,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 96,
+        "floor": 67,
+        "peak": 126,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R13",
+        "seed": 20273194,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 30,
+        "peak": 83,
+        "balance": "green",
+        "strategy": "laff-footprint"
+      },
+      "after": {
+        "id": "R13",
+        "seed": 20273194,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 36,
+        "floor": 30,
+        "peak": 62,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R14",
+        "seed": 20274191,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 16,
+        "peak": 232,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R14",
+        "seed": 20274191,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 31,
+        "floor": 31,
+        "peak": 57,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R15",
+        "seed": 20275188,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 120,
+        "floor": 41,
+        "peak": 233,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R15",
+        "seed": 20275188,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 120,
+        "floor": 98,
+        "peak": 90,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R16",
+        "seed": 20276185,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 28,
+        "floor": 23,
+        "peak": 79,
+        "balance": "green",
+        "strategy": "layer-row-fill"
+      },
+      "after": {
+        "id": "R16",
+        "seed": 20276185,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 28,
+        "floor": 28,
+        "peak": 52,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R17",
+        "seed": 20277182,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 46,
+        "floor": 18,
+        "peak": 232,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R17",
+        "seed": 20277182,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 46,
+        "floor": 34,
+        "peak": 116,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    },
+    {
+      "before": {
+        "id": "R18",
+        "seed": 20278179,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 61,
+        "floor": 18,
+        "peak": 235,
+        "balance": "green",
+        "strategy": "mixed-stack"
+      },
+      "after": {
+        "id": "R18",
+        "seed": 20278179,
+        "boxes": 1,
+        "fit": "fit",
+        "status": "review",
+        "qty": 61,
+        "floor": 61,
+        "peak": 51,
+        "balance": "green",
+        "strategy": "low-rows"
+      }
+    }
+  ],
+  "snapshots": 56448
+}

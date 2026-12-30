@@ -1,4 +1,12 @@
 const labels = {
+ orbit:["轴测","Orbit"],above:["俯视","Top"],profile:["侧视","Side"],
+ inspection:["分层查看","Inspect layers"],fullDeck:["全部层","All layers"],below:["底面不高于","Base up to"],
+ locate:["定位货件","Locate piece"],anyPiece:["选择货件编号","Select a piece"],finalDeck:["最终排布","Final plan"],
+ onDeck:["落地件数","On floor"],peak:["最高堆叠","Top height"],deckRatio:["铺底率","Floor coverage"],
+ peakSpot:["定位最高件","Locate highest"],returnAll:["显示全部","Show all"],
+ footprint:["俯视定位图","Plan locator"],baseHeight:["底面高度","Base height"],previewStep:["回放此件","Replay piece"],
+ showPiece:["当前可见","Visible"],heightInfo:["按货件底面高度分层，只影响显示。","Filters by base height. Totals remain unchanged."],
+
  packing:["装箱数字孪生","Loading twin"], routes:["航线数字孪生","Shipment twin"], close:["返回工作台","Back to workspace"],
  loaded:["已放稳","Placed"], load:["本柜进度","Loading progress"], count:["整票已排件数","Planned pieces"], volume:["容积利用率","Volume used"],
  mass:["已装重量","Loaded weight"], space:["剩余容积","Free volume"], items:["货物清单","Cargo manifest"],

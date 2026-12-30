@@ -1,4 +1,5 @@
 import { fixedSeaWarnings, rankSmart } from "../utils/smartRecommendation.js";
+import { floorCandidates } from "./floorSearch.js";
 import { lowRows } from "./lowRows.js";
 import { rowSplits } from "./rowSplit.js";
 import { normalizeContainerHeightFields } from "../services/localData.js";
@@ -502,23 +503,49 @@ export function calculate(request = {}, options = {}) {
     });
     // A one-box upright layout with full support and a green physical
     // balance is a candidate before the height-oriented compact search.
-    let floorPlan = null;
-    if (fleet && isPrimaryCalculationContainer(container) && units.length === total.totalQuantity &&
+    let floorPlan = null, compareGeometry=false;
+    if (fleet && isPrimaryCalculationContainer(container) && fleet.units.length === total.totalQuantity &&
         total.totalRawVolumeM3 < 0.35 * volumeM3(runtimeContainer) &&
-        total.totalWeightKg <= runtimeContainer.payloadKg && units.length <= 160) {
-      const placed = lowRows(runtimeContainer, units, applyPlacement);
-      if (placed?.length === units.length && validateAllPlacements(runtimeContainer, placed) &&
-          validateWeightBalance(runtimeContainer, placed.flatMap(physicalLoad), true).severity === "green") {
-        const trial = fleet.materialize([{ c: runtimeContainer, placed, left: [], low: true }], false);
-        if (trial?.feasible && trial.complianceFeasible &&
-            ["ready", "review"].includes(trial.loadingStatus) && trial.packedBoxes[0].balanceValidation.severity === "green")
-          floorPlan = trial;
+        total.totalWeightKg <= runtimeContainer.payloadKg && fleet.units.length <= 160) {
+      // Start from physical input units. Grouping into solver blocks is an
+      // acceleration for the legacy path, not a restriction on floor plans.
+      const pieces=fleet.units;
+      const mirrored=lowRows(runtimeContainer,pieces,applyPlacement);
+      const candidates=[mirrored,...floorCandidates(runtimeContainer,pieces,applyPlacement)];
+      // Trial placements cannot bypass geometry, mass or access validation.
+      // Keep the original mirrored solution when it is at least as low and
+      // supports as many floor pieces. Compare actual (not inflated) loads.
+      let bestCost=Infinity;
+      for(const placed of candidates) {
+        if(!placed || placed.length!==pieces.length)continue;
+        const loads=placed.flatMap(physicalLoad);
+        const balance=validateWeightBalance(runtimeContainer,loads,true);
+        if(balance.severity!=="green")continue;
+        const peak=Math.max(...loads.map(p=>p.z+p.heightCm));
+        const floor=loads.filter(p=>p.z<=EPS);
+        const area=floor.reduce((a,p)=>a+p.lengthCm*p.widthCm,0);
+        const cost=1.15*peak/runtimeContainer.heightCm+
+          .72*(1-floor.length/loads.length)+.46*(1-area/(runtimeContainer.lengthCm*runtimeContainer.widthCm))+
+          .3*balance.center.zCm/runtimeContainer.heightCm+
+          .01*(Math.abs(balance.loads.frontPercent-50)+Math.abs(balance.loads.leftPercent-50));
+        if(!Number.isFinite(cost)||cost>=bestCost-EPS||!validateAllPlacements(runtimeContainer,placed))continue;
+        const trial=fleet.materialize([{c:runtimeContainer,placed,left:[],low:true}],false);
+        if(trial?.feasible && trial.complianceFeasible &&
+           ["ready","review"].includes(trial.loadingStatus) && trial.packedBoxes[0].balanceValidation.severity==="green"){
+          floorPlan=trial;
+          bestCost=cost;
+          // A partial deck that still needs high stacks warrants comparison
+          // with the general search (including supported mixed footprints).
+          compareGeometry=peak>1.5*Math.max(...loads.map(p=>p.heightCm))+EPS &&
+            floor.length<loads.length*.8;
+        }
       }
     }
     // Without approach measurements every candidate requires review. Otherwise
     // keep the original search eligible to provide a fully verified route.
     const compareAccess = floorPlan?.loadingStatus === "review" && request.accessSettings?.approachCm != null;
-    const stacked = (compareAccess ? null : floorPlan) || fleet?.single(runtimeContainer);
+    const compareOther=compareAccess || compareGeometry;
+    const stacked = (compareOther ? null : floorPlan) || fleet?.single(runtimeContainer);
     // A proven minimum number for this equipment can skip the expensive
     // grouped search. Include only unavoidable clearance in the lower bound.
     const minVolume = fleet?.metrics.minimumVolume;
@@ -529,12 +556,25 @@ export function calculate(request = {}, options = {}) {
       return long>=3*mid && mid>=3*short;
     });
     const exactCount = stacked?.feasible && total.totalQuantity > 60 && stacked.boxes === minimum && !longPanels;
-    const legacy = ((floorPlan && !compareAccess) || exactCount) ? null : groupedAlternative(runtimeContainer, units, total, utilization, globalGapCm, request, stacked);
+    const legacy = ((floorPlan && !compareOther) || exactCount) ? null : groupedAlternative(runtimeContainer, units, total, utilization, globalGapCm, request, stacked);
     if (fleet && legacy) fleet.audit(legacy);
     else if (extraAccess && legacy) checkShipmentAccess(legacy, extraAccess);
     if (legacy) starting.push(legacy);
     const ready = compareAccess && [stacked, legacy].find(e => e?.feasible && e.complianceFeasible && e.loadingStatus === "ready" && e.boxes === 1);
-    const evaluation = ready || floorPlan || preferFleet(stacked, legacy);
+    const baseline=preferFleet(stacked,legacy);
+    if(compareGeometry && !ready && baseline?.feasible && baseline.complianceFeasible && baseline.boxes===1 &&
+       (baseline.loadingStatus==="ready" || baseline.loadingStatus===floorPlan.loadingStatus)) {
+      const previous=baseline.packedBoxes[0], proposal=floorPlan.packedBoxes[0];
+      const deck=b=>b.placed.filter(p=>p.physicalZCm<=EPS).length;
+      const peak=b=>Math.max(...b.placed.map(p=>p.physicalZCm+p.physicalHeightCm));
+      // Retain the established feasible plan when it Pareto-dominates the
+      // new one on deck count and height. Never replace a verified route
+      // with one that needs manual review.
+      if(baseline.loadingStatus==="ready" && floorPlan.loadingStatus!=="ready" ||
+          deck(previous)>=deck(proposal) && peak(previous)<=peak(proposal) &&
+          (deck(previous)>deck(proposal) || peak(previous)<peak(proposal)))floorPlan=null;
+    }
+    const evaluation = ready || floorPlan || baseline;
     evaluation.container = { ...container };
     evaluation.searchMode = request.searchMode === "fast" ? "fast" : "standard";
     evaluation.resumeFingerprint = packingResumeFingerprint(rawContainersById.get(String(container.id)) || container, request);

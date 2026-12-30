@@ -4,7 +4,7 @@ import { Muxer, ArrayBufferTarget } from "./vendor/webm-muxer.mjs";
 import { currentLocale } from "../../i18n";
 import { accessMessage, placementRef } from "../../i18n/loadingAccessText.js";
 import { twinText } from "../../i18n/twin.js";
-import { buildBox, progressAt } from "./packingModel.js";
+import { buildBox, progressAt, inspectDeck } from "./packingModel.js";
 import { createStage } from "./stage.js";
 import TwinShell from "./TwinShell.vue";
 const props=defineProps(["box","container","access","evaluation","stale","busy"]);
@@ -42,6 +42,31 @@ function save(){
 const canRecord=typeof VideoEncoder!=="undefined" && typeof VideoFrame!=="undefined";
 const fps=30;
 let stage,raf,last,rec,video;
+const view=ref("orbit"),level=ref(-1);
+const deck=computed(()=>model.value&&inspectDeck(model.value));
+const cut=computed(()=>level.value<0?Infinity:deck.value.levels[level.value]);
+const visible=computed(()=>deck.value.byBase.filter(p=>p.y<=cut.value+1e-7));
+function setView(k){view.value=k;stage?.changeView(k)}
+function resetView(){setView("orbit");setLevel(-1)}
+function setLevel(index){
+  level.value=index;stage?.slice(cut.value);
+  picked.value=null;stage?.clear();
+  if(index>=0){playing.value=false;step.value=model.value.items.length}
+}
+function locate(p){
+  if(recording.value)return;
+  setLevel(-1);playing.value=false;step.value=model.value.items.length;
+  if(p){picked.value=p;stage?.select(p)}
+}
+function nextGroup(g){
+  const matches=model.value.items.filter(i=>i.cid===g.id);
+  locate(matches[(matches.indexOf(picked.value)+1)%matches.length]);
+}
+function replayPiece(){
+  if(!picked.value?.order)return;
+  seek(picked.value.order-1);playing.value=true;
+}
+
 function capture() {
   if(!video)return;
   const {width:w,height:h}=video.canvas;
@@ -60,10 +85,12 @@ function capture() {
   video.fillStyle="#30caff";video.fillRect(0,h-62,w*progress.value.n/model.value.items.length,4);
 }
 function seek(n){
+  setLevel(-1);
   playing.value=false;step.value=Math.max(0,Math.min(n,model.value.items.length));
   picked.value=null;stage?.clear();
 }
 function toggle(){
+  if(!playing.value)setLevel(-1);
   if(step.value>=model.value.items.length)seek(0);
   playing.value=!playing.value;
 }
@@ -98,7 +125,7 @@ function tick(time){
 async function finish(cancel=false){
   const job=rec;
   if(!job)return;
-  recording.value=false;playing.value=false;rec=null;video=null;
+  recording.value=false;playing.value=false;rec=null;video=null;stage?.lock(false);
   try{
     if(cancel)return;
     saving.value=true;
@@ -117,7 +144,7 @@ function record(){
   if(saving.value)return;
   discard();
   try{
-    err.value="";seek(0);
+    err.value="";seek(0);setView("orbit");
     const surface=document.createElement("canvas");
     const width=surface.width=1920,height=surface.height=1080;
     video=surface.getContext("2d",{alpha:false,willReadFrequently:true});
@@ -127,12 +154,12 @@ function record(){
       error:()=>{job.failed=true;if(rec===job){err.value="recordingFailed";void finish(true)}}});
     rec=job;
     job.encoder.configure({codec:"vp8",hardwareAcceleration:"prefer-software",latencyMode:"realtime",width,height,framerate:fps,bitrate:6500000});
-    playing.value=true;recording.value=true;
+    playing.value=true;recording.value=true;stage?.lock(true);
   }catch{void finish(true);video=null;err.value="recordingFailed"}
 }
 function cleanup(){epoch++;discard();saving.value=false;cancelAnimationFrame(raf);finish(true);stage?.dispose();stage=null;playing.value=false}
 watch([canvas,model],([node,m])=>{
-  cleanup();
+  cleanup();level.value=-1;view.value="orbit";
   if(!node || !m)return;
   err.value="";last=0;picked.value=null;step.value=m.items.length;
   try{
@@ -151,7 +178,7 @@ onBeforeUnmount(cleanup);
   </select>
   <button v-if="download" @click="save" data-save class="on">↓ {{tx('saveClip')}}</button>
   <button v-if="canRecord && model?.playable" @click="record" :disabled="saving" data-record class="danger">● {{tx(saving?'encoding':recording?'stop':'record')}}</button>
-  <button @click="stage?.reset()">{{tx('reset')}}</button>
+  <button :disabled="recording" @click="resetView">{{tx('reset')}}</button>
  </template>
  <p v-if="!model" class="tw-message">{{tx('invalid')}}</p>
  <div v-else class="tw-shell" data-qa="packing-twin">
@@ -167,20 +194,39 @@ onBeforeUnmount(cleanup);
     <div class="tw-line">{{tx("count")}}<b data-total>{{model.total}}</b></div>
     <small v-if="evaluation.estimatedBoxes || evaluation.validPartial">{{tx('partial')}}</small>
    </div>
+   <div class="tw-card deck-figures">
+    <h2>{{tx('finalDeck')}}</h2>
+    <div class="tw-line">{{tx('onDeck')}}<b data-floor>{{deck.floor}} / {{model.count}}</b></div>
+    <div class="tw-line">{{tx('deckRatio')}}<b>{{num(deck.coverage,1)}}%</b></div>
+    <div class="tw-line">{{tx('peak')}}<b data-peak>{{num(deck.peak,2)}} cm</b></div>
+    <button :disabled="recording" class="deck-pin" data-peak-pin @click="locate(deck.highest)">⌖　{{tx('peakSpot')}}</button>
+   </div>
    <div class="tw-card grow">
     <h2>{{tx("items")}}</h2>
-    <div v-for="g in model.groups" :key="g.id" class="tw-row">
+    <button v-for="g in model.groups" :key="g.id" :disabled="recording" :title="tx('locate')" @click="nextGroup(g)" :class="['tw-row','deck-group',{on:picked?.cid===g.id}]">
      <b><i class="tw-dot" :style="{background:g.color}"></i>{{g.name}}</b>
      <small>{{g.qty}} × {{num(g.kg/g.qty,2)}} kg</small>
      <div class="tw-bar" style="margin:8px 0 0"><i :style="{width:pct(g.qty,model.count)+'%',background:g.color}"/></div>
-    </div>
+    </button>
    </div>
   </aside>
   <div class="tw-view">
     <canvas ref="canvas" :key="box.index" :aria-label="tx('packing')"></canvas>
-    <div class="tw-focus">
-     <span class="tw-tag">{{tx(model.max?'doorMax':'doorMin')}}</span>
-     <span v-for="g in model.groups" :key="g.id" class="tw-tag"><i class="tw-dot" :style="{background:g.color}"/>{{g.name}} × {{g.qty}}</span>
+    <div class="deck-tools">
+      <div class="tw-line">
+        <div class="tw-controls deck-views">
+         <button v-for="id in ['orbit','above','profile']" :key="id" :data-view="id" :class="{on:view===id}" :disabled="recording" :aria-pressed="view===id" @click="setView(id)">{{tx(id)}}</button>
+        </div>
+        <span class="tw-tag">{{tx(model.max?'doorMax':'doorMin')}}</span>
+      </div>
+      <div class="tw-controls">
+        <select data-layer :aria-label="tx('inspection')" :disabled="recording" :value="level" :title="tx('heightInfo')" @change="setLevel(Number($event.target.value))">
+         <option value="-1">{{tx("inspection")}} · {{tx("fullDeck")}}</option>
+         <option v-for="(y,i) in deck.levels" :key="i" :value="i">{{tx('below')}} {{num(y*100,2)}} cm</option>
+        </select>
+        <span class="ice" v-if="level>=0">{{tx('showPiece')}} {{visible.reduce((s,p)=>s+p.count,0)}} / {{model.count}}</span>
+        <button v-if="picked||level>=0" @click="locate(null)">{{tx('returnAll')}}</button>
+      </div>
     </div>
     <div class="tw-hud">
      <p v-if="err" class="danger">{{tx(err)}}</p>
@@ -199,12 +245,27 @@ onBeforeUnmount(cleanup);
     </div>
   </div>
   <aside class="tw-panel">
+   <div class="tw-card deck-locator">
+    <h2>{{tx('footprint')}}</h2>
+    <svg :viewBox="'0 0 '+model.L*100+' '+model.W*100" :aria-label="tx('locate')" :class="{locked:recording}">
+      <rect v-for="p in visible" :key="p.index" :x="p.x*100" :y="(p.z+model.W/2)*100" :width="p.w*100" :height="p.d*100"
+       :fill="picked?.index===p.index?'#ffc067':p.color" :opacity="picked&&picked.index!==p.index ? 0.46 : 1"
+       stroke="#0a213a" stroke-width="1.5" @click="locate(p)"><title>{{placementRef(p.index)}} · {{p.name}}</title></rect>
+      <rect v-if="picked" :x="picked.x*100" :y="(picked.z+model.W/2)*100" :width="picked.w*100" :height="picked.d*100" stroke="#ffbb51" stroke-width="4" fill="none" pointer-events="none"/>
+    </svg>
+    <select data-locate :disabled="recording" :aria-label="tx('locate')" :value="picked?.index??-1" @change="locate(model.items.find(p=>p.index===Number($event.target.value)))">
+     <option value="-1">{{tx('anyPiece')}}</option>
+     <option v-for="p in model.items" :key="p.index" :value="p.index">{{placementRef(p.index)}} · {{p.name}}</option>
+    </select>
+   </div>
    <div class="tw-card"><h2>{{tx(picked?'picked':'step')}}</h2>
     <template v-if="focus">
      <b class="ice">{{placementRef(focus.index)}} · {{focus.name}}</b>
      <small>{{focus.order ? ' · #'+focus.order:''}}</small>
      <div>{{[focus.w,focus.d,focus.h].map(v=>num(v*100)).join(" × ")}} cm · {{num(focus.wt,2)}} kg</div>
-     <small>{{tx('distance')}} {{num(focus.doorDistance*100)}} cm</small>
+     <small v-if="Number.isFinite(focus.doorDistance)">{{tx('distance')}} {{num(focus.doorDistance*100)}} cm · </small>
+     <small>{{tx('baseHeight')}} {{num(focus.y*100)}} cm</small>
+     <button v-if="picked?.order && model.playable && !recording" data-replay-piece @click="replayPiece">{{tx('previewStep')}} ›</button>
      <div class="tw-focus"><span v-for="flag in ['noRotate','keepUpright','nonStack'].filter(k=>focus[k])" :key="flag" class="tw-tag">{{tx(flag==='keepUpright'?'upright':flag)}}</span></div>
     </template>
     <small v-else>{{tx('inspect')}}</small>

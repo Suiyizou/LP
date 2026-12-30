@@ -61,3 +61,33 @@ body:has(.lp-twin[open]){overflow:hidden}
 .lp-twin .tw-hud{padding:8px}
 .lp-twin :is(button,select,.tw-tag){font-size:12px;padding:6px 9px}
 }
+
+.lp-twin [data-qa=packing-twin] .tw-card{padding:14px 16px;border-radius:11px}
+.lp-twin [data-qa=packing-twin] .tw-line{margin-block:6px}
+.lp-twin .deck-tools{align-self:stretch;position:relative;pointer-events:none}
+.lp-twin .deck-tools :is(button,select){pointer-events:auto}
+.lp-twin .deck-tools .deck-views{background:#051326dc;padding:3px;border-radius:9px;border:1px solid #205580;gap:3px}
+.lp-twin .deck-views button{border-radius:6px;border-color:transparent;padding-inline:16px;background:none}
+.lp-twin .deck-views button.on{background:linear-gradient(#1860a1,#153e75)}
+.lp-twin .deck-tools select,.lp-twin .deck-locator select{background:#081e37d9;border-radius:7px}
+.lp-twin .deck-tools select{max-width:min(100%,235px)}
+.lp-twin .deck-locator svg{width:100%;margin:0 auto 10px;display:block;max-height:116px;border:1px solid #4484b8;background:#051123}
+.lp-twin .deck-locator svg rect{cursor:crosshair}
+.lp-twin .deck-locator svg.locked{pointer-events:none}
+.lp-twin .deck-locator rect:hover{fill:#fff}
+.lp-twin .deck-locator select,.lp-twin .deck-pin{width:100%;text-overflow:ellipsis}
+.lp-twin .deck-figures b{color:#8fefda;font-size:16px}
+.lp-twin .deck-figures .tw-line{color:#9cbedc;font-size:13px}
+.lp-twin button.deck-pin{margin-top:5px;border-radius:6px;color:#92dfff;background:#0a2c4b}
+.lp-twin button.deck-group{padding:10px 12px;border-radius:8px}
+.lp-twin button.deck-group b{display:block;color:#e5f3ff}
+.lp-twin .deck-group .tw-bar{height:4px}
+.lp-twin button[data-replay-piece]{margin:6px 0;font-size:12px}
+.lp-twin [data-qa=packing-twin] .tw-hud{background:linear-gradient(130deg,#071c36ee,#06172df5);backdrop-filter:blur(8px)}
+@media(max-width:1080px) and (min-width:761px){
+ .lp-twin [data-qa=packing-twin] .tw-panel:first-child{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ .lp-twin .deck-views button{padding:6px 10px}
+ .lp-twin [data-qa=packing-twin] .tw-view{min-height:540px}
+}

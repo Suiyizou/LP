@@ -1,4 +1,4 @@
-# LP 正式工作区 · 20261230-twin-v1
+# LP 正式工作区 · 20261230-deck-v1
 
 这份源码对应 2026 年 12 月 30 日上线的业务工作区。仓库根目录的同名工程保留历史版本。请从本目录开始。
 
@@ -28,7 +28,7 @@ Set-Location ..
 node release/verify.mjs --assemble
 ~~~
 
-校验器先检查源码、锁文件及 PDF.js 资源，再比对 Vite 入口和生产入口。线上保留了先前的船期页面，构建后需按清单叠加 release/overlay 的三个文件。--assemble 仅在本地新建 output/20261230-twin-v1，不覆盖已有输出。不加参数只读校验。更新源码后旧清单会报差异，应对照下一次实际发布重新生成。
+校验器先检查源码、锁文件及 PDF.js 资源，再比对 Vite 入口和生产入口。线上保留了先前的船期页面，构建后需按清单叠加 release/overlay 的三个文件。--assemble 仅在本地新建 output/20261230-deck-v1，不覆盖已有输出。不加参数只读校验。更新源码后旧清单会报差异，应对照下一次实际发布重新生成。
 
 ~~~powershell
 Set-Location backend-v3
@@ -50,4 +50,19 @@ npm run test:packing-migrated
 node scripts/check-packing-acceptance-matrix.mjs
 ~~~
 
-低层排布只适用于部分轻载干柜，单一货型、多组奇数、组合单元等情况会回到通用求解。使用其他方案时仍需检查实际摆放、门洞、承重与现场设备。航线动画按港口和时间估算进度，未接入 AIS。历史会话只保存在当前浏览器，恢复时重新取授权记录。
+## 轻载干柜与数字孪生
+
+在仓库根目录运行以下命令，使用同一个生成器对旧版和本版求解。旧版使用单独的工作树。脚本用固定种子生成 18 组混装清单，并增加 7 组数量变化的对照。每一对的柜型、间隙、门向和清单一致。脚本会在本地输出含坐标的完整结果。
+
+~~~powershell
+git worktree add --detach ../lp-floor-baseline de0cc7279ee479e74188167c17c458e5d43adc2e
+node lp-current/frontend/scripts/compare-floor-plans.mjs ../lp-floor-baseline/lp-current/frontend lp-current/output/before 5
+node lp-current/frontend/scripts/compare-floor-plans.mjs lp-current/frontend lp-current/output/after 5
+node lp-current/frontend/scripts/audit-floor-plans.mjs lp-current/output/before lp-current/output/after
+~~~
+
+[本次实算摘要](release/floor-audit.json) 中 floor 为直接落地的件数，peak 为最高点，单位为厘米。18 组随机清单共 994 件，落地件数由 464 增至 829，单柜最高点的算术平均值由 188.5 cm 降至 82.0 cm。R08 沿用原方案，偏载仍需复核。25 组共 1,344 件，按每件两个进箱方向各 21 个位置检查，共 56,448 次采样。采样不代表连续轨迹或真实装卸设备验证。
+
+普通干柜在货物净体积低于柜容 35% 时可尝试新增的低层排布。搜索范围为 4 到 160 件、至多 36 组，尝试不同列高、横排和配重组合，再验证实际坐标、支撑、偏载与进箱条件。高密度装载等仍使用原有求解路径。切换到智能推荐可能改变柜型，比对前应固定柜型。数字孪生按当前柜的实际摆放与装入顺序展示，可切换视角、分层、定位货件并回放。现场需复核门洞、承重、加固和设备条件。
+
+航线动画按港口和时间估算进度，未接入 AIS。历史会话只保存在当前浏览器，恢复时重新取授权记录。
