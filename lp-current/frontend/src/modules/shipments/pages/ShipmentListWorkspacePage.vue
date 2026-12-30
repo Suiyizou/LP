@@ -1,0 +1,1048 @@
+<template>
+  <section class="module-page" data-module="shipments">
+    <div class="list-page list-page-full shipment-workspace">
+      <div class="shipment-workspace-main">
+        <ShipmentListPage :workspace="pages.list" :t="t" />
+        <el-dialog
+          :model-value="batchBusinessFieldsDialogOpen"
+          @update:model-value="
+            (value) => {
+              if (!value) closeBatchBusinessFieldsEditor();
+            }
+          "
+          :before-close="
+            (done) => {
+              if (closeBatchBusinessFieldsEditor()) done();
+            }
+          "
+          :close-on-click-modal="!batchSavingBusinessFields"
+          :close-on-press-escape="!batchSavingBusinessFields"
+          :show-close="!batchSavingBusinessFields"
+          :title="t('customers.batchEditBusinessFieldsTitle')"
+          width="min(1080px, 94vw)"
+          append-to-body
+          class="batch-business-fields-dialog workspace-el-dialog business-comp-dialog"
+        >
+          <p class="batch-business-fields-hint">
+            {{ t("customers.batchEditBusinessFieldsHint") }}
+          </p>
+          <div class="batch-business-fields-grid batch-business-fields-grid--head">
+            <span>{{ t("customers.referenceNo") }}</span>
+            <span>{{ t("customers.jobNumber") }}</span>
+            <span>{{ t("customers.clientPoNumber") }}</span>
+            <span>{{ t("customers.clientNoName") }}</span>
+          </div>
+          <div class="batch-business-fields-rows">
+            <div
+              v-for="row in batchBusinessFieldRows"
+              :key="row.shipmentId"
+              class="batch-business-fields-grid"
+            >
+              <span class="batch-business-reference"
+                ><b>{{ row.referenceNo }}</b
+                ><small><CarrierBadge :carrier="row.carrier || ''" /></small
+              ></span>
+              <label class="batch-business-field">
+                <span>{{ t("customers.jobNumber") }}</span>
+                <el-input
+                  v-model="row.forwarderJobNumber"
+                  :disabled="batchSavingBusinessFields"
+                  :aria-label="t('customers.jobNumber')"
+                  clearable
+                />
+              </label>
+              <label class="batch-business-field">
+                <span>{{ t("customers.clientPoNumber") }}</span>
+                <el-input
+                  v-model="row.clientPoNumber"
+                  :disabled="batchSavingBusinessFields"
+                  :aria-label="t('customers.clientPoNumber')"
+                  clearable
+                />
+              </label>
+            </div>
+          </div>
+          <template #footer>
+            <el-button
+              @click="closeBatchBusinessFieldsEditor"
+              :disabled="batchSavingBusinessFields"
+              >{{ t("customers.cancel") }}</el-button
+            >
+            <el-button
+              type="primary"
+              @click="saveBatchBusinessFields"
+              :loading="batchSavingBusinessFields"
+            >
+              {{ t("customers.saveBatchBusinessFields") }}
+            </el-button>
+          </template>
+        </el-dialog>
+      </div>
+      <el-dialog
+        v-model="batchTrackDialogOpen"
+        :title="batchTrackDialogTitle"
+        width="min(1280px, 96vw)"
+        append-to-body
+        :destroy-on-close="false"
+        class="batch-track-task-dialog workspace-el-dialog business-comp-dialog"
+      >
+        <div class="batch-track-task-dialog-body">
+          <div class="batch-track-panel">
+            <div v-if="batchTrackRunning || batchTrackResults.length" class="batch-track-results">
+              <div class="batch-track-progress">
+                <div class="batch-track-progress-summary">
+                  <span role="status">{{
+                    t("customers.batchTrackProgress", batchTrackProgress)
+                  }}</span>
+                  <el-tag
+                    v-if="batchTrackProgress.startedAt"
+                    size="small"
+                    effect="plain"
+                    type="info"
+                    class="batch-track-timer"
+                  >
+                    {{
+                      t("customers.taskElapsed", {
+                        time: batchTrackElapsedText(batchTrackProgress)
+                      })
+                    }}
+                  </el-tag>
+                </div>
+                <el-progress
+                  :percentage="
+                    batchTrackProgress.total
+                      ? Math.round((batchTrackProgress.done / batchTrackProgress.total) * 100)
+                      : 0
+                  "
+                  :stroke-width="6"
+                />
+              </div>
+              <el-alert
+                v-if="batchTrackProgress.stopReason === 'CIRCUIT_BREAKER'"
+                type="error"
+                show-icon
+                :closable="false"
+                :title="
+                  t('customers.batchTrackCircuitOpened', {
+                    count: batchTrackProgress.circuitFailureCount,
+                    code: batchTrackProgress.circuitErrorCode,
+                    remaining: batchTrackProgress.pending
+                  })
+                "
+              />
+              <el-alert
+                v-else-if="batchTrackProgress.status === 'PAUSED'"
+                type="warning"
+                :closable="false"
+                :title="t('customers.batchTrackPaused')"
+              />
+              <el-alert
+                v-else-if="batchTrackProgress.nextAttemptAt"
+                type="warning"
+                :closable="false"
+                :title="
+                  t('customers.batchTrackRetryWait', {
+                    time: formatDateTime(batchTrackProgress.nextAttemptAt)
+                  })
+                "
+              />
+              <div v-if="batchTrackResults.length" class="batch-track-result-list">
+                <div class="batch-track-result-list-head">
+                  <span>{{
+                    batchTrackProblemsOnly
+                      ? t("customers.batchTrackProblemTasks", {
+                          count: batchTrackProblemResults.length
+                        })
+                      : t("customers.batchTrackAllTasks", {
+                          count: batchTrackResults.length
+                        })
+                  }}</span>
+                  <el-button
+                    v-if="batchTrackProblemResults.length"
+                    text
+                    size="small"
+                    type="danger"
+                    @click="batchTrackProblemsOnly = !batchTrackProblemsOnly"
+                    >{{
+                      batchTrackProblemsOnly
+                        ? t("customers.showAllTasks")
+                        : t("customers.showProblemTasks")
+                    }}</el-button
+                  >
+                </div>
+                <div
+                  v-for="r in visibleBatchTrackResults"
+                  :key="`${r.number}-${r.index}`"
+                  class="batch-track-result-row"
+                  :class="r.status"
+                >
+                  <span class="batch-track-result-meta">
+                    <span class="batch-track-result-index">{{ r.index }}</span>
+                    <b>{{ r.number }}</b>
+                    <CarrierBadge v-if="r.carrier" :carrier="r.carrier" />
+                    <el-tag v-if="r.errorCode" size="small" effect="plain" type="danger">{{
+                      r.errorCode
+                    }}</el-tag>
+                    <el-tag
+                      v-if="!r.manualOnly"
+                      size="small"
+                      effect="light"
+                      :type="batchStageTagType(batchMainStageStatus(r))"
+                    >
+                      {{ t("customers.mainQueryStage") }} ·
+                      {{ batchStageStatusLabel(batchMainStageStatus(r)) }}
+                    </el-tag>
+                    <el-tag v-if="r.attempts" size="small" effect="plain">{{
+                      t("customers.mainAttempts", { count: r.attempts })
+                    }}</el-tag>
+                    <el-tag v-if="r.proxyAttempts" size="small" effect="plain" type="warning">{{
+                      t("customers.proxyAttempts", { count: r.proxyAttempts })
+                    }}</el-tag>
+                    <el-tag
+                      v-if="r.mainSource"
+                      size="small"
+                      effect="plain"
+                      :type="r.mainCacheStale ? 'danger' : 'info'"
+                    >
+                      {{ t("customers.dataSource") }}: {{ r.mainSource }}
+                    </el-tag>
+                    <el-tag v-if="r.mainChannel" size="small" effect="plain" type="info">
+                      {{ t("customers.queryChannelUsed") }}: {{ r.mainChannel }}
+                    </el-tag>
+                    <el-tag v-if="r.proxyNode" size="small" effect="plain" type="warning">
+                      {{ t("customers.proxyNodeUsed") }}: {{ r.proxyNode }}
+                    </el-tag>
+                    <el-tag
+                      v-if="r.startedAt"
+                      size="small"
+                      effect="plain"
+                      type="info"
+                      class="batch-track-timer"
+                    >
+                      {{
+                        t("customers.itemElapsed", {
+                          time: batchTrackElapsedText(r)
+                        })
+                      }}
+                    </el-tag>
+                  </span>
+                  <small>{{ r.message }}</small>
+                  <details v-if="r.payload?.snapshot" class="tracking-query-result">
+                    <summary>{{ t("customers.trackingQueryResult") }}</summary>
+                    <dl>
+                      <div v-for="field in queryResultFields(r.payload.snapshot, t)" :key="field.key">
+                        <dt>{{ field.label }}</dt>
+                        <dd>{{ field.value }}</dd>
+                      </div>
+                    </dl>
+                    <small v-if="r.payload.snapshot.sourceDetails?.businessVerified === false">{{
+                      t("customers.trackingQueryUnverified")
+                    }}</small>
+                    <details
+                      v-for="group in queryResultGroups(r.payload.snapshot, t)"
+                      :key="group.key"
+                    >
+                      <summary>{{ group.label }} ({{ group.rows.length }})</summary>
+                      <dl v-for="(entry, index) in group.rows" :key="index">
+                        <div v-for="field in entry" :key="field.key">
+                          <dt>{{ field.key }}</dt>
+                          <dd>{{ field.value }}</dd>
+                        </div>
+                      </dl>
+                    </details>
+                  </details>
+                  <small v-if="r.mainFetchedAt" class="batch-track-snapshot-time">
+                    {{ t("customers.snapshotFetchedAt") }}:
+                    {{ formatDateTime(r.mainFetchedAt) }}
+                  </small>
+                  <small v-if="r.supplementalRetryPending" class="batch-track-retry-note">
+                    {{ t("customers.supplementalRetryScheduled") }}
+                  </small>
+                  <details
+                    v-if="batchDiagnosticText(r)"
+                    class="batch-track-error-details"
+                    :open="['failed', 'partial'].includes(r.status)"
+                  >
+                    <summary>{{ t("customers.fullErrorDetails") }}</summary>
+                    <pre>{{ batchDiagnosticText(r) }}</pre>
+                  </details>
+                  <div v-if="r.subtasks.length" class="batch-track-subtask-list">
+                    <span
+                      v-for="subtask in r.subtasks"
+                      :key="`${r.index}-${subtask.type}`"
+                      class="batch-track-subtask"
+                      :class="String(subtask.status || 'PENDING').toLowerCase()"
+                    >
+                      <i aria-hidden="true"></i>
+                      <b
+                        >{{ t("customers.childQueryStage") }} ·
+                        {{ batchSubtaskLabel(subtask.type) }}</b
+                      >
+                      <em>{{ batchStageStatusLabel(subtask.status) }}</em>
+                      <small v-if="subtask.proxyNode"
+                        >{{ t("customers.proxyNodeUsed") }}: {{ subtask.proxyNode }}</small
+                      >
+                      <small v-if="subtask.error">{{ subtask.error }}</small>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p class="batch-track-close-hint">{{ t("customers.batchTrackCloseHint") }}</p>
+            <div class="batch-track-actions">
+              <el-button
+                native-type="button"
+                @click="batchTrackDialogOpen = false"
+              >
+                {{ t("customers.close") }}
+              </el-button>
+              <el-button
+                v-if="batchTrackRunning"
+                type="danger"
+                :disabled="batchTrackCancelRequested || batchTrackProgress.status === 'STOPPING'"
+                @click="cancelBatchTrack"
+              >
+                {{ t("customers.batchTrackStop") }}
+              </el-button>
+            </div>
+          </div>
+        </div>
+      </el-dialog>
+    </div>
+  </section>
+</template>
+<script setup lang="ts">
+import { toRefs } from "vue";
+import { queryResultFields, queryResultGroups } from "../../../features/shipments/shipmentQueryResult.js";
+import CarrierBadge from "../../../components/brand/CarrierBadge.vue";
+import { useI18n } from "vue-i18n";
+import { useModulePages } from "../../moduleContext.js";
+import ShipmentListPage from "./ShipmentListPage.vue";
+const { t } = useI18n();
+const pages = useModulePages("shipments");
+const workspace = pages.listDialogs;
+const {
+  batchBusinessFieldRows,
+  batchBusinessFieldsDialogOpen,
+  batchSavingBusinessFields,
+  batchTrackCancelRequested,
+  batchTrackDialogOpen,
+  batchTrackDialogTitle,
+  batchTrackProblemResults,
+  batchTrackProblemsOnly,
+  batchTrackProgress,
+  batchTrackResults,
+  batchTrackRunning,
+  visibleBatchTrackResults
+} = toRefs(workspace.state);
+const actions = workspace.actions;
+const { cancelBatchTrack, saveBatchBusinessFields, closeBatchBusinessFieldsEditor } = actions;
+const {
+  batchDiagnosticText,
+  batchMainStageStatus,
+  batchStageStatusLabel,
+  batchStageTagType,
+  batchSubtaskLabel,
+  batchTrackElapsedText,
+  formatDateTime
+} = workspace.formatters;
+</script>
+<style scoped>
+.module-page {
+  min-width: 0;
+  width: 100%;
+}
+.is-page-switching :deep(.el-table__body-wrapper) {
+  opacity: 0.52;
+  transform: translateY(3px);
+}
+@keyframes shipment-updating-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.list-page {
+  max-width: none;
+  width: 100%;
+}
+.list-page-full {
+  max-width: none;
+  width: 100%;
+  padding: var(--workspace-content-padding);
+  box-sizing: border-box;
+}
+.list-page-full :deep(.el-table) {
+  width: 100% !important;
+}
+.list-page-full :deep(.el-table__body-wrapper),
+.list-page-full :deep(.el-table__header-wrapper) {
+  width: 100%;
+}
+.shipment-workspace {
+  display: flex;
+  gap: var(--workspace-gap);
+  min-height: 0;
+}
+.shipment-workspace-main {
+  flex: 1;
+  min-width: 0;
+}
+.batch-track-panel {
+  background: #fff;
+  border-radius: var(--radius-card);
+  border: 1px solid #e2e8f0;
+  padding: 20px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: visible;
+}
+.batch-track-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.batch-track-dropzone {
+  padding: 20px 12px;
+}
+.batch-track-results {
+  flex: 1;
+  min-height: 180px;
+  max-height: none;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-control);
+  padding: 12px;
+  background: var(--color-background);
+  display: flex;
+  flex-direction: column;
+}
+.batch-track-results:empty {
+  display: none;
+}
+.batch-track-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: #fff;
+}
+.batch-track-close-hint {
+  margin: 12px 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  text-align: right;
+}
+.batch-track-task-dialog-body {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  position: static;
+  top: auto;
+  overflow: visible;
+}
+:deep(.batch-track-task-dialog .el-dialog__body) {
+  max-height: calc(100vh - 150px);
+  padding: 16px 20px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:deep(.batch-track-task-dialog .el-dialog__header) {
+  margin-right: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.batch-track-excel-rule {
+  color: #6a8096;
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  max-width: 100%;
+  text-align: center;
+}
+.batch-track-preview {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #d7e3f2;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+}
+.batch-track-preview-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 10px;
+}
+.batch-track-preview-controls label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #40566f;
+  font-size: var(--text-caption);
+}
+.batch-track-preview-note {
+  margin: 0;
+  color: #526d89;
+  font-size: var(--text-caption);
+}
+.batch-track-preview-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  border: 1px solid #dce6f1;
+  border-radius: 0;
+  background: #fff;
+}
+.batch-track-preview-table {
+  min-width: 920px;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption);
+}
+.batch-track-preview-table th,
+.batch-track-preview-table td {
+  max-width: 180px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf2f7;
+  color: #43566b;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-track-preview-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-table-head);
+  color: var(--color-secondary);
+  font-weight: 500;
+}
+.batch-track-preview-table .selected {
+  background: #e5f1ff;
+  color: #0b63ce;
+}
+.batch-track-result-row.succeeded,
+.batch-track-result-row.manual {
+  background: var(--color-success-soft);
+}
+.batch-track-result-row.partial,
+.batch-track-result-row.failed {
+  background: var(--color-destructive-soft);
+}
+.batch-track-result-row.stopped {
+  background: var(--color-background);
+  color: var(--color-muted);
+}
+.batch-track-result-row.retry_wait {
+  background: var(--color-warning-soft);
+}
+@media (max-width: 900px) {
+  .batch-track-preview-controls {
+    grid-template-columns: 1fr;
+  }
+}
+.assignment-customer-row {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) auto;
+  align-items: end;
+  gap: 20px;
+  padding: 14px 16px;
+  border: 1px solid #d9e2ef;
+  border-radius: 0;
+  background: var(--color-background);
+}
+.assignment-customer-row > label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.assignment-customer-row .business-select {
+  width: 100%;
+}
+.standard-information-table :deep(.el-table__body-wrapper) {
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+@keyframes business-kpi-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+.business-select-value {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: #18324b;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.required-star {
+  color: #f56c6c;
+  font-style: normal;
+  margin-left: 2px;
+}
+.customer-access-primary {
+  min-height: 40px;
+  border: 1px solid #1a4f80;
+  border-radius: var(--radius-control);
+  color: #fff;
+  background: var(--color-primary);
+  box-shadow: none;
+  font-weight: 500;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.customer-access-primary:hover {
+  box-shadow: none;
+}
+.batch-business-fields-hint {
+  margin: 0 0 12px;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+.batch-business-fields-rows {
+  max-height: 58vh;
+  overflow: auto;
+}
+.batch-business-fields-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.8fr) repeat(3, minmax(180px, 1fr));
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-table);
+  line-height: 1.5;
+}
+.batch-business-fields-grid--head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: var(--workspace-row-height);
+  color: var(--color-secondary);
+  background: var(--color-table-head);
+  font-weight: 500;
+}
+.batch-business-field {
+  min-width: 0;
+}
+.batch-business-field > span {
+  display: none;
+}
+.batch-business-reference {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--color-primary);
+}
+.batch-business-reference b {
+  font-weight: 500;
+}
+.batch-business-reference b,
+.batch-business-reference small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-business-reference small {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+}
+.customer-excel-dropzone {
+  display: grid;
+  gap: 6px;
+  place-items: center;
+  padding: 28px 16px;
+  border: 2px dashed #c8d6e2;
+  border-radius: var(--radius-card);
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+}
+.customer-excel-dropzone:hover {
+  border-color: #5b8def;
+  background: #f5f9ff;
+}
+.customer-excel-dropzone.has-file {
+  border-color: #56b88d;
+  background: #f6fdf9;
+}
+.customer-excel-dropzone.is-dragover {
+  border-color: #5b8def;
+  background: var(--color-surface-subtle);
+  transform: scale(1.02);
+}
+.customer-excel-dropzone input {
+  display: none;
+}
+.customer-excel-dropzone b {
+  color: var(--color-foreground);
+  font-size: 13px;
+}
+.customer-excel-dropzone small {
+  color: #889aaf;
+  font-size: var(--text-caption);
+}
+.customer-excel-dropzone button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid #cfdeec;
+  border-radius: var(--radius-card);
+  color: #3a5572;
+  background: #fff;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+@keyframes operations-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes operations-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes customer-batch-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes customer-rule-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+:deep(.business-select) {
+  width: 100%;
+}
+.batch-track-form {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0 18px;
+}
+.batch-track-results {
+  margin: 16px 0;
+  padding: 12px 14px;
+  background: var(--color-sheet);
+  border: 0;
+  border-radius: var(--radius-control);
+}
+.batch-track-progress {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  font-size: var(--text-caption);
+  color: #3b5170;
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.batch-track-progress-summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.batch-track-result-list {
+  max-height: none;
+  overflow-y: visible;
+  display: grid;
+  gap: 6px;
+}
+.batch-track-result-list-head {
+  position: sticky;
+  top: 72px;
+  z-index: 1;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  color: var(--color-secondary);
+  background: var(--color-table-head);
+  font-size: var(--text-table);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.batch-track-result-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-table);
+  background: var(--color-surface);
+}
+.batch-track-result-row.success b {
+  font-family: var(--font-ui);
+  color: var(--color-primary);
+  font-weight: 500;
+}
+.batch-track-result-row.success {
+}
+.batch-track-result-row.failed {
+  background: var(--color-destructive-soft);
+}
+.batch-track-result-row.empty {
+  background: var(--color-warning-soft);
+}
+.batch-track-result-row.cancelled {
+  background: var(--color-background);
+}
+.batch-track-result-row.pending {
+  opacity: 0.8;
+}
+.batch-track-result-row.running {
+  background: var(--color-accent-soft);
+}
+.batch-track-result-row small {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+.batch-track-snapshot-time,
+.batch-track-retry-note {
+  color: #475569 !important;
+  font-variant-numeric: tabular-nums;
+}
+.batch-track-retry-note {
+  color: #9a5b00 !important;
+  font-weight: 500;
+}
+.batch-track-error-details {
+  margin-top: 3px;
+  border: 1px solid #fecdd3;
+  border-radius: var(--radius-control);
+  background: #fff8f9;
+}
+.batch-track-error-details summary {
+  padding: 6px 8px;
+  cursor: pointer;
+  color: #9f1239;
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+.batch-track-error-details pre {
+  max-height: 180px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border-top: 1px solid #fecdd3;
+  color: #7f1d1d;
+  font:
+    11px/1.55 "SFMono-Regular",
+    "Menlo",
+    "Consolas",
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.batch-track-subtask-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding-left: 32px;
+}
+.batch-track-subtask {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid #d9e2ec;
+  border-radius: var(--radius-control);
+  color: #5f7187;
+  background: var(--color-background);
+}
+.batch-track-subtask i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-control);
+  background: #94a3b8;
+}
+.batch-track-subtask b {
+  overflow: hidden;
+  color: #40566f;
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-track-subtask em {
+  color: inherit;
+  font-size: var(--text-caption);
+  font-style: normal;
+  font-weight: 500;
+}
+.batch-track-subtask small {
+  grid-column: 2 / -1;
+  color: #9f3340 !important;
+}
+.batch-track-subtask.running {
+  border-color: #bfdbfe;
+  color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+.batch-track-subtask.running i {
+  background: #3b82f6;
+  animation: batch-subtask-pulse 1s ease-in-out infinite;
+}
+.batch-track-subtask.succeeded {
+  border-color: #bbf7d0;
+  color: #15803d;
+  background: #f0fdf4;
+}
+.batch-track-subtask.succeeded i {
+  background: #22c55e;
+}
+.batch-track-subtask.failed {
+  border-color: #fecdd3;
+  color: #be123c;
+  background: #fff1f2;
+}
+.batch-track-subtask.failed i {
+  background: #ef4444;
+}
+@keyframes batch-subtask-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+.batch-track-timer {
+  font-variant-numeric: tabular-nums;
+}
+.batch-track-result-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.batch-track-result-index {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  color: #475569;
+  background: #e2e8f0;
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+.batch-track-result-meta b {
+  font-family: var(--font-ui);
+  color: var(--color-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-track-task-dialog-body .batch-track-panel {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.batch-track-task-dialog-body .assignment-customer-row {
+  grid-template-columns: minmax(320px, 1.4fr) minmax(220px, 0.7fr) minmax(190px, auto);
+}
+.batch-track-task-dialog-body .batch-track-form {
+  margin-top: 0;
+}
+.batch-track-task-dialog-body .batch-track-results {
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+}
+.batch-track-task-dialog-body .batch-track-actions {
+  margin: 0;
+  padding: 14px 0 0;
+  box-shadow: none;
+}
+@media (max-width: 900px) {
+  .batch-business-fields-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px 0;
+  }
+  .batch-business-fields-grid--head {
+    display: none;
+  }
+  .batch-business-field > span {
+    display: block;
+    margin-bottom: 5px;
+    color: #526b83;
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+  .assignment-customer-row,
+  .batch-track-task-dialog-body .assignment-customer-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+}
+@media (max-width: 760px) {
+  .batch-track-subtask-list {
+    grid-template-columns: 1fr;
+  }
+  .batch-track-progress-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+.tracking-query-result dl > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 0;
+}
+.tracking-query-result dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tracking-query-result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>
+
+<style scoped src="../../../components/workspace/workspacePageStyles.css"></style>
+
+<style scoped src="../../../components/workspace/workspaceElementDialog.css"></style>

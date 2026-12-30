@@ -1,0 +1,16 @@
+{
+  "name": "logisticspluscn",
+  "short_name": "logisticspluscn",
+  "description": "logisticspluscn cargo tracking, load planning and operations workspace.",
+  "icons": [
+    {
+      "src": "/brand/logistics-plus.png",
+      "sizes": "2872x679",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "theme_color": "#ffffff",
+  "background_color": "#f6f7fa",
+  "display": "standalone"
+}

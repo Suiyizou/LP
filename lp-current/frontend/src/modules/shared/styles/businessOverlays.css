@@ -1,0 +1,91 @@
+/* Only the business-owned dialogs and their teleported select menus opt in. */
+.business-comp-dialog {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  padding: var(--dialog-padding);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-foreground);
+  background: white;
+}
+.business-comp-dialog :is(h2, .el-dialog__title) {
+  margin-top: 0;
+  font-size: var(--text-section-title);
+  line-height: 1.4;
+  color: var(--color-primary);
+  font-weight: var(--weight-heading);
+}
+.business-comp-dialog > p {
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+.business-comp-dialog :is(label, .el-form-item__label) {
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+.business-comp-dialog
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input):not(.el-input__inner),
+    .el-input__wrapper,
+    .el-select__wrapper
+  ) {
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+}
+.business-comp-dialog :is(small, .customer-field-rule, .customer-code-kicker) {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.business-comp-dialog :is(.el-button, .customer-dialog-actions button) {
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  box-shadow: none;
+}
+.business-comp-dialog .el-table th.el-table__cell {
+  height: var(--workspace-row-height);
+  font-size: 13px;
+}
+.business-comp-dialog .el-table td.el-table__cell {
+  height: var(--workspace-row-height);
+  font-size: var(--text-body);
+}
+.business-comp-select.el-popper {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: white;
+  box-shadow: var(--shadow-overlay);
+}
+.business-comp-select .el-select-dropdown__item {
+  min-height: var(--control-height);
+  height: auto;
+  padding-block: 6px;
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+.business-comp-select .el-select-dropdown__item.is-selected {
+  background: #e8f2fa;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.business-comp-select .el-select-dropdown__item.is-hovering {
+  background: #f1f6fa;
+}
+.shipment-row-menu .el-dropdown-menu__item {
+  min-height: var(--control-height);
+  padding: 6px 12px;
+  font-size: var(--text-body);
+}
+.shipment-row-menu .shipment-row-menu-danger:not(.is-disabled) {
+  color: var(--color-destructive);
+}
+@media (max-width: 760px) {
+  .business-comp-dialog {
+    padding: var(--dialog-padding);
+    max-width: calc(100vw - 24px);
+  }
+  .business-comp-dialog :is(h2, .el-dialog__title) {
+    font-size: var(--text-section-title);
+  }
+}

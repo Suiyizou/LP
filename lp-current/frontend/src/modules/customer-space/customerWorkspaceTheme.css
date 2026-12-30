@@ -1,0 +1,179 @@
+/* Match the LP staff workspace without applying staff routes to customer accounts. */
+#app .customer-surface.is-authenticated {
+  color: var(--color-foreground);
+  background: var(--color-background);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-rows: var(--workspace-header-height) minmax(0, 1fr);
+}
+#app .customer-surface.is-authenticated > header {
+  background: var(--color-surface);
+  height: var(--workspace-header-height);
+  min-height: var(--workspace-header-height);
+  padding: 0 var(--workspace-content-padding);
+  border-bottom: 1px solid var(--color-border);
+}
+#app .customer-surface .customer-surface-breadcrumb {
+  color: var(--color-secondary);
+  gap: 9px;
+}
+#app .customer-surface .customer-surface-breadcrumb a {
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+#app .customer-surface .customer-surface-breadcrumb strong {
+  font-size: 13px;
+  color: var(--color-foreground);
+}
+#app .customer-surface .customer-surface-header-actions {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#app .customer-surface .customer-surface-header-actions > button {
+  background: transparent;
+  color: var(--color-secondary);
+  border-color: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px;
+}
+#app .customer-surface .customer-surface-header-actions > button:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
+}
+#app .customer-surface .customer-surface-workspace > nav {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 0 20px;
+  gap: 12px;
+  color: var(--color-secondary);
+  background: linear-gradient(180deg, #fff, #f8faff);
+  border-right: 1px solid var(--color-border);
+}
+#app .customer-surface .customer-sidebar-brand {
+  background: var(--color-surface);
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-height: var(--workspace-header-height);
+  padding: 0 18px;
+  gap: 8px;
+  border-bottom: 1px solid #edf1f7;
+  margin: 0 0 10px;
+}
+#app .customer-sidebar-brand .maritime-brand__logo {
+  padding: 0;
+  background: transparent;
+  width: 143px;
+  max-width: 100%;
+}
+#app .customer-sidebar-brand .maritime-brand__company {
+  font-size: 11px;
+  color: var(--color-muted);
+  line-height: 1.4;
+  text-align: center;
+  max-width: 100%;
+}
+#app .customer-surface .customer-surface-workspace > nav :is(button,a.lp-booking) {
+  display: grid;
+  grid-template-columns: 22px minmax(0,1fr);
+  align-items: center;
+  align-content: center;
+  gap: 0 14px;
+  min-height: 48px;
+  margin: 0 9px;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  /* The released booking link carries a scoped white !important declaration. */
+  color: var(--color-secondary) !important;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+#app .customer-surface .customer-surface-workspace > nav :is(button,a.lp-booking):hover {
+  color: var(--color-primary) !important;
+  background: #f4f8ff;
+}
+#app .customer-surface .customer-surface-workspace > nav button[aria-current="page"] {
+  color: var(--color-primary) !important;
+  background: var(--color-accent-soft);
+  font-weight: 600;
+}
+#app .customer-surface .customer-surface-workspace > nav .booking-disclosure {
+  color: inherit;
+  grid-column: 2;
+}
+#app .customer-surface.is-authenticated :is(a,button):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
+}
+#app .customer-surface .customer-surface-workspace > nav :is(button,a.lp-booking)::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  mask: var(--customer-nav-icon) center / contain no-repeat;
+}
+#app .customer-surface .customer-surface-workspace > nav button {
+  --customer-nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-linejoin='round' stroke-width='1.65'%3E%3Cpath d='M3.5 3.5h6v6h-6zM14.5 3.5h6v6h-6zM3.5 14.5h6v6h-6zM14.5 14.5h6v6h-6z'/%3E%3C/svg%3E");
+}
+#app .customer-surface .customer-surface-workspace > nav .customer-tracking-nav {
+  --customer-nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.5h11v12H3zM14 10h4l3 4v3.5h-7M6 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm12 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM6 9h5M6 12h3'/%3E%3C/svg%3E");
+}
+#app .customer-surface .customer-surface-workspace > nav a.lp-booking {
+  --customer-nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13l8-3 8 3-2 5M6 18l-2-5M7 12V6h10v6M10 6V3h4v3M12 10v8M3 20c3 2 6 2 9 0 3-2 6-2 9 0'/%3E%3C/svg%3E");
+}
+#app .customer-surface .customer-surface-workspace > div {
+  padding: var(--workspace-content-padding);
+}
+#app .customer-surface .lp-customer-limited a {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: var(--radius-control);
+}
+@media (min-width:761px) and (max-width:980px) {
+  #app .customer-surface.is-authenticated {grid-template-columns: 210px minmax(0,1fr)}
+  #app .customer-surface.is-authenticated > header {padding: 0 14px;gap:6px}
+  #app .customer-surface .customer-surface-header-actions {gap:3px}
+  #app .customer-surface .customer-surface-header-actions > button {font-size:13px;padding:6px}
+}
+@media (max-width:760px) {
+  #app .customer-surface.is-authenticated > header {height:auto;padding:12px 16px;gap:8px}
+  #app .customer-surface .customer-surface-header-actions {gap:4px}
+  #app .customer-surface .customer-surface-header-actions > button {font-size:13px;padding:8px 5px}
+  #app .customer-surface .customer-surface-workspace > nav {
+    flex-flow:row wrap;
+    padding:8px;
+    gap:4px;
+    background:var(--color-surface);
+    border-right:0;
+    border-bottom:1px solid var(--color-border);
+  }
+  #app .customer-surface .customer-surface-workspace > nav :is(button,a.lp-booking) {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    margin:0;
+    padding:8px 6px;
+    flex:1 1 auto;
+    max-width:100%;
+    font-size:14px;
+    min-height:44px;
+  }
+  #app .customer-surface .customer-surface-workspace > nav :is(button,a.lp-booking)::before {display:none}
+  #app .customer-surface .customer-surface-workspace > div {padding:20px 16px}
+}

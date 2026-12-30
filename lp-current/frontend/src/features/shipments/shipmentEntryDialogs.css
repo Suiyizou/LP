@@ -1,0 +1,805 @@
+.assignment-customer-row {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) auto;
+  align-items: end;
+  gap: var(--workspace-gap);
+  padding: 12px 16px;
+  border-radius: 0;
+  background: var(--color-sheet);
+}
+.assignment-customer-row > label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.assignment-customer-row .business-select {
+  width: 100%;
+}
+
+.business-select-value {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:deep(.el-select__selection) {
+  min-width: 0;
+}
+:deep(.el-select__selected-item) {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-foreground);
+  opacity: 1;
+}
+:deep(.el-select__selected-item > span) {
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.required-star {
+  color: var(--color-destructive);
+  font-style: normal;
+  margin-left: 2px;
+}
+
+.customer-code-overlay {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 20, 36, 0.4);
+  animation: operations-overlay-in 220ms ease both;
+}
+.customer-code-overlay * {
+  box-sizing: border-box;
+}
+.customer-code-dialog {
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  width: min(520px, 100%);
+  padding: 16px 20px;
+  border-radius: var(--radius-dialog);
+  background: #fff;
+  box-shadow: var(--shadow-overlay);
+  animation: operations-dialog-in 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.customer-code-dialog h2 {
+  margin: 0;
+  font-size: var(--text-section-title);
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.customer-code-dialog p,
+.customer-code-dialog > small {
+  margin: 0;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+.customer-code-dialog.workspace-modal--wide {
+  --el-component-size: var(--control-height);
+  color: var(--color-foreground);
+}
+.customer-code-dialog.workspace-modal--wide :deep(.el-select__wrapper) {
+  min-height: var(--control-height);
+  padding: 5px 11px;
+  font-size: var(--text-body);
+}
+.customer-code-dialog.workspace-modal--wide .customer-dialog-actions button {
+  min-height: var(--control-height);
+  padding: 0 14px;
+  font-size: var(--text-body);
+}
+
+.customer-access-primary {
+  min-height: var(--control-height);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-control);
+  color: #fff;
+  background: var(--color-primary);
+  font-weight: 500;
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+.customer-access-primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.customer-dialog-form {
+  display: grid;
+  gap: 12px;
+}
+.customer-dialog-form label {
+  display: grid;
+  gap: 5px;
+}
+.customer-dialog-form label > span {
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.customer-dialog-form input,
+.customer-dialog-form select,
+.customer-dialog-form textarea {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-dialog);
+  color: var(--color-foreground);
+  background: #fbfdff;
+  font-size: var(--text-body);
+}
+
+.customer-dialog-form input:focus,
+.customer-dialog-form select:focus,
+.customer-dialog-form textarea:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: var(--focus-halo);
+}
+.customer-dialog-form textarea {
+  min-height: 100px;
+  resize: vertical;
+  font: inherit;
+}
+
+.customer-dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.customer-dialog-actions button {
+  flex: 1;
+  min-height: var(--control-height);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-dialog);
+  color: var(--color-secondary);
+  background: #fff;
+  font-weight: 500;
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+.customer-dialog-actions button:hover {
+  background: #f4f7fb;
+}
+
+.manual-shipment-dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.manual-shipment-form {
+  min-height: 0;
+  padding: 0 8px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.manual-shipment-form label > input:not([type="checkbox"]) {
+  height: var(--control-height);
+  padding: 5px 11px;
+  font-size: var(--text-body);
+}
+.manual-entry-section {
+  display: grid;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.manual-entry-section-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.manual-entry-section-head strong {
+  flex: none;
+  color: var(--color-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.manual-entry-section-head > small {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  text-align: right;
+}
+
+.manual-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.manual-entry-grid.is-route {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.manual-route-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.manual-repeat-list {
+  display: grid;
+  gap: 12px;
+}
+
+.manual-repeat-card {
+  display: grid;
+  padding: 12px;
+  background: var(--color-sheet);
+  gap: 12px;
+}
+
+.manual-repeat-card > header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.manual-repeat-card > header > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.manual-repeat-card > header b {
+  color: var(--color-primary);
+  font-size: var(--text-caption);
+}
+
+.manual-repeat-card > header small {
+  color: var(--color-accent);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+.manual-add-button,
+.manual-remove-button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-accent);
+  background: #f4f9ff;
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.manual-add-button {
+  justify-self: start;
+}
+
+.manual-remove-button {
+  flex: 0 0 auto;
+  border-color: #ead0d2;
+  color: var(--color-destructive);
+  background: var(--color-destructive-soft);
+}
+
+.manual-service-field {
+  display: grid;
+  gap: 8px;
+}
+
+.manual-service-field > span {
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+.manual-service-field > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manual-service-choice {
+  display: inline-flex !important;
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: #fff;
+  align-items: center;
+  gap: 7px !important;
+  cursor: pointer;
+}
+
+.manual-service-choice input {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  accent-color: var(--color-accent);
+}
+
+.manual-service-choice > span {
+  color: var(--color-secondary) !important;
+  font-size: var(--text-body) !important;
+}
+
+.manual-compact-list {
+  display: grid;
+  gap: 8px;
+}
+
+.manual-compact-row {
+  display: grid;
+  padding: 10px 12px;
+  background: var(--color-sheet);
+  grid-template-columns: minmax(180px, 1fr) minmax(120px, 0.35fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+
+
+.manual-shipment-note {
+  padding: 12px;
+  background: var(--color-sheet);
+}
+
+.manual-shipment-form > .customer-dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin: 0 -8px 0 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.manual-shipment-form > .customer-dialog-actions button {
+  flex: 0 0 auto;
+  min-width: 124px;
+}
+
+.customer-code-dialog.shipment-excel-import-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.customer-code-dialog.shipment-excel-import-dialog.has-preview {
+  width: min(1520px, calc(100vw - 48px));
+}
+.shipment-excel-import-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--color-border);
+  gap: 12px;
+}
+.shipment-excel-import-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shipment-excel-import-heading-actions .manual-add-button {
+  min-height: var(--control-height);
+  border-color: var(--color-border-strong);
+  background: white;
+  color: var(--color-primary);
+  font-size: var(--text-body);
+}
+
+.shipment-excel-close-button {
+  display: inline-grid;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: #fff;
+  cursor: pointer;
+  place-items: center;
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+.shipment-excel-close-button:hover {
+  border-color: #9eb5c9;
+  color: var(--color-primary);
+  background: #f6f9fc;
+}
+
+.shipment-excel-close-button:focus-visible {
+  outline: 3px solid rgba(3, 105, 161, 0.18);
+  outline-offset: 2px;
+}
+
+.customer-code-dialog > .shipment-excel-import-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  gap: 14px;
+  padding: 16px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shipment-excel-import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--color-warning-text);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.shipment-excel-import-summary .is-invalid {
+  color: var(--color-destructive);
+}
+
+.shipment-excel-import-errors {
+  padding: 13px 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-destructive);
+  background: var(--color-destructive-soft);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.shipment-excel-import-errors ul {
+  margin: 7px 0 0;
+  padding-left: 18px;
+}
+
+.shipment-excel-import-table-wrap {
+  min-width: 0;
+  border-top: 1px solid var(--color-border);
+  overflow: hidden;
+}
+.shipment-excel-import-table {
+  --el-table-header-bg-color: var(--color-table-head);
+  --el-table-border-color: var(--color-border);
+  width: 100%;
+  font-size: var(--text-body);
+}
+.shipment-excel-import-table :deep(.el-table__cell) {
+  padding-block: 6px;
+}
+.shipment-excel-import-table :deep(.cell) {
+  padding-inline: 10px;
+  line-height: 1.5;
+}
+
+.shipment-excel-import-table :deep(tr.is-invalid td) {
+  background: var(--color-destructive-soft);
+}
+
+.shipment-excel-import-table :deep(tr.has-warning:not(.is-invalid) td) {
+  background: #fffdf7;
+}
+
+.import-state-error {
+  color: var(--color-destructive);
+}
+.import-state-ready {
+  color: var(--color-accent);
+}
+
+.shipment-excel-validation-list {
+  display: grid;
+  gap: 5px;
+}
+
+.shipment-excel-validation-list > span {
+  position: relative;
+  padding-left: 12px;
+  color: var(--color-destructive);
+  line-height: 1.5;
+}
+
+.shipment-excel-validation-list > span::before {
+  position: absolute;
+  top: 0.62em;
+  left: 1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.shipment-excel-validation-list.is-warning > span {
+  color: var(--color-warning-text);
+}
+
+.shipment-excel-validation-empty {
+  color: var(--color-muted);
+}
+
+.shipment-excel-import-progress {
+  display: grid;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-sheet);
+  gap: 13px;
+}
+
+.shipment-excel-import-progress > div:first-child {
+  display: grid;
+  gap: 9px;
+}
+
+.shipment-excel-import-result-list {
+  display: grid;
+  max-height: 210px;
+  overflow-y: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.shipment-excel-import-result-list > span {
+  display: grid;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: #fff;
+  gap: 2px;
+}
+
+.shipment-excel-import-result-list .is-created {
+  border-color: #bfe5d4;
+}
+
+.shipment-excel-import-result-list .is-updated {
+  border-color: #b9d7f5;
+  background: #f5faff;
+}
+
+.shipment-excel-import-result-list .is-skipped {
+  border-color: var(--color-border);
+  background: var(--color-sheet);
+}
+
+.shipment-excel-import-result-list .is-failed {
+  border-color: #f0c9cd;
+  background: var(--color-destructive-soft);
+}
+
+.shipment-excel-import-result-list .is-not-submitted {
+  border-color: #ecd2a0;
+  background: #fff9ed;
+}
+
+.shipment-excel-import-result-list b,
+.shipment-excel-import-result-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shipment-excel-import-result-list small {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+}
+
+.shipment-excel-import-dialog > .shipment-excel-import-actions {
+  position: static;
+  align-items: center;
+  margin: 0;
+  padding: 12px 20px;
+}
+.shipment-excel-import-actions :deep(.el-checkbox) {
+  white-space: normal;
+  height: auto;
+}
+.customer-excel-dropzone {
+  display: grid;
+  gap: 8px;
+  place-items: center;
+  padding: 24px 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-sheet);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.customer-excel-dropzone.has-file {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-style: solid;
+  border-color: var(--color-border);
+  text-align: left;
+}
+.customer-excel-dropzone:hover,
+.customer-excel-dropzone.is-dragover {
+  border-color: var(--color-accent);
+  background: #f2f8fc;
+}
+.customer-excel-dropzone .shipment-excel-upload-icon {
+  color: var(--color-accent);
+  font-size: 22px;
+}
+.customer-excel-dropzone b {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.customer-excel-dropzone small {
+  color: var(--color-muted);
+}
+.customer-excel-dropzone button {
+  min-height: var(--control-height);
+  padding: 6px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-primary);
+  background: #fff;
+  font-size: var(--text-body);
+  font-weight: 500;
+  cursor: pointer;
+}
+.customer-excel-dropzone.has-file button {
+  margin-inline-start: auto;
+}
+.customer-excel-dropzone:not(.has-file) button {
+  color: white;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+@keyframes operations-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes operations-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.shipment-dialog-fields {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.customer-code-overlay {
+  color: var(--color-foreground);
+}
+.customer-code-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.customer-code-dialog button:focus-visible {
+  outline: 3px solid rgba(64, 134, 210, 0.3);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .assignment-customer-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .customer-code-overlay {
+    padding: 8px;
+  }
+  .manual-shipment-dialog.workspace-modal--wide {
+    padding: 18px 16px 0;
+  }
+
+  .manual-entry-grid,
+  .manual-entry-grid.is-route,
+  .manual-route-list {
+    grid-template-columns: 1fr;
+  }
+  .manual-entry-section-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .manual-entry-section-head > small {
+    text-align: left;
+  }
+  .manual-compact-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .manual-compact-row .manual-remove-button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .manual-shipment-form > .customer-dialog-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .shipment-excel-import-heading {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+  .shipment-excel-import-heading-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .customer-code-dialog > .shipment-excel-import-body {
+    padding: 16px;
+  }
+
+  .shipment-excel-import-result-list {
+    grid-template-columns: 1fr;
+  }
+  .shipment-excel-import-dialog > .shipment-excel-import-actions {
+    padding: 12px 16px;
+  }
+  .shipment-excel-import-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-code-overlay,
+  .customer-code-dialog {
+    animation: none;
+  }
+  .customer-code-dialog * {
+    transition: none;
+  }
+}
+
+.manual-shipment-dialog.workspace-modal--wide {
+  padding-bottom: 0;
+}
+.manual-assignment-section .manual-entry-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+
+.manual-assignment-summary {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-sheet);
+  color: var(--color-secondary);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+.manual-publish-choice {
+  margin-top: 4px;
+}
+.manual-assignment-section .manual-required-hint {
+  color: var(--color-warning-text);
+}

@@ -1,0 +1,184 @@
+.admin-table-wrap :deep(.el-table__cell) {
+  height: var(--workspace-row-height);
+  padding: 6px 0;
+  border-bottom-color: var(--color-border);
+}
+.admin-page-pane {
+  color: var(--color-foreground);
+  font: 400 var(--text-table)/1.5 var(--font-ui);
+}
+.admin-page-pane :is(h1, h2, h3) {
+  color: var(--color-foreground);
+}
+.admin-page-pane :deep(.workspace-page-header__title) {
+  color: var(--color-foreground);
+}
+.admin-page-pane :deep(.el-form-item__label) {
+  font: 500 13px/1.6 var(--font-ui);
+  color: var(--color-muted);
+}
+
+.table-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.table-actions button {
+  min-width: 0;
+  padding: 7px 9px;
+  white-space: nowrap;
+}
+
+.admin-pagination {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px 0;
+  justify-content: flex-end;
+  overflow: visible;
+  padding: 16px 2px 2px;
+}
+
+.admin-pagination :deep(.el-pagination__sizes) {
+  flex: 0 0 auto;
+  margin-inline: 8px;
+}
+
+.admin-pagination :deep(.el-pagination__sizes .el-select) {
+  width: 112px !important;
+  min-width: 112px;
+}
+
+.admin-pagination :deep(.el-pagination__total) {
+  flex: 0 0 auto;
+  margin-left: 8px;
+}
+
+.admin-page-pane .admin-panel {
+  border-color: var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--workspace-gap);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+.admin-page-pane .admin-panel:hover {
+  border-color: var(--color-border-strong);
+  box-shadow: none;
+  transform: none;
+}
+
+.admin-page-pane .admin-panel-head {
+  min-height: 40px;
+  margin-bottom: 12px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.admin-table-wrap {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.admin-table-wrap:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.admin-table-wrap[tabindex] {
+  scrollbar-color: var(--color-border-strong) var(--color-surface-subtle);
+}
+
+.admin-table-wrap :deep(.el-table) {
+  min-width: 760px;
+  --el-table-header-bg-color: var(--color-table-head);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
+  --el-table-border-color: var(--color-border);
+  --el-table-text-color: var(--color-foreground);
+  font: 400 var(--text-table)/1.5 var(--font-ui);
+}
+
+.admin-table-wrap :deep(.el-table .cell) {
+  padding-inline: var(--workspace-cell-padding);
+}
+
+.admin-table-wrap :deep(.el-table__header th) {
+  height: 40px;
+  color: var(--color-foreground);
+  background: var(--color-surface-subtle) !important;
+  font-size: 13px;
+  font-weight: var(--weight-label);
+  letter-spacing: 0;
+}
+
+.admin-table-wrap :deep(.el-table__body td) {
+  transition: background-color var(--motion-fast) var(--motion-ease);
+}
+.admin-table-wrap :deep(.workspace-empty) {
+  animation: admin-empty-in var(--motion-fast) var(--motion-ease) both;
+}
+@keyframes admin-empty-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-table-wrap :deep(.el-table__body td) {
+    transition: none;
+  }
+  .admin-table-wrap :deep(.workspace-empty) {
+    animation: none;
+  }
+}
+
+.admin-inline-actions > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-inline-actions > button,
+.admin-top-actions > button,
+.table-actions > button {
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-label);
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
+}
+
+.admin-inline-actions > button:hover:not(:disabled),
+.admin-top-actions > button:hover:not(:disabled),
+.table-actions > button:hover:not(:disabled) {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-inline-actions > button,
+  .admin-top-actions > button,
+  .table-actions > button {
+    transition: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .admin-page-pane .admin-panel {
+    padding: 16px;
+  }
+  .admin-panel-head {
+    align-items: stretch;
+  }
+  .admin-pagination {
+    justify-content: flex-start;
+  }
+}

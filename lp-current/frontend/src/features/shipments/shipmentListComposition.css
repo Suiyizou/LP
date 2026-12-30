@@ -1,0 +1,243 @@
+.shipment-list-page .shipment-list-table {
+  --el-table-header-bg-color: var(--color-table-head);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
+  --el-table-border-color: var(--color-border);
+  --el-table-text-color: var(--color-foreground);
+  border: 0;
+  border-radius: 0;
+  container-type: inline-size;
+}
+.shipment-list-page .shipment-list-table :deep(.el-table__inner-wrapper::before) {
+  display: none;
+}
+.shipment-list-page .shipment-list-table :deep(th.el-table__cell) {
+  height: var(--workspace-row-height);
+  padding: 4px 0;
+  background: var(--el-table-header-bg-color);
+}
+.shipment-list-page .shipment-list-table :deep(th.el-table__cell .cell) {
+  font-size: var(--text-table);
+  font-weight: var(--weight-heading);
+  color: var(--color-secondary);
+  white-space: nowrap;
+}
+.shipment-list-page .shipment-list-table :deep(td.el-table__cell) {
+  height: var(--workspace-row-height);
+  padding: 4px 0;
+  font-size: var(--text-table);
+}
+.shipment-list-page .shipment-list-table :deep(.el-table__cell .cell) {
+  line-height: 1.5;
+  padding-inline: 10px;
+}
+.shipment-list-page .shipment-list-table :deep(.el-table__cell:first-child .cell) {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.shipment-list-page .shipment-list-table :deep(.el-table__cell.is-center .cell) {
+  padding-inline: 4px;
+}
+.shipment-list-page .shipment-list-table :deep(.el-table__cell:last-child .cell) {
+  padding-inline-end: 16px;
+}
+.shipment-reference-cell,
+.shipment-status-stack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.shipment-reference-cell b,
+.shipment-status-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shipment-reference-cell b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.shipment-reference-type {
+  flex: none;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+.shipment-status-stack :deep(.el-tag) {
+  flex: none;
+}
+.shipment-date-cell {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.shipment-today-tags,
+.shipment-bound-user-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shipment-list-page .shipment-list-table :deep(td.el-table__expanded-cell) {
+  padding: 0;
+  background: var(--color-surface-subtle);
+}
+.shipment-row-details {
+  position: sticky;
+  inset-inline-start: 0;
+  inline-size: min(100%, 100cqi);
+  box-sizing: border-box;
+  padding: 12px 16px;
+  background: var(--color-surface-subtle);
+  animation: shipment-details-enter var(--motion-fast) var(--motion-ease);
+}
+.shipment-row-details__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr));
+  gap: 10px 16px;
+  margin: 10px 0 0;
+}
+.shipment-row-details__wide {
+  grid-column: 1 / -1;
+}
+.shipment-row-details dt {
+  margin-bottom: 4px;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+}
+.shipment-row-details dd {
+  margin: 0;
+  color: var(--color-foreground);
+  font-size: var(--text-table);
+  overflow-wrap: anywhere;
+}
+.shipment-row-note {
+  white-space: pre-wrap;
+}
+
+.shipment-row-details .shipment-bound-user-tags :deep(.el-tag) {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.shipment-list-page .shipment-list-table :deep(td.shipment-expand-column > .cell) {
+  display: flex;
+  justify-content: center;
+  padding-inline: 4px;
+}
+.shipment-list-page .shipment-list-table :deep(.shipment-expand-column .el-table__expand-icon) {
+  display: inline-grid;
+  flex: 0 0 32px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-primary);
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
+}
+.shipment-list-page
+  .shipment-list-table
+  :deep(.shipment-expand-column .el-table__expand-icon:hover),
+.shipment-list-page
+  .shipment-list-table
+  :deep(.shipment-expand-column .el-table__expand-icon[aria-expanded="true"]) {
+  color: var(--color-accent);
+  background: var(--color-surface-subtle);
+}
+.shipment-expand-glyph {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+.shipment-expand-glyph > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+:deep(.el-table__expand-icon[aria-expanded="true"]) .shipment-expand-glyph {
+  transform: rotate(90deg);
+}
+@keyframes shipment-details-enter {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shipment-row-details {
+    animation: none;
+  }
+  .shipment-expand-glyph,
+  .shipment-list-page .shipment-list-table :deep(.shipment-expand-column .el-table__expand-icon) {
+    transition: none;
+  }
+}
+.shipment-list-table .table-action-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+.shipment-list-page .shipment-list-table .table-action-buttons .el-button {
+  min-width: 0;
+  min-height: 30px;
+  margin: 0;
+  padding-inline: 4px;
+  font-size: var(--text-table);
+  font-weight: 500;
+}
+.shipment-list-table .table-action-buttons .el-button:not(.el-button--danger,.is-disabled) {
+  color: var(--color-accent);
+}
+.shipment-list-table .table-action-buttons .el-button:not(.el-button--danger):hover:not(:disabled) {
+  background: var(--color-selected);
+  color: var(--color-primary);
+}
+.shipment-list-page .shipment-list-table .shipment-row-menu-trigger.el-button {
+  min-width: 28px;
+  color: var(--color-muted);
+}
+.shipment-list-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-table);
+  color: var(--color-muted);
+}
+.shipment-list-page .shipment-list-footer .shipment-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  gap: 6px;
+}
+.shipment-list-footer :deep(.el-pagination__sizes .el-select) {
+  width: 106px;
+}
+.shipment-list-footer :deep(.el-pagination__sizes .el-select__wrapper) {
+  padding: 4px 10px;
+}
+@media (max-width: 760px) {
+  .shipment-row-details,
+  .shipment-list-footer {
+    padding: 12px;
+  }
+  .shipment-list-page .shipment-list-footer .shipment-pagination {
+    justify-content: flex-start;
+  }
+}

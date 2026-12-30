@@ -1,0 +1,114 @@
+/* Applied only to the signed-in workspace, after the generated brand sheet. */
+html:root {
+  --text-page-title: 20px;
+  --text-section-title: 16px;
+  --text-body: 13px;
+  --text-table: 13px;
+  --text-caption: 12px;
+  --text-kpi: 20px;
+  --weight-heading: 600;
+  --weight-label: 500;
+  --workspace-header-height: 60px;
+  --workspace-content-padding: 20px;
+  --workspace-gap: 16px;
+  --workspace-row-height: 40px;
+  --workspace-cell-padding: 12px;
+  --workspace-toolbar-gap: 10px;
+  --dialog-padding: 20px;
+  --control-height: 34px;
+  --control-height-small: 30px;
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --shadow-overlay: 0 5px 18px rgb(18 56 91 / 12%);
+  --el-font-size-base: var(--text-body);
+  --el-font-size-small: var(--text-caption);
+  --el-font-size-medium: 14px;
+  --el-font-size-large: var(--text-section-title);
+  --el-component-size: var(--control-height);
+  --el-component-size-small: var(--control-height-small);
+  --el-component-size-large: 38px;
+  --el-font-line-height-primary: 1.5;
+  --el-box-shadow-light: var(--shadow-overlay);
+}
+
+body {
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+:where(.persistent-workspace, .el-dialog, .modal, .business-comp-dialog) :is(h1, h2, h3, h4, b, strong) {
+  font-weight: var(--weight-heading);
+  letter-spacing: normal;
+}
+.el-button.el-button,
+.el-input, .el-select, .el-textarea, .el-form-item__label,
+.el-pagination, .el-pagination__total, .el-pagination__jump {
+  font-size: var(--text-body);
+}
+.el-button.el-button, .el-tag.el-tag, .el-form-item__label {
+  font-weight: var(--weight-label);
+}
+.el-button.is-link {
+  min-height: 24px;
+  height: auto;
+  line-height: 1.5;
+}
+.el-button + .el-button { margin-left: var(--workspace-toolbar-gap); }
+.el-tag.el-tag {
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  padding-inline: 7px;
+}
+.el-select__popper .el-select-dropdown__item,
+.el-dropdown__popper .el-dropdown-menu__item {
+  min-height: var(--control-height);
+  padding-block: 6px;
+  line-height: 1.5;
+  font-size: var(--text-body);
+  border-radius: var(--radius-control);
+}
+.el-select__popper.el-popper, .el-dropdown__popper.el-popper, .el-picker__popper.el-popper {
+  font-size: var(--text-body);
+  box-shadow: var(--shadow-overlay);
+}
+.el-input .el-input__wrapper, .el-select .el-select__wrapper {
+  padding: 4px 10px;
+}
+.el-input .el-input__inner, .el-select .el-select__placeholder {
+  line-height: 24px;
+  font-size: var(--text-body);
+}
+.el-input .el-input__inner { height: 24px; }
+.el-input--small .el-input__wrapper, .el-select--small .el-select__wrapper { padding-block: 2px; }
+.el-table.el-table { font-size: var(--text-table); }
+.el-table :is(th, td).el-table__cell {
+  height: var(--workspace-row-height);
+  padding: 6px 0;
+}
+.el-table th.el-table__cell {
+  font-size: var(--text-table);
+  font-weight: var(--weight-heading);
+  color: var(--color-secondary);
+}
+.el-table.el-table .cell {
+  padding-inline: var(--workspace-cell-padding);
+  line-height: 1.5;
+}
+.el-table .cell small { font-size: var(--text-caption); }
+.el-pagination :is(button, .el-pager li) { font-size: var(--text-body); }
+.el-dialog .el-dialog__title, .el-message-box .el-message-box__title {
+  font-size: var(--text-section-title);
+  font-weight: var(--weight-heading);
+  line-height: 1.5;
+}
+.el-dialog .el-dialog__body, .el-message-box .el-message-box__content {
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  html:root {
+    --workspace-content-padding: 14px;
+    --workspace-gap: 12px;
+    --dialog-padding: 16px;
+    --workspace-cell-padding: 10px;
+  }
+}

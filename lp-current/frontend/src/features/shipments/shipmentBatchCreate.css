@@ -1,0 +1,274 @@
+.batch-create-assign {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--color-foreground);
+}
+.batch-create-toolbar,
+.batch-create-actions,
+.batch-create-success {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.batch-create-toolbar {
+  flex: none;
+  padding: 12px 16px;
+}
+.batch-create-search,
+.batch-create-status-filter {
+  min-width: 0;
+  height: var(--control-height);
+  padding-inline: 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0;
+  color: var(--color-foreground);
+  background: var(--color-surface);
+  font-size: var(--text-body);
+}
+.batch-create-search {
+  flex: 1 1 280px;
+  max-width: 380px;
+}
+.batch-create-status-filter {
+  min-width: 128px;
+}
+.batch-create-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: auto;
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+.batch-create-select-all input,
+.batch-create-check-col input {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+.batch-create-assign input:disabled {
+  cursor: not-allowed;
+}
+
+.batch-create-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--color-border);
+}
+.batch-create-table {
+  width: 100%;
+  min-width: 1080px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-table);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.batch-create-table :is(th, td) {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.batch-create-table th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--color-table-head);
+  color: var(--color-secondary);
+  font-weight: var(--weight-heading);
+  white-space: nowrap;
+}
+.batch-create-table .batch-create-check-col {
+  width: 46px;
+  padding-inline: 16px 8px;
+}
+.batch-create-table :is(th, td):last-child {
+  padding-inline-end: 16px;
+}
+.batch-create-table tbody tr:hover {
+  background: var(--color-sheet);
+}
+.batch-create-table td small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+}
+.batch-create-table th:nth-child(2),
+.batch-create-table td.batch-create-source {
+  text-align: center;
+}
+.batch-create-source {
+  color: var(--color-muted);
+}
+.batch-create-reference-cell {
+  min-width: 170px;
+}
+.batch-create-reference-cell b {
+  font-weight: 500;
+}
+.batch-create-classification-cell {
+  width: 23%;
+}
+.batch-create-result-cell {
+  width: 26%;
+  color: var(--color-secondary);
+}
+.batch-create-match-text[data-match="matched"],
+.batch-create-status-text[data-status="ready"] {
+  color: var(--color-accent);
+}
+.batch-create-match-text[data-match="pending"],
+.batch-create-assignment-panel .batch-create-pending-hint {
+  color: var(--color-warning-text);
+}
+.batch-create-match-text[data-match="unassigned"],
+.batch-create-status-text[data-status="generated"] {
+  color: var(--color-muted);
+}
+.batch-create-status-text {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.batch-create-status-text[data-status="failed"],
+.batch-create-assignment-panel .batch-create-failed-hint,
+.batch-create-assignment-panel .batch-create-alert {
+  color: var(--color-destructive);
+}
+.batch-create-shipment-link {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-accent);
+  font-size: var(--text-caption);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.batch-create-assign .batch-create-empty {
+  padding: 32px 18px;
+  margin: 0;
+  color: var(--color-muted);
+  text-align: center;
+  font-size: var(--text-body);
+}
+.batch-create-assign > .batch-create-empty {
+  flex: 1 1 auto;
+}
+
+.batch-create-assignment-panel {
+  display: grid;
+  flex: none;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border);
+}
+.batch-create-assignment-panel p {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.batch-create-assignment-panel .batch-create-alert {
+  max-height: 12dvh;
+  overflow: auto;
+}
+.batch-create-success {
+  justify-content: space-between;
+  color: var(--color-foreground);
+}
+.batch-create-actions .el-checkbox {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  margin: 0;
+}
+.batch-create-actions :deep(.el-checkbox__label) {
+  font-size: var(--text-body);
+  white-space: normal;
+}
+.batch-create-summary {
+  margin-inline-start: auto;
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+}
+.batch-create-actions .task-button {
+  min-width: 164px;
+}
+.batch-create-actions .el-checkbox + .task-button {
+  margin-inline-start: auto;
+}
+@media (max-width: 900px), (max-height: 679px) {
+  .batch-create-table-wrap {
+    max-height: 62dvh;
+  }
+}
+@media (max-width: 760px) {
+  .batch-create-toolbar,
+  .batch-create-assignment-panel {
+    padding: 12px;
+  }
+  .batch-create-actions .task-button {
+    width: 100%;
+  }
+}
+
+/* Coordinated palette: ink navy / restrained teal / warm gold. */
+.batch-create-search,
+.batch-create-status-filter {
+  border-color: var(--color-border-strong);
+  border-radius: 0 !important;
+}
+.batch-create-search:focus,
+.batch-create-status-filter:focus {
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-halo);
+}
+.batch-create-table th {
+  border-bottom-color: var(--color-border-strong);
+  color: var(--color-secondary);
+  background: var(--color-table-head);
+}
+.batch-create-table :is(th, td) {
+  border-bottom-color: var(--color-border);
+}
+.batch-create-table tbody tr:hover {
+  background: var(--color-row-hover);
+}
+.batch-create-match-text[data-match="matched"],
+.batch-create-status-text[data-status="ready"] {
+  color: var(--color-accent);
+}
+.batch-create-match-text[data-match="pending"],
+.batch-create-assignment-panel .batch-create-pending-hint {
+  color: var(--color-warning-text);
+}
+.batch-create-status-text[data-status="generated"] {
+  color: var(--color-primary);
+}
+.batch-create-shipment-link {
+  color: var(--color-accent);
+}
+.batch-create-success {
+  border-color: var(--accent-line);
+  background: var(--color-accent-soft);
+}
+.batch-create-success p {
+  color: var(--color-accent-hover);
+}
+.batch-create-assign .el-select__wrapper,
+.batch-create-assign .el-checkbox__inner,
+.batch-create-assign .task-button,
+.batch-create-assign .batch-create-search,
+.batch-create-assign .batch-create-status-filter {
+  border-radius: 0 !important;
+}

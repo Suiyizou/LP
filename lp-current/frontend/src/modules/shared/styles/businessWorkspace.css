@@ -1,0 +1,478 @@
+/* Business-only composition. Shared workspace components keep their defaults. */
+.business-workspace-shell {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: 56px minmax(0, 1fr);
+  font-size: var(--text-body);
+}
+.business-workspace-shell .workspace-layout {
+  display: contents;
+}
+.business-workspace-shell .customer-access-header {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 56px;
+  height: 56px;
+  padding: 0 26px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.business-header-breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: var(--text-body);
+}
+.business-header-breadcrumb a {
+  color: inherit;
+  text-decoration: none;
+}
+.business-header-breadcrumb strong {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.business-workspace-shell .customer-access-header-actions {
+  gap: 16px;
+}
+.business-workspace-shell .customer-account-trigger {
+  min-height: var(--control-height);
+  border: 0;
+  background: transparent;
+}
+.business-workspace-shell .system-message-button {
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+}
+.business-workspace-shell .workspace-sidebar {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  width: 280px;
+  min-height: 0;
+  padding: 0 20px 20px;
+  background: var(--color-primary);
+  border: 0;
+}
+.business-sidebar-brand {
+  display: flex;
+  flex: none;
+  min-height: 96px;
+  padding: 20px 0;
+}
+.business-sidebar-brand :deep(.maritime-brand__wordmark) {
+  font-size: 21px;
+}
+.business-sidebar-brand :deep(.maritime-brand__wordmark small) {
+  max-width: 178px;
+  white-space: normal;
+  text-wrap: balance;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.business-workspace-shell .sidebar-nav {
+  padding: 28px 0 0;
+  gap: 6px;
+}
+.business-workspace-shell .sidebar-nav button {
+  min-height: 50px;
+  padding: 12px 18px;
+  border-radius: 0 6px 6px 0;
+  font-size: 16px;
+  font-weight: 500;
+  transition:
+    background 180ms ease,
+    color 180ms ease;
+}
+.business-workspace-shell .sidebar-nav button.active {
+  background: rgb(255 255 255 / 9%);
+  border-left-color: var(--color-accent);
+}
+.business-workspace-shell .sidebar-nav .el-icon {
+  width: 22px;
+  font-size: 21px;
+}
+.business-workspace-shell .sidebar-profile-card {
+  margin-top: auto;
+  padding: 20px 4px 0;
+  border-top: 1px solid rgb(255 255 255 / 25%);
+}
+.business-workspace-shell .sidebar-profile-copy b {
+  font-size: var(--text-body);
+}
+.business-workspace-shell .workspace-main {
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--workspace-gap) var(--workspace-content-padding);
+  overflow: auto;
+  background: var(--color-background);
+}
+.business-workspace-shell :deep(.workspace-view),
+.business-workspace-shell :deep(.list-page-full) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.business-workspace-shell .customer-access-message {
+  position: fixed;
+  z-index: 80;
+  top: 56px;
+  left: 280px;
+  right: 0;
+}
+.business-workspace-shell :deep(.workspace-page-header) {
+  margin-bottom: var(--workspace-gap);
+  gap: var(--workspace-gap);
+}
+.business-workspace-shell :deep(.workspace-page-header__title) {
+  font-size: var(--text-page-title);
+  font-weight: var(--weight-heading);
+  line-height: 1.45;
+}
+.business-workspace-shell :deep(.workspace-page-header__description) {
+  margin-top: 4px;
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+.business-workspace-shell :deep(.workspace-page-header__eyebrow) {
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.business-workspace-shell :deep(.workspace-page-header.is-compact .workspace-page-header__title) {
+  font-size: var(--text-section-title);
+}
+.business-workspace-shell :deep(.el-button:not(.is-link,.el-button--small)) {
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  box-shadow: none;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease,
+    background 180ms ease;
+}
+.business-workspace-shell :deep(.el-button--small) {
+  min-height: var(--control-height-small);
+}
+.business-workspace-shell :deep(.el-button:focus-visible) {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.business-workspace-shell :deep(.el-input__wrapper),
+.business-workspace-shell :deep(.el-select__wrapper) {
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+.business-workspace-shell :deep(.el-input__inner),
+.business-workspace-shell :deep(.el-select__selected-item),
+.business-workspace-shell :deep(.el-textarea__inner) {
+  font-size: var(--text-body);
+}
+.business-workspace-shell :deep(.el-table) {
+  --el-table-header-bg-color: var(--color-table-head);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums;
+}
+.business-workspace-shell :deep(.el-table th.el-table__cell) {
+  height: var(--workspace-row-height);
+  padding: 6px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.business-workspace-shell :deep(.el-table td.el-table__cell) {
+  height: var(--workspace-row-height);
+  padding: 6px 0;
+  font-size: var(--text-body);
+}
+.business-workspace-shell :deep(.el-table .cell) {
+  line-height: 1.5;
+  padding-inline: var(--workspace-cell-padding);
+}
+.business-workspace-shell :deep(.el-table__row:has(.el-checkbox.is-checked) > td.el-table__cell) {
+  background: var(--color-selected);
+}
+.business-workspace-shell :deep(.el-table .el-tag) {
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.business-workspace-shell :deep(.el-pagination) {
+  margin-top: 12px;
+  gap: 6px;
+  font-size: var(--text-body);
+}
+.business-workspace-shell :deep(.el-pagination button),
+.business-workspace-shell :deep(.el-pagination .number) {
+  min-width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: white;
+}
+.business-workspace-shell :deep(.el-pagination .number.is-active) {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: white;
+}
+.business-workspace-shell :deep(.agent-directory-toolbar),
+.business-workspace-shell :deep(.handover-toolbar),
+.business-workspace-shell :deep(.service-catalog-toolbar) {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: white;
+}
+.business-workspace-shell :deep(.detail-section),
+.business-workspace-shell :deep(.customer-profile-card),
+.business-workspace-shell :deep(.shipment-detail-section) {
+  border-radius: var(--radius-control);
+  box-shadow: none;
+}
+.business-workspace-shell :deep(.business-kpi-card) {
+  min-height: 88px;
+  padding: 14px var(--workspace-gap);
+  border-radius: var(--radius-control);
+  box-shadow: none;
+}
+.business-workspace-shell :deep(.business-kpi-card__value b) {
+  font-size: var(--text-kpi);
+  font-weight: var(--weight-heading);
+}
+.business-workspace-shell :deep(.main-card) {
+  margin-top: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: none;
+}
+.business-workspace-shell :deep(.main-card .el-card__body) {
+  padding: var(--workspace-gap);
+}
+.business-workspace-shell :deep(.profile-section) {
+  padding: 0;
+}
+.business-workspace-shell :deep(.customer-profile-heading),
+.business-workspace-shell :deep(.section-label) {
+  margin: 0 0 12px;
+  color: var(--color-primary);
+  font-size: var(--text-section-title);
+  line-height: 1.4;
+  font-weight: var(--weight-heading);
+}
+.business-workspace-shell :deep(.profile-form .el-form-item),
+.business-workspace-shell :deep(.shipment-detail-single-column .el-form-item) {
+  margin-bottom: 12px;
+}
+.business-workspace-shell :deep(.el-form-item__label) {
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+.business-workspace-shell :deep(.back-button) {
+  min-height: 36px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+}
+.business-workspace-shell :deep(.customer-directory-selection) {
+  min-height: var(--control-height);
+  padding-left: 16px;
+  border-left: 1px solid var(--color-border);
+}
+.business-workspace-shell :deep(.handover-workflow-strip) {
+  margin-bottom: 12px;
+  border-radius: var(--radius-control);
+}
+.business-workspace-shell :deep(.handover-section) {
+  margin-top: 20px;
+  border-radius: var(--radius-control);
+  box-shadow: none;
+}
+.business-workspace-shell :deep(.handover-section-header) {
+  min-height: 64px;
+  padding-block: 12px;
+}
+.business-workspace-shell :deep(.handover-section-header h3) {
+  font-size: var(--text-section-title);
+}
+.business-workspace-shell :deep(.handover-section-header p) {
+  font-size: var(--text-body);
+}
+.business-workspace-shell :deep([data-module="agents"] .list-page-actions),
+.business-workspace-shell :deep([data-module="service-catalog"] .list-page-actions) {
+  gap: 10px;
+}
+.business-workspace-shell :deep(.business-kpi-grid) {
+  margin-bottom: 12px;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.business-workspace-shell :deep(.business-kpi-card) {
+  border-radius: 0;
+}
+@media (max-width: 1100px) {
+  .business-workspace-shell {
+    grid-template-columns: 236px minmax(0, 1fr);
+  }
+  .business-workspace-shell .workspace-sidebar {
+    width: 236px;
+    padding-inline: 16px;
+  }
+  .business-workspace-shell .workspace-main {
+    padding: 28px 24px;
+  }
+  .business-workspace-shell .customer-access-message {
+    left: 236px;
+  }
+  .business-workspace-shell :deep(.workspace-page-header) {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  .business-workspace-shell {
+    display: flex;
+    height: 100dvh;
+    flex-direction: column;
+  }
+  .business-workspace-shell .customer-access-header {
+    position: relative;
+    flex: none;
+    height: auto;
+    min-height: 56px;
+    padding: 8px 20px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .business-header-breadcrumb {
+    font-size: 12px;
+  }
+  .business-workspace-shell .customer-access-header-actions {
+    width: auto;
+    flex-wrap: nowrap;
+    margin-left: auto;
+    gap: 4px;
+  }
+  .business-workspace-shell .system-message-button span {
+    display: none;
+  }
+  .business-workspace-shell .workspace-sidebar {
+    width: 100%;
+    flex: none;
+    padding: 0 12px;
+  }
+  .business-sidebar-brand,
+  .business-workspace-shell .sidebar-profile-card {
+    display: none;
+  }
+  .business-workspace-shell .sidebar-nav {
+    display: flex;
+    flex-direction: row;
+    padding: 4px 0;
+    overflow-x: auto;
+  }
+  .business-workspace-shell .sidebar-nav button {
+    min-height: var(--control-height);
+    flex: none;
+    padding: 8px 12px;
+    font-size: var(--text-body);
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .business-workspace-shell .sidebar-nav button.active {
+    border-bottom-color: var(--color-accent);
+  }
+  .business-workspace-shell .workspace-main {
+    flex: 1;
+    padding: 24px 20px;
+  }
+  .business-workspace-shell :deep(.workspace-page-header__title) {
+    font-size: var(--text-page-title);
+  }
+  .business-workspace-shell :deep(.workspace-page-header__description) {
+    font-size: var(--text-body);
+  }
+  .business-workspace-shell :deep(.workspace-page-header__actions) {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .business-workspace-shell :deep(.el-pagination) {
+    flex-wrap: wrap;
+  }
+  .business-workspace-shell .customer-access-message {
+    top: 56px;
+    left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .business-workspace-shell .sidebar-nav button,
+  .business-workspace-shell :deep(.el-button) {
+    transition: none;
+  }
+}
+
+/* Shared by the CRM and shipment pages that opt into the compact layout. */
+.business-workspace-shell :deep(.business-sheet) {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  color: var(--color-foreground);
+}
+.business-workspace-shell :deep(.business-sheet .workspace-page-header) {
+  flex: none;
+  min-height: var(--control-height);
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.business-workspace-shell :deep(.business-sheet .workspace-page-header .workspace-page-header__title) {
+  color: var(--color-foreground);
+  font: var(--weight-heading) var(--text-page-title)/1.45 var(--font-ui);
+  letter-spacing: normal;
+}
+.business-workspace-shell :deep(.business-sheet .el-button:not(.is-link,.el-button--small)) {
+  min-height: var(--control-height);
+  font-size: 13px;
+}
+.business-workspace-shell :deep(.business-sheet :is(.el-input__wrapper, .el-select__wrapper)) {
+  min-height: var(--control-height);
+  padding: 4px 10px;
+}
+.business-workspace-shell :deep(.business-sheet .el-table) {
+  --el-table-header-bg-color: var(--color-table-head);
+  --el-table-row-hover-bg-color: var(--color-row-hover);
+  --el-table-border-color: var(--color-border);
+}
+.business-workspace-shell :deep(.business-sheet .el-pagination :is(.btn-prev, .btn-next, .el-pager li)) {
+  border-color: transparent;
+  font-size: 13px;
+}
+.business-workspace-shell :deep(.business-sheet .el-pagination .el-pager li:hover:not(.is-active)) {
+  background: var(--color-accent-soft);
+}
+.business-workspace-shell :deep(.business-sheet .el-pagination .number.is-active) {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+@media (min-width: 901px) and (min-height: 680px) {
+  /* Pass the shell's available height down to the list, including module wrappers. */
+  .business-workspace-shell.is-content-only:has(.business-sheet),
+  .is-content-only:has(.business-sheet) > .workspace-layout,
+  .is-content-only:has(.business-sheet) .workspace-main,
+  .is-content-only :deep(:is(.module-workspace, .module-page, .shipment-workspace, .shipment-workspace-main):has(.business-sheet)),
+  .is-content-only :deep(.business-sheet) {
+    height: 100%;
+    min-height: 0;
+  }
+  .business-workspace-shell.is-content-only:has(.business-sheet) .workspace-main {
+    padding: var(--workspace-gap) var(--workspace-content-padding);
+  }
+}

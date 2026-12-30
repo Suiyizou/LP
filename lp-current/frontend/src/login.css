@@ -1,0 +1,267 @@
+@import "./login-editorial.css";
+
+.app-login-shell {
+  grid-template-columns: 55% 45%;
+  color: #0c1c3a;
+  font: 400 14px/1.6 var(--font-ui);
+  background: #f4f7fc;
+}
+.app-login-shell .app-login-photo {
+  padding: clamp(30px, 4vw, 64px);
+  gap: 40px;
+  overflow: hidden;
+  background: #0b203b;
+}
+.app-login-shell .app-login-scene {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.app-login-shell .app-login-photo::before {
+  inset: 0;
+  background: linear-gradient(180deg, #081b34ad, #081b3426 28%, #081b3494 56%, #081b34fa 100%);
+}
+.app-login-shell .app-login-photo > .public-brand {
+  align-self: flex-start;
+  background: transparent;
+}
+.app-login-shell .app-login-photo-copy {
+  max-width: 33rem;
+  margin: 0;
+}
+.app-login-shell .app-login-photo h2 {
+  color: white;
+  font: 500 clamp(33px, 4vw, 58px)/1.15 var(--font-display);
+  text-wrap: balance;
+}
+.app-login-shell .app-login-photo p {
+  color: #dae7f5;
+  font-size: 15px;
+  margin: 14px 0 0;
+}
+.app-login-scene-index {
+  display: block;
+  margin-bottom: 12px;
+  color: #b2d3ff;
+  font: 500 13px/1 var(--font-display);
+  letter-spacing: 0.15em;
+}
+.app-login-scenes {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+}
+.app-login-scenes button {
+  width: 46px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.app-login-scenes button span {
+  display: block;
+  width: 30px;
+  height: 3px;
+  background: #aac5e285;
+}
+.app-login-scenes button[aria-pressed="true"] span,
+.app-login-scenes button:hover span {
+  background: #fff;
+}
+.app-login-shell .app-login-photo :is(a, button):focus-visible {
+  outline-color: white;
+}
+.login-scene-enter-active,
+.login-scene-leave-active {
+  transition: opacity 420ms ease;
+}
+.login-scene-enter-from,
+.login-scene-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-scene-enter-active,
+  .login-scene-leave-active {
+    transition: none;
+  }
+}
+.app-login-shell .app-login-side {
+  background: #fff;
+  padding-inline: clamp(28px, 4vw, 64px);
+}
+.app-login-shell .app-login-form {
+  width: min(464px, 100%);
+  padding-block: 40px;
+}
+.app-login-shell .app-login-form-intro {
+  text-align: center;
+}
+.app-login-shell .app-login-title h1 {
+  color: #0c1c3a;
+  font: 700 40px/1.25 var(--font-ui);
+  letter-spacing: -0.025em;
+}
+.app-login-shell .app-login-title p {
+  font-size: 14px;
+  color: #6b7d99;
+  line-height: 1.75;
+}
+.app-login-shell .app-login-route-switch {
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid #e2e9f3;
+  border-radius: 8px;
+  background: #f4f7fc;
+}
+.app-login-shell .app-login-route-switch button {
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #6b7d99;
+  font: 500 14px/1.5 var(--font-ui);
+}
+.app-login-shell .app-login-route-switch button.is-active {
+  border-color: #0866e8;
+  color: #fff;
+  background: #0866e8;
+  font-weight: 600;
+}
+.app-login-shell .app-login-field > span {
+  color: #0c1c3a;
+  font-size: 14px;
+  font-weight: 500;
+}
+.app-login-shell .app-login-input-wrap {
+  border-color: #d5e0ef;
+  border-radius: 7px;
+}
+.app-login-shell .app-login-input-wrap:hover {
+  border-color: #a9c9fb;
+}
+.app-login-shell .app-login-input-wrap:focus-within {
+  border-color: #0866e8;
+  box-shadow: 0 0 0 3px #0866e80d;
+}
+.app-login-shell .app-login-input-wrap > svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-left: 14px;
+  fill: none;
+  stroke: #8292aa;
+  stroke-width: 1.5;
+  flex: none;
+}
+.app-login-shell .app-login-input-wrap input {
+  color: #0c1c3a;
+  padding-inline: 12px;
+  font: 400 14px/1.5 var(--font-ui);
+}
+.app-login-shell .app-login-input-wrap input::placeholder {
+  color: #97a5b9;
+  font-size: 14px;
+}
+.app-login-shell .app-login-input-wrap input:focus-visible {
+  outline: none;
+}
+.app-login-shell .app-login-submit {
+  min-height: 48px;
+  border-color: #0866e8;
+  border-radius: 7px;
+  background: #0866e8;
+  font: 600 14px/1.5 var(--font-ui);
+}
+.app-login-shell .app-login-submit:hover:not(:disabled) {
+  background: #0755d0;
+  border-color: #0755d0;
+}
+.app-login-shell .language-switcher button.active {
+  color: #0866e8;
+}
+.app-login-shell .language-switcher button.active::after {
+  background: #0866e8;
+}
+.app-login-shell :is(button, a, input):focus-visible {
+  outline-color: #0866e8;
+}
+.app-login-shell .app-login-page-footer {
+  border-color: #e2e9f3;
+  color: #6b7d99;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .app-login-shell {
+    display: block;
+  }
+  .app-login-shell .app-login-form {
+    margin-block: 56px 40px;
+    padding: 0;
+  }
+  .app-login-shell .app-login-title h1 {
+    font-size: 32px;
+  }
+}
+
+.app-login-shell .app-login-mode-hint {
+  margin: -9px 0 18px;
+  color: #526882;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.app-login-shell .app-login-route-switch button:disabled {
+  cursor: wait;
+}
+.app-login-shell :is(a, button, input):focus-visible {
+  outline: 2px solid #0755d0;
+  outline-offset: 3px;
+}
+
+.app-login-shell .app-login-photo {
+  grid-area: 1 / 1;
+}
+.app-login-shell .app-login-side {
+  grid-area: 1 / 2;
+}
+@media (max-width: 760px) {
+  .app-login-shell .app-login-photo {
+    display: flex;
+    justify-content: flex-end;
+    min-height: 270px;
+    padding: 26px 24px 18px;
+  }
+  .app-login-shell .app-login-photo > .public-brand {
+    display: none;
+  }
+  .app-login-shell .app-login-photo h2 {
+    font-size: clamp(24px, 6.4vw, 34px);
+  }
+}
+
+.app-login-scenes .app-login-scene-control {
+  width: 44px;
+  color: #e0edff;
+  font: 500 24px/1 var(--font-display);
+}
+.app-login-scenes .app-login-scene-control:hover {
+  color: white;
+  background: #ffffff20;
+}
+.app-login-scenes .app-login-scene-play {
+  font-size: 18px;
+}
+@media (max-width: 380px) {
+  .app-login-scenes {
+    gap: 1px;
+  }
+  .app-login-scenes button {
+    width: 44px;
+  }
+}
