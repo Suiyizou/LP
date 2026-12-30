@@ -2,9 +2,9 @@ export const assignmentAssistant = {
   zh: {
     open: "业务助手分票", title: "业务助手 · 按客户分票", preview: "核对分配结果", choose: "按顺序选择客户，最多 8 家",
     clients: "选择客户", task: "告诉助手怎么分", limit: "请先勾选 1–20 票", selected: "已选票单", summary: "本窗口按参考号升序排列，请按左表 T1、T2 分票。每票只给一家客户。",
-    privacy: "用左侧的票号代号和客户字母描述分配。模型只接收代号，无需填写姓名或真实单号。",
+    privacy: "用左侧的票号代号和客户字母描述分配。按固定规则逐票解析，无需填写姓名或真实单号。",
     example: "T1、T2 给 A，T3、T4 给 B", parse: "解析指令", retry: "重新解析", chooseFirst: "请按实际归属选择客户，字母由选择顺序决定。",
-    draft: "仅保存草稿", publish: "同时发布（客户需开通货物追踪权限）", next: "预览分配", save: "确认保存草稿", release: "确认分配并发布",
+    draft: "仅保存草稿", publish: "绑定后，客户及其关联海外代理立即可见。", next: "预览分配", save: "确认保存草稿", release: "确认分配",
     noWrite: "尚未写入。请逐行核对票号、客户和登录名，5 分钟内确认。", pending: "默认存为草稿。已发布的票需先撤回，才能存为草稿。",
     back:"返回修改", cancel:"取消", invalid: "请明确每票的客户，并覆盖所有已选客户。", fail:"未能完成操作，请刷新票单后核对。",
     customer:"接收客户", login:"客户登录名", ticket:"提单号 / 参考号", status:"原状态", NEW:"未分配", DRAFT:"草稿", PUBLISHED:"已发布",
@@ -14,9 +14,9 @@ export const assignmentAssistant = {
   en: {
     open:"Assignment assistant", title:"Assistant · Assign shipments", preview:"Review assignments", choose:"Select up to 8 customers in order",
     clients:"Choose customers", task:"Describe the allocation in Chinese", limit:"Select 1–20 shipments", selected:"Selected shipments", summary:"Use T1, T2 in this window, sorted by reference. One customer per shipment.",
-    privacy:"Use shipment aliases and customer letters. Only aliases are sent to the model. Do not enter names or actual references.",
+    privacy:"Use shipment aliases and customer letters. Fixed rules validate every row. Do not enter names or actual references.",
     example:"T1、T2 给 A，T3、T4 给 B", parse:"Parse instructions", retry:"Parse again", chooseFirst:"Letters follow your selection order.",
-    draft:"Save as draft",publish:"Publish now (tracking access required)", next:"Preview",save:"Confirm drafts",release:"Confirm and publish",
+    draft:"Save as draft",publish:"Customers and their linked overseas agents can view shipments as soon as they are assigned.", next:"Preview",save:"Confirm drafts",release:"Confirm assignment",
     noWrite:"Nothing has been saved. Check each reference and account within five minutes.", pending:"Draft by default. Withdraw published shipments before saving drafts.",
     back:"Edit",cancel:"Cancel",invalid:"Assign every shipment and include all selected customers.",fail:"Could not complete. Refresh and check the list.",
     customer:"Customer",login:"Username",ticket:"Reference",status:"Previous state",NEW:"Unassigned",DRAFT:"Draft",PUBLISHED:"Published",

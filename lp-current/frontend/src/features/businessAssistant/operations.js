@@ -121,23 +121,12 @@ export async function operate({local,query,work,forced,forcedCustomer,englishDra
  const first=briefPhrase(query);
  const permittedNow=id=>permitted(id,identityView());
  if(local.some(id=>!permittedNow(id))){stop(d.denied);return}
- let planned,source=d.using;
- // Explicit clicks, local transfer forms, lists of references, and new credentials need no LLM.
- if(!forced&&!local.some(id=>changes.includes(id)||["capabilities","assign","booking","forecast","pending","tasks","catalog","announcements"].includes(id))
-     &&!query.includes("\n")&&!file){
-   stage(d.planning);
-   try{
-     planned=await api("shipments/assistant/plan",signal,{instruction:first,previous:work.topic||"",
-       hasCustomer:!!work.customer,hasRows:!!work.rows?.length,hasTracking:!!work.tracking});
-   }catch(e){markApiErrorHandled(e);if(e.status===403||e.status===401)throw e}
- }
+ const source=forced?d.using:d.rules;
  if(!alive())return;
- const ids=fact?["insights"]:planFilter(mergePlan(local,planned?.actions),work,query);
- if(trace){trace.suggested=planned?.actions||[];trace.provider=planned?.source;trace.steps=ids;}
+ const ids=fact?["insights"]:planFilter(mergePlan(local,[]),work,query);
+ if(trace){trace.steps=ids;}
  if(!ids.length){if(!local.length)return false;stop(d.blocked);return}
  if(ids.some(id=>!permittedNow(id))){stop(d.denied);return}
- if(planned?.source==="deepseek"&&planned.actions?.length&&planned.actions.every(x=>ids.includes(x)))source="DeepSeek";
- else if(!forced)source=d.rules;
  stage(d.read);
  let customer=null,people=[],page=1,uncertain=false,evidence={};
  if(ids.some(x=>relevant.includes(x))||forcedCustomer){
@@ -272,7 +261,7 @@ export async function operate({local,query,work,forced,forcedCustomer,englishDra
    if(insight&&cards.length)emit({kind:"desk",text:"",source,cards,work:active,card:cards.at(-1)});
    if(trace)trace.count=selection?.length;
    tracking(query,customer,after,source,selection,{file,compareYesterday:compareYesterday(query),
-     autoRun:!forced&&!!customer&&!file&&(compareYesterday(first)||explicitTracking(first)&&(!!selection?.length||lex.all.test(first))),trace});return;
+     autoRun:false,trace});return;
  }
  let narrowed=!!insight,day=null;
  for(let id of ids){

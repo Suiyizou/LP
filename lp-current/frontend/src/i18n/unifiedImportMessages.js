@@ -1,19 +1,26 @@
+// Labels found in spreadsheet summary rows, in either interface language.
+export const packingSummaryLabel = /^(?:合计|总计|小计|(?:grand\s*)?(?:sub)?total\b)/iu;
+
 const zh = {
   textEditor: {
     label: "货物明细",
-    hint: "请保留独立包装编号、尺寸单位、包装数和单包装毛重，便于逐项核对。"
+    hint: "每行一类货物，写明包装类型、外箱尺寸和单位、箱数、每箱毛重及装载要求。已有包装编号请保留。",
+    missingType: "无法确认外包装。请在原文对应行注明包装类型，例如“包装类型：木箱”，再重新识别。",
+    line: "原文第 {rows} 行"
   },
   eyebrow: "SMART IMPORT",
   reviewBadge: "逐项审阅后导入",
   stepsLabel: "导入步骤",
   sourceStepHint: "保留原始文件与单位",
   sourceStep: "提供货物资料",
-  orText: "或直接粘贴货物明细",
-  useText: "使用文字输入",
-  taggedDownload: "下载带标签模板",
-  taggedUpload: "按模板本地导入",
-  taggedHelp: "模板三列填“是”或“否”。不可承重即上方禁放货，保持朝上允许水平转向，固定朝向禁止一切旋转。单件毛重须含包装。",
-  textActive: "文字输入已展开",
+  sourceText: "粘贴文字",
+  sourceImage: "上传图片",
+  sourceWorkbook: "Excel / CSV",
+  textHint: "邮件、聊天记录或货物明细",
+  imageHint: "PNG、JPG 或粘贴截图 · 最大 5 MB",
+  workbookHint: "直接选择 XLSX、XLS、CSV 或 TSV",
+  dropHint: "也可将图片或表格拖到这里",
+  taggedDownload: "下载空白表格",
   textSaved: "文字草稿已保留",
   resumeFile: "继续使用文件",
   oneSource: "请一次选择一个表格或图片，完成核对导入后再添加下一份。",
@@ -50,7 +57,7 @@ const zh = {
   },
   title: "智能导入",
   description:
-    "上传表格、图片，或直接粘贴文字；识别后核对包装、尺寸、数量与重量，再加入货物清单。",
+    "直接粘贴货物明细或上传原始文件，核对后加入清单。",
   choose: "选择表格或图片，也可拖到这里",
   support: "XLSX / XLS / CSV / TSV · PNG / JPEG（图片 ≤5 MB）",
   invalid: "请选择支持的 Excel 文件或不超过 5 MB 的 PNG/JPEG 图片。",
@@ -112,19 +119,23 @@ const zh = {
 const en = {
   textEditor: {
     label: "Cargo details",
-    hint: "Keep package IDs, dimension units, package counts and gross weight per package in the original text."
+    hint: "Use one line per cargo type. Include packaging, dimensions with units, package count, gross weight per package, handling rules and any package IDs.",
+    missingType: "Specify the packaging on this line (for example, wooden crate or carton) and recognize again.",
+    line: "Source line {rows}"
   },
   eyebrow: "SMART IMPORT",
   reviewBadge: "Review before import",
   stepsLabel: "Import steps",
   sourceStepHint: "Keep original sources and units",
   sourceStep: "Provide cargo details",
-  orText: "Or paste cargo details directly",
-  useText: "Use text input",
-  taggedDownload: "Download handling template",
-  taggedUpload: "Import template locally",
-  taggedHelp: "Enter yes or no. Non-stackable keeps the top clear. Upright permits only horizontal turns. Fixed orientation locks every axis. Include packaging in unit gross weight.",
-  textActive: "Text input is open",
+  sourceText: "Paste text",
+  sourceImage: "Upload image",
+  sourceWorkbook: "Excel / CSV",
+  textHint: "Email, chat or cargo details",
+  imageHint: "PNG, JPG or paste a screenshot · max 5 MB",
+  workbookHint: "Select an XLSX, XLS, CSV or TSV file",
+  dropHint: "Or drop an image or spreadsheet here",
+  taggedDownload: "Download blank sheet",
   textSaved: "Text draft saved",
   resumeFile: "Return to file",
   oneSource: "Choose one workbook or image at a time. Review and import it before adding another source.",
@@ -164,7 +175,7 @@ const en = {
   },
   title: "Smart import",
   description:
-    "Upload a workbook or image, or paste text. Review packaging, dimensions, quantities and weights before adding cargo.",
+    "Paste the cargo details or upload the original file, then check the results before importing.",
   choose: "Choose or drop a workbook or image",
   support: "XLSX / XLS / CSV / TSV · PNG / JPEG (images ≤5 MB)",
   invalid: "Choose a supported workbook or a PNG/JPEG no larger than 5 MB.",

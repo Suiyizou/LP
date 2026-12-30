@@ -310,7 +310,7 @@ public class BusinessCustomerService {
     String scope = actor.isAdmin() ? "" : " AND responsible_agent_id = ?";
     if (!actor.isAdmin()) args.add(actor.id());
     String sql = "SELECT public_id, client_code FROM cp_customers WHERE status='ACTIVE' "
-        + "AND party_role IN ('SHIPPER','CONSIGNEE') AND client_code IN ("
+        + "AND party_role IN ('SHIPPER','CONSIGNEE') AND UPPER(TRIM(client_code)) IN ("
         + String.join(",", java.util.Collections.nCopies(codes.size(), "?")) + ")" + scope;
     Map<String, String> pins = new LinkedHashMap<>();
     jdbcTemplate.query(sql, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
@@ -340,21 +340,18 @@ public class BusinessCustomerService {
     String reason = code.isEmpty() ? "MISSING_CODE" : pin == null ? "NO_MATCH"
         : pin.isBlank() ? "AMBIGUOUS" : "CODE_CHANGED";
     if (!code.isBlank() && pin != null && !pin.isBlank()) {
-      List<Object> args = new ArrayList<>(List.of(pin, code));
-      String scope = actor.isAdmin() ? "" : " AND responsible_agent_id = ?";
-      if (!actor.isAdmin()) args.add(actor.id());
-      List<Long> ids = jdbcTemplate.query("SELECT id,client_code FROM cp_customers WHERE public_id=? AND "
-          + "client_code=? AND status='ACTIVE' AND party_role IN ('SHIPPER','CONSIGNEE')" + scope + " FOR UPDATE",
-          (rs, n) -> code.equalsIgnoreCase(rs.getString("client_code")) ? rs.getLong("id") : null, args.toArray());
-      if (ids.size() == 1 && ids.get(0) != null) {
-        long customerId = ids.get(0);
+      var matcher = new CustomerClientCodeMatcher(jdbcTemplate);
+      var candidates = matcher.candidates(code, actor);
+      if (candidates.size() > 1) reason = "AMBIGUOUS";
+      if (candidates.size() == 1 && pin.equals(candidates.get(0).publicId())) {
+        long customerId = candidates.get(0).id();
         // A different pre-existing grant must be reviewed, even if the logistics roles differ.
         boolean conflict = !jdbcTemplate.queryForList(
             "SELECT customer_id FROM cp_customer_shipment_access WHERE shipment_id=? AND customer_id<>? FOR UPDATE",
             Long.class, shipment.id(), customerId).isEmpty();
         if (!conflict) {
           bindingService.assignShipments(
-              new ShipmentAssignmentRequest(List.of(publicId), pin, !placeholder), actor, source);
+              new ShipmentAssignmentRequest(List.of(publicId), pin, true), actor, source);
           jdbcTemplate.update("""
               UPDATE cp_shipment_client_match_queue
               SET match_status='RESOLVED',match_reason='CODE_BOUND',matched_customer_id=?,
@@ -362,22 +359,16 @@ public class BusinessCustomerService {
               WHERE shipment_id=? AND match_status='PENDING' AND imported_client_code=?
               """, customerId, shipment.id(), code);
           receipt.put("customerId", pin);
-          receipt.put("codeAssignment", placeholder ? "BOUND_ONLY" : "PUBLISHED");
+          receipt.put("codeAssignment", "PUBLISHED");
           return receipt;
         }
         reason = "ROLE_CONFLICT";
       }
     }
-    jdbcTemplate.update("""
-        INSERT INTO cp_shipment_client_match_queue
-          (shipment_id, imported_client_code, match_status, match_reason, requested_by, created_at, updated_at)
-        VALUES (?, ?, 'PENDING', ?, ?, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
-        ON DUPLICATE KEY UPDATE imported_client_code=VALUES(imported_client_code), match_status='PENDING',
-          match_reason=VALUES(match_reason), requested_by=VALUES(requested_by),
-          matched_customer_id=NULL,resolved_at=NULL,updated_at=CURRENT_TIMESTAMP(6)
-        """, shipment.id(), code, reason, actor.id());
-    auditService.shipment(actor, "TRACKING_CODE_PENDING", shipment.id(), reason, source);
-    receipt.put("codeAssignment", "PENDING");
+    boolean assigned = !jdbcTemplate.queryForList(
+        "SELECT customer_id FROM cp_customer_shipment_access WHERE shipment_id=?", Long.class, shipment.id()).isEmpty();
+    auditService.shipment(actor, "TRACKING_CODE_UNMATCHED", shipment.id(), reason, source);
+    receipt.put("codeAssignment", assigned ? "UNCHANGED" : "UNASSIGNED");
     receipt.put("reason", reason);
     return receipt;
   }

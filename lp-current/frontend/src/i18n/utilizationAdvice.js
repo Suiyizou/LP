@@ -1,4 +1,5 @@
 const zh = {
+  floor: (count,total,height) => '低层平铺 · '+total+' 件中有 '+count+' 件落地，最高 '+height+' cm。优先让重件落地，沿箱长均衡排布。',
   overall: "整票容积利用率",
   ratio: "净货体积 / 总柜容",
   short: (target, gap) => `按当前柜容，达到 ${target} 还差 ${gap} 净货。`,
@@ -44,6 +45,7 @@ const zh = {
 };
 
 const en = {
+  floor: (count,total,height) => 'Low rows · '+count+' of '+total+' pieces on the floor, '+height+' cm high. Heavier pieces get floor priority, with rows balanced along the container.',
   overall: "Overall volume used",
   ratio: "Cargo / total capacity",
   short: (target, gap) => `Cargo gap to ${target} at current capacity · ${gap}.`,

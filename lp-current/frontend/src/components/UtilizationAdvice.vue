@@ -4,6 +4,7 @@ import { utilizationAdviceText } from "../i18n/utilizationAdvice.js";
 
 type Status = "ready" | "review" | "blocked" | "unknown" | "special";
 interface Advice {
+  floor?: { count:number; total:number; height:number };
   tilted?: number;
   exempt?: boolean;
   balanceReview?: boolean;
@@ -88,6 +89,7 @@ const action = computed(() => {
         <span>{{ text.ratio }} · {{ volume(advice.cargoM3) }} / {{ volume(advice.capacityM3) }} m³</span>
       </div>
       <div class="guidance">
+        <p v-if="advice.floor"><b>{{ text.floor(advice.floor.count, advice.floor.total, format(advice.floor.height)) }}</b></p>
         <p class="caution" v-if="advice.tilted"><b>{{ text.tilted(advice.tilted) }}</b></p>
         <p v-if="met"><b>{{ text.reached(percent(advice.target)) }}</b></p>
         <p v-else>

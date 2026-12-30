@@ -11,7 +11,7 @@ const copy = {
     stale: "箱动态待刷新", noTime: "暂无时间", plan: "预计", actual: "实际",
     missing: "暂无记录", counts: "已记录箱数 / 总箱数", unknown: "待确认",
     transit: "中转", sea: "海运", rail: "铁路", truck: "卡车", inland: "内陆", barge: "驳船", intermodal: "联运",
-    dates: "ATD / ATA 为实际离港 / 到港时间，ETD / ETA 为预计时间。横线表示暂无记录。"
+    dates: "ATD / ATA 为实际离港 / 到港时间，ETD / ETA 为预计时间。横线表示船司暂未回报。"
   },
   en: {
     scope: "On this page", all: "All", pending: "Unconfirmed", waiting: "Pre-departure",
@@ -23,7 +23,7 @@ const copy = {
     noTime: "Time unavailable", plan: "Estimated", actual: "Actual", missing: "No record",
     counts: "Reported containers / total", unknown: "Unknown",
     transit: "Transit", sea: "Sea", rail: "Rail", truck: "Truck", inland: "Inland", barge: "Barge", intermodal: "Multimodal",
-    dates: "ATD / ATA are actual departure / arrival dates. ETD / ETA are estimates. A dash means no record."
+    dates: "ATD / ATA are actual departure / arrival dates. ETD / ETA are estimates. A dash means not yet reported by the carrier."
   }
 };
 export const progressLabels = language => copy[language] ?? copy.en;

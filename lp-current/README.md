@@ -1,36 +1,53 @@
-# LP 工作区源码快照 · 2026-12-30
+# LP 正式工作区 · 20261230-twin-v1
 
-本目录保存本地新版工作区。仓库根目录的旧版工程保持原状。本分支供复核，尚有测试和国际化问题，未发布。
+这份源码对应 2026 年 12 月 30 日上线的业务工作区。仓库根目录的同名工程保留历史版本。请从本目录开始。
 
-| 路径 | 内容 |
+| 目录 | 内容 |
 | --- | --- |
-| frontend | Vue 工作区、客户追踪、多式联运路线、装箱、账号管理和测试 |
-| backend-v3 | Java 17 后端、数据库迁移和测试 |
-| center | 统一身份服务，配套的目录和登录 UI 测试放在本目录根部 |
-| scripts/lib | Vue 脚本检查 |
-| tracking-service/public | 前端兼容测试用的既有公开资源，仅包含测试依赖的文件 |
-| docker-compose.yml | 已脱敏的本地测试输入，供迁移归属测试读取。未打包部署环境、私钥或生产采集服务 |
+| [frontend/src/features/twin](frontend/src/features/twin) | 航线与装箱数字孪生。复用已登录账号的票单、当前柜、装箱坐标和进箱步骤 |
+| [frontend/src/workers](frontend/src/workers) | 装箱计算、低层排布、分柜和候选比较 |
+| [frontend/src/features/lpAssistant](frontend/src/features/lpAssistant) | BETA 工具调用、会话历史、权限重查和追问 |
+| [backend-v3](backend-v3) | Java 17 主系统、助手权限与业务接口、数据库迁移、测试 |
+| [release](release) | 发布清单、入口及沿用的船期页面和样式、逐文件校验脚本 |
+| [../twin-module](../twin-module) | 离线算例、视频导出及 Blender 管线 |
+| center、scripts、tracking-service/public | 身份服务源码、检查脚本、兼容测试资源 |
 
-## 复核
+## Web 版复现
 
-在 frontend 运行 `npm ci` 后可分别执行以下检查。
+在本目录用 PowerShell 执行。验收环境为 Windows、Node 24.9、npm 11.6、Java 17、Maven 3.9。构建 Web 版时可跳过桌面安装包下载。
 
-```sh
-node --test test/tracking-route-status.test.mjs test/customer-ocean.test.mjs test/customer-tracking.test.mjs test/ocean-tracking.test.mjs
-npm run test:features
-npx vue-tsc -p tsconfig.vue.json --noEmit
+~~~powershell
+Set-Location frontend
+$env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1'
+npm ci
+$env:VITE_BOOKING_PLATFORM_URL = 'https://booking.logisticspluscn.com/login'
 npm run build:local-queue
-```
+npm run test:features
+npm run typecheck
+Set-Location ..
+node release/verify.mjs --assemble
+~~~
 
-在 backend-v3 运行 `mvn test`。身份服务使用 center 下的锁文件，在 center 执行 `npm ci`，返回本目录执行 `node --test directory.test.mjs login-ui.test.mjs`。不要把测试用的 compose 文件用于上线。
+校验器先检查源码、锁文件及 PDF.js 资源，再比对 Vite 入口和生产入口。线上保留了先前的船期页面，构建后需按清单叠加 release/overlay 的三个文件。--assemble 仅在本地新建 output/20261230-twin-v1，不覆盖已有输出。不加参数只读校验。更新源码后旧清单会报差异，应对照下一次实际发布重新生成。
 
-## 本次复核结论
+~~~powershell
+Set-Location backend-v3
+mvn test
+Set-Location ..
+node release/verify.mjs --backend
+~~~
 
-- Tracking 32 项通过。模拟数据可显示上海至奥克兰海运、奥克兰至亚特兰大铁路续程和分段船期。铁路连线为端点示意。未验证真实铁路站场或生产采集覆盖。
-- 全量前端 1103 项，1101 通过。客户表单失败重试测试未填账号和密码，被表单提前拦截。持久工作区测试未注入 LiveGuide 组件。
-- Vue 类型检查和单独的 Vite 打包通过。正式 LOCAL_QUEUE 构建的国际化扫描在 7 个文件报告 53 处新增中文行，尚未通过。
-- 身份目录和登录 UI 22 项通过。后端 614 项中 609 通过、4 跳过、1 报错。CopilotWorkflowTest 在兼容客户码校验处报错。单独还原前一版六个密码和姓名规则文件仍可复现。
-- 管理员新增员工、海外代理、管理员时，AdminEmployeeDialogs.vue 的提交逻辑仍有 12 位下限。浏览器里 6 位及 11 位密码被拦截，提示却写至少 6 位。
-- 除明确标注 PLANNED 或 ESTIMATED 的事件外，单独带 planned=true 或仅有 estimatedAt 的 Empty Returned 记录仍会触发已还空。需补齐来源边界检查。
-- 96 件混装样本以 2、3、24 为 20GP 柜数上限，快速和标准模式均用 2 柜，利用率约 96.28%。
+后端校验覆盖 437 个编译文件及资源，不同 JDK 或构建工具可能引起字节差异。这里的 docker-compose.yml 为脱敏测试输入。生产凭据、客户数据、采集服务运行环境和独立首页、指引站点没有纳入这次工作区发布。
 
+## 装箱回归
+
+在 frontend 执行以下检查。新增的 14 组输入独立声明件数、柜数或不可装原因，覆盖重货、超长、禁压、小数尺寸、双柜等。每组跑原序、倒序、固定种子乱序，并故意破坏合格结果，验证检查器能识别碰撞、悬空、重复和丢件等 12 类问题。
+
+~~~sh
+npm run test:packing
+npm run test:access
+npm run test:packing-migrated
+node scripts/check-packing-acceptance-matrix.mjs
+~~~
+
+低层排布只适用于部分轻载干柜，单一货型、多组奇数、组合单元等情况会回到通用求解。使用其他方案时仍需检查实际摆放、门洞、承重与现场设备。航线动画按港口和时间估算进度，未接入 AIS。历史会话只保存在当前浏览器，恢复时重新取授权记录。

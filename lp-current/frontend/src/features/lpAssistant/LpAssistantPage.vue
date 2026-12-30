@@ -1,4 +1,11 @@
 <script setup>
+import AssistantModes from "./AssistantModes.vue";
+import { readTools } from "./tools.js";
+import { normalizeCustomer, normalizeShipment, summarize } from "./lookup.js";
+import { Clock, Delete, Close } from "@element-plus/icons-vue";
+import { followUp } from "../../i18n/assistantPatterns.js";
+import { readHistory, saveHistory, scopeFor, makeScope, resolveScope, topics, bookmarkScope, indexVisible, isSubset, breakdown } from "./queryHistory.js";
+import { canUse, identityView } from "../../services/identityCenter.js";
 import { intent } from "../../i18n/assistantPatterns.js";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -6,8 +13,8 @@ import { useI18n } from "vue-i18n";
 import { currentLocale } from "../../i18n";
 import { markApiErrorHandled } from "../../services/apiClient";
 import {
-  fetchAvailableBusinessShipments,
-  fetchBusinessCustomers,
+  readAssistantShipments,
+  readAssistantCustomers,
   fetchPendingClientMatches
 } from "../../services/businessCustomerApi";
 
@@ -29,64 +36,7 @@ const thinking = ref(false);
 const messagesEl = ref(null);
 let nextMessageId = 1;
 
-function normalizeShipment(item) {
-  const shipmentId = item?.shipmentId || item?.publicId || item?.id || "";
-  return {
-    shipmentId,
-    reference:
-      item?.referenceNo ||
-      item?.displayNumber ||
-      item?.bookingNumber ||
-      item?.billOfLading ||
-      item?.reference ||
-      shipmentId ||
-      "—",
-    carrier: item?.carrier || item?.carrierCode || "",
-    status:
-      item?.trackingStatus ||
-      item?.status ||
-      item?.businessStatus ||
-      item?.latestEventName ||
-      copy("unknownStatus"),
-    customer:
-      item?.customerDisplayName ||
-      item?.customerName ||
-      item?.customer?.displayName ||
-      item?.customerLabel ||
-      "",
-    customerClientCode: item?.customerClientCode || item?.clientCode || "",
-    customerAgent:
-      item?.customerAgentDisplayName ||
-      item?.overseaAgentDisplayName ||
-      item?.agentDisplayName ||
-      "",
-    partyRole: item?.customerPartyRole || item?.partyRole || "",
-    vesselVoyage: item?.vesselVoyage || ""
-  };
-}
-function normalizeCustomer(item) {
-  return {
-    id: item?.id || item?.publicId || item?.customerId || "",
-    name: item?.displayName || item?.name || item?.username || item?.id || "—",
-    clientCode: item?.clientCode || item?.client_code || "",
-    partyRole: item?.partyRole || item?.party_role || "",
-    username: item?.username || "",
-    agent:
-      item?.overseaAgentDisplayName ||
-      item?.overseaAgentUsername ||
-      item?.responsibleAgentDisplayName ||
-      "",
-    hasAgent: Boolean(
-      item?.overseaAgentUserId ||
-        item?.overseaAgentDisplayName ||
-        item?.overseaAgentUsername ||
-        item?.responsibleAgentDisplayName
-    ),
-    status: item?.status || "ACTIVE"
-  };
-}
-
-const shipments = computed(() => rawShipments.value.map(normalizeShipment));
+const shipments = computed(() => rawShipments.value.map(item => normalizeShipment(item, copy("unknownStatus"))));
 const customers = computed(() =>
   rawCustomers.value
     .map(normalizeCustomer)
@@ -95,7 +45,7 @@ const customers = computed(() =>
 const shipmentCount = computed(() => Math.max(shipmentTotal.value || 0, shipments.value.length));
 const customerCount = computed(() => Math.max(customerTotal.value || 0, customers.value.length));
 const recentShipments = computed(() => shipments.value.slice(0, 6));
-const unassignedShipments = computed(() => shipments.value.filter((item) => !item.customer));
+const unassignedShipments = computed(() => shipments.value.filter((item) => item.knownOwnership && !item.bound));
 const customersWithoutAgent = computed(() =>
   customers.value.filter(
     (customer) =>
@@ -108,16 +58,11 @@ const pendingTracking = computed(() =>
   )
 );
 const started = computed(() => messages.value.length > 0);
-const currentHour = new Date().getHours();
-const heroTitle = computed(() =>
-  copy(
-    currentHour < 12
-      ? "heroTitleMorning"
-      : currentHour < 18
-        ? "heroTitleAfternoon"
-        : "heroTitleEvening"
-  )
-);
+const partial = computed(() => shipments.value.length < shipmentCount.value);
+const customerLabel = (item) => item.customer || (item.knownOwnership ? copy(item.bound ? "bound" : "noCustomer") : "—");
+const pendingFailed = ref(false);
+const shipmentsFailed = ref(false);
+const customersFailed = ref(false);
 const heroSuggestions = computed(() => [
   {
     key: "shipment",
@@ -149,11 +94,142 @@ const quickActions = computed(() => [
   { key: "shipments", icon: "box", label: copy("quickShipments"), to: { name: "business-shipments" } },
   { key: "customers", icon: "users", label: copy("quickCustomers"), to: { name: "business-customers" } },
   { key: "packing", icon: "layers", label: copy("quickPacking"), to: "/planner/cargos" }
-]);
+].filter((action) => action.key !== "packing" || canUse("packing")));
+const view = identityView();
+const owner = scopeFor(view);
+const valid = () => Boolean(owner) && scopeFor(identityView()) === owner;
+const historyRows = ref(readHistory(view));
+const historyDialog = ref(null);
+const activeId = ref("");
+const search = ref("");
+const confirming = ref("");
+const failedSave = ref(false);
+const checkedAt = ref("");
+const busy = computed(() => loading.value || thinking.value || refreshing.value);
+const titleFor = row => copy(row.turns[0].key);
+const recent = computed(() => historyRows.value.filter(row =>
+  row.turns.some(turn => copy(turn.key).toLowerCase().includes(search.value.trim().toLowerCase()))));
+const dateLabel = at => new Intl.DateTimeFormat(currentLocale.value, {
+  month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"
+}).format(new Date(at));
+const lastBlock = computed(() => messages.value.at(-1)?.block);
+
 function resetChat() {
+  if (busy.value) return;
+  historyDialog.value?.close();
+  activeId.value = "";
+  checkedAt.value = "";
   messages.value = [];
   input.value = "";
-  thinking.value = false;
+}
+function openHistory() {
+  search.value = "";
+  confirming.value = "";
+  historyDialog.value.showModal();
+}
+function persist(rows) {
+  if (!valid()) return;
+  historyRows.value = rows.slice(0,20);
+  failedSave.value = !saveHistory(view,historyRows.value);
+}
+function deleteChat(row) {
+  if (busy.value) return;
+  persist(historyRows.value.filter(r => r.id !== row.id));
+  confirming.value = "";
+  if (activeId.value === row.id) {
+    activeId.value = "";
+    checkedAt.value = "";
+    messages.value = [];
+    input.value = "";
+  }
+}
+function remember(turn) {
+  const at = Date.now();
+  if (!activeId.value) activeId.value = at.toString(36) + "-" + nextMessageId;
+  const id = activeId.value;
+  const previous = historyRows.value.find(row => row.id === id)?.turns ?? [];
+  persist([{id,at,turns:[...previous,turn].slice(-20)},...historyRows.value.filter(row=>row.id!==id)]);
+}
+async function describe(value,block) {
+  const key = topics.find(k => copy(k).toLowerCase() === value.toLowerCase()) || followUp(value);
+  if (key) return {key};
+  if (!block?.scope) return {key:"privateQuestion",raw:value};
+  try { return {...await bookmarkScope(view,block.scope),raw:value}; }
+  catch { return {key:"privateQuestion",raw:value}; }
+}
+function moreRows(block) {
+  if (busy.value || lastBlock.value !== block || !valid()) return;
+  const result = resolveScope(block.scope,shipments.value,customers.value);
+  if (!result) return;
+  block.items = result.items.slice(0,block.items.length + 12);
+}
+function present(result,text) {
+  const clients = result.kind === "customers";
+  if (clients ? customersFailed.value : shipmentsFailed.value) return {text:copy("missing")};
+  const answer = summarize(result, text, copy, clients ? customers.value.length < customerCount.value : partial.value);
+  if (answer.block) {
+    answer.block.scope = makeScope(result.kind,result.items);
+    if (result.items.length > answer.block.items.length) {
+      answer.text = copy(clients ? "customerFound" : "shipmentFound",{count:result.items.length})
+        + (result.duplicate ? " " + copy("sameName") : "");
+    }
+    answer.block.stats = breakdown(result.kind,result.items);
+    answer.block.mixed = result.items.some(i=>i.publication==="MIXED");
+    answer.block.time = updatedAt.value;
+  }
+  return answer;
+}
+function narrow(key,scope) {
+  const result = resolveScope(scope,shipments.value,customers.value,key);
+  if (!result) return {text:copy("needScope")};
+  const answer = present(result,copy(key));
+  if (answer.block) answer.text = copy("filtered")+" "+answer.text;
+  else if (!result.items.length && !loadFailed.value && !partial.value && customers.value.length >= customerCount.value)
+    answer.text = copy("subEmpty");
+  return answer;
+}
+async function reopen(row) {
+  if (!row || busy.value || !valid()) return;
+  historyDialog.value?.close();
+  thinking.value = true;
+  messages.value = [];
+  input.value = "";
+  checkedAt.value = "";
+  activeId.value = row.id;
+  try {
+    await loadSnapshot();
+    if (!valid()) return;
+    let scope;
+    const list = [];
+    const visible = new Map();
+    for (const turn of row.turns) {
+      const text = turn.raw || copy(turn.key);
+      let response;
+      if (isSubset(turn.key)) response = narrow(turn.key,scope);
+      else if (turn.raw || topics.includes(turn.key)) response = await buildAnswer(text);
+      else if (turn.hashes) {
+        const kind = turn.key==="savedCustomers" ? "customers" : "shipments";
+        if (!visible.has(kind)) visible.set(kind,await indexVisible(view,kind,
+          kind==="customers" ? customers.value : shipments.value));
+        const ids = turn.hashes.map(hash=>visible.get(kind).get(hash)).filter(Boolean);
+        const result = resolveScope({kind,ids},shipments.value,customers.value) || {kind,items:[]};
+        response = present(result,text);
+        if (!result.items.length && !loadFailed.value) response = {text:copy("unavailable")};
+      } else response = {text:copy("privateHint")};
+      list.push({id:nextMessageId++,role:"user",text},{id:nextMessageId++,role:"assistant",...response});
+      scope = response.block?.scope;
+    }
+    if (valid()) {
+      messages.value = list;
+      checkedAt.value = updatedAt.value;
+    }
+  } catch (cause) {
+    markApiErrorHandled(cause);
+    await pushAssistant(copy("missing"));
+  } finally {
+    thinking.value = false;
+    await scrollToEnd();
+  }
 }
 
 const roleLabel = (role) => {
@@ -193,56 +269,39 @@ function pushUser(text) {
   return scrollToEnd();
 }
 
+function verifiedList(response) {
+  if (!Array.isArray(response) && !Array.isArray(response?.items) && !Array.isArray(response?.rows))
+    throw Error("Incomplete business list");
+  return response;
+}
 function listFrom(response) {
   if (Array.isArray(response)) return response;
   if (Array.isArray(response?.items)) return response.items;
   if (Array.isArray(response?.rows)) return response.rows;
   return [];
 }
-async function loadAllShipments() {
-  const collected = [];
-  let total = Infinity;
-  for (let page = 1; page <= 10; page++) {
-    const response = await fetchAvailableBusinessShipments({ page, pageSize: 100 });
-    const list = listFrom(response);
-    collected.push(...list);
-    const reported = Number(response?.total);
-    if (Number.isFinite(reported) && reported >= 0) total = reported;
-    if (!list.length || collected.length >= total) break;
-    if (list.length < 100 && !Number.isFinite(Number(response?.total))) break;
-  }
-  return { items: collected, total: Number.isFinite(total) ? total : collected.length };
-}
-async function loadPendingMatches() {
-  if (typeof fetchPendingClientMatches !== "function") return;
-  try {
-    const response = await fetchPendingClientMatches();
-    pendingMatches.value = listFrom(response);
-  } catch (cause) {
-    markApiErrorHandled(cause);
-  }
-}
 async function loadSnapshot({ initial = false } = {}) {
   if (initial) loading.value = true;
   else refreshing.value = true;
   let anyFailed = false;
   const [shipmentResult, customerResult, pendingResult] = await Promise.allSettled([
-    typeof fetchAvailableBusinessShipments === "function"
-      ? loadAllShipments()
-      : Promise.resolve({ items: [] }),
-    typeof fetchBusinessCustomers === "function"
-      ? fetchBusinessCustomers()
-      : Promise.resolve({ items: [] }),
+    readTools.shipments(readAssistantShipments, thinking.value),
+    readTools.customers(readAssistantCustomers),
     typeof fetchPendingClientMatches === "function"
-      ? fetchPendingClientMatches()
+      ? fetchPendingClientMatches().then(verifiedList)
       : Promise.resolve({ items: [] })
   ]);
+  shipmentsFailed.value = shipmentResult.status === "rejected";
+  customersFailed.value = customerResult.status === "rejected";
+  pendingFailed.value = pendingResult.status === "rejected";
   if (shipmentResult.status === "fulfilled") {
     const list = listFrom(shipmentResult.value);
     rawShipments.value = list;
     const total = Number(shipmentResult.value?.total);
     shipmentTotal.value = Number.isFinite(total) && total > 0 ? total : list.length;
   } else {
+    rawShipments.value = [];
+    shipmentTotal.value = 0;
     markApiErrorHandled(shipmentResult.reason);
     anyFailed = true;
   }
@@ -252,12 +311,15 @@ async function loadSnapshot({ initial = false } = {}) {
     const total = Number(customerResult.value?.total);
     customerTotal.value = Number.isFinite(total) && total > 0 ? total : list.length;
   } else {
+    rawCustomers.value = [];
+    customerTotal.value = 0;
     markApiErrorHandled(customerResult.reason);
     anyFailed = true;
   }
   if (pendingResult.status === "fulfilled") {
     pendingMatches.value = listFrom(pendingResult.value);
   } else {
+    pendingMatches.value = [];
     markApiErrorHandled(pendingResult.reason);
     anyFailed = true;
   }
@@ -267,34 +329,11 @@ async function loadSnapshot({ initial = false } = {}) {
   refreshing.value = false;
 }
 async function refreshData() {
-  if (refreshing.value) return;
+  if (refreshing.value || thinking.value || loading.value) return;
+  if (activeId.value) return reopen(historyRows.value.find(row=>row.id===activeId.value));
   await loadSnapshot();
 }
 
-function extractReference(text) {
-  const matches = String(text).toUpperCase().match(/[A-Z0-9][A-Z0-9./-]{3,30}/g) || [];
-  return (
-    matches.find(
-      (token) => /\d/.test(token) && !/^(?:20\d{2}|ETD|ETA|COSCO|MAERSK|OOCL|MSC|CMA)$/.test(token)
-    ) || ""
-  );
-}
-function searchTerms(text) {
-  const cleaned = String(text)
-    .replace(/[？?，,。！!、；;：:]/g, " ")
-    .replace(
-      intent.stopWords,
-      " "
-    );
-  return [
-    ...new Set(
-      cleaned
-        .split(/\s+/)
-        .map((value) => value.trim().toLowerCase())
-        .filter((value) => value.length >= 2)
-    )
-  ];
-}
 function buildSuggestions() {
   const items = [];
   if (pendingMatches.value.length) {
@@ -346,10 +385,8 @@ function pendingBlockItems() {
 async function buildAnswer(raw) {
   const text = String(raw || "").trim();
   const lower = text.toLowerCase();
-  const reference = extractReference(text);
-
   if (intent.unmatched.test(lower)) {
-    await loadPendingMatches();
+    if (pendingFailed.value) return { text: copy("missing") };
     const items = pendingBlockItems();
     if (!items.length) return { text: copy("pendingNone") };
     return {
@@ -362,105 +399,53 @@ async function buildAnswer(raw) {
       text: copy("newShipmentHelp"),
       block: {
         type: "actions",
-        actions: [{ label: copy("goNewShipment"), to: { name: "business-shipments-new" } }]
+        actions: [
+          { label: copy("goNewShipment"), to: { name: "business-shipments-new" } },
+          { label: copy("goCustomers"), to: { name: "business-customers" } },
+          { label: copy("goShipments"), to: { name: "business-shipments" } }
+        ]
       }
     };
   }
-  if (/\betd\b|\beta\b/.test(lower) && !reference) return { text: copy("etdEta") };
+  if (/\betd\b|\beta\b/.test(lower) && !/\d/.test(text)) return { text: copy("etdEta") };
   if (intent.demurrage.test(lower)) return { text: copy("demurrage") };
   if (intent.billRelease.test(lower)) return { text: copy("blAdvice") };
-  if (intent.clientCode.test(lower) && !intent.customerSearch.test(lower)) {
+  if (intent.codeHelp.test(text)) {
     return { text: copy("clientCodeHelp") };
   }
   if (intent.advice.test(lower)) {
+    if (loadFailed.value || pendingFailed.value) return { text: copy("missing") };
+    if (partial.value || customers.value.length < customerCount.value) return {text: copy("incompleteLookup")};
     return { text: copy("suggestionsIntro"), block: { type: "suggestions", items: buildSuggestions() } };
   }
-  if (intent.customer.test(lower)) {
-    const terms = searchTerms(text);
-    const matched = terms.length
-      ? customers.value.filter((customer) =>
-          terms.every((term) =>
-            [customer.name, customer.clientCode, customer.username, customer.agent, customer.partyRole]
-              .filter(Boolean)
-              .join(" ")
-              .toLowerCase()
-              .includes(term)
-          )
-        )
-      : customers.value;
-    if (!matched.length) {
-      return {
-        text: copy("noCustomerFound", { query: terms.join(" ") || text }),
-        block: {
-          type: "actions",
-          actions: [{ label: copy("goCustomers"), to: { name: "business-customers" } }]
-        }
-      };
-    }
-    const items = matched.slice(0, 6);
-    return {
-      text: copy(terms.length ? "customerFound" : "customerList", { count: items.length }),
-      block: { type: "customers", items }
-    };
-  }
-  if (reference || intent.shipment.test(lower)) {
-    let terms = searchTerms(text);
-    if (reference) {
-      const lowerReference = reference.toLowerCase();
-      terms = [lowerReference, ...terms.filter((term) => term !== lowerReference)];
-    }
-    let matched = shipments.value;
-    if (terms.length) {
-      matched = shipments.value.filter((item) =>
-        terms.every((term) =>
-          [
-            item.reference,
-            item.shipmentId,
-            item.carrier,
-            item.status,
-            item.customer,
-            item.customerClientCode,
-            item.customerAgent,
-            item.vesselVoyage
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(term)
-        )
-      );
-    }
-    if (!matched.length) {
-      return {
-        text: copy("noShipmentFound", { query: reference || terms.join(" ") || text }),
-        block: {
-          type: "actions",
-          actions: [{ label: copy("goShipments"), to: { name: "business-shipments" } }]
-        }
-      };
-    }
-    const items = matched.slice(0, 5);
-    return {
-      text: copy(terms.length ? "shipmentFound" : "recentShipments", { count: items.length }),
-      block: { type: "shipments", items }
-    };
+  const result = readTools.query(text, shipments.value, customers.value);
+  if (result) {
+    return present(result,text);
   }
   if (intent.greeting.test(lower)) return { text: copy("greeting") };
   return { text: copy("fallback") };
 }
 async function ask(prompt) {
   const value = String(prompt ?? input.value ?? "").trim();
-  if (!value || thinking.value) return;
+  if (!value || thinking.value || loading.value || refreshing.value) return;
   input.value = "";
-  await pushUser(value);
   thinking.value = true;
+  const previous = lastBlock.value?.scope;
+  const filter = topics.find(k => isSubset(k) && copy(k) === value) || followUp(value);
+  checkedAt.value = "";
+  await pushUser(value);
   try {
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const answer = await buildAnswer(value);
+    await loadSnapshot();
+    if (!valid()) return;
+    const answer = filter ? narrow(filter,previous) : await buildAnswer(value);
+    if (!valid()) return;
+    const turn = await describe(value,answer.block);
+    if (!valid()) return;
+    remember(turn);
     await pushAssistant(answer.text, answer.block || null);
   } catch (cause) {
     markApiErrorHandled(cause);
-    await pushAssistant(copy("fallback"));
+    await pushAssistant(copy("missing"));
   } finally {
     thinking.value = false;
     await scrollToEnd();
@@ -474,31 +459,49 @@ onMounted(() => {
 <template>
   <section class="lp-assistant-page" :class="{ 'is-started': started }">
     <header class="lp-head">
-      <div class="lp-head-main">
-        <span class="lp-head-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7 20c4.2-.5 5.8-6.8 10.4-6.8 2.7 0 4.1 1.6 6.2 3.7" />
-            <circle cx="7" cy="20" r="1.8" fill="currentColor" stroke="none" />
-            <circle cx="23.6" cy="16.9" r="1.8" fill="currentColor" stroke="none" />
-            <path d="m15.7 7.8 1.3 3.5 3.5 1.3-3.5 1.3-1.3 3.5-1.3-3.5-3.5-1.3 3.5-1.3 1.3-3.5Z" fill="currentColor" stroke="none" />
-          </svg>
-        </span>
-        <div>
-          <h1>{{ copy("title") }}</h1>
-          <p>{{ copy("subtitle") }}</p>
-        </div>
-      </div>
+      <AssistantModes />
       <div class="lp-head-actions">
+        <button type="button" class="lp-refresh open-history" :disabled="busy" @click="openHistory">
+          <Clock /> {{ copy("history") }} <span v-if="historyRows.length">{{ historyRows.length }}</span>
+        </button>
         <span class="lp-status" :data-partial="loadFailed">
-          {{ loadFailed ? copy("statusPartial") : copy("statusReady") }}
+          {{ loading ? copy("heroLoading") : loadFailed || pendingFailed ? copy("statusPartial") : copy("statusReady") }}
         </span>
-        <button type="button" class="lp-refresh" :disabled="refreshing" @click="refreshData">
+        <button type="button" class="lp-refresh" :disabled="refreshing || loading || thinking" @click="refreshData">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
           <span>{{ refreshing ? copy("refreshing") : copy("refresh") }}</span>
         </button>
       </div>
     </header>
 
+    <dialog ref="historyDialog" class="history-pane" aria-labelledby="lp-history-title" @click.self="historyDialog.close()">
+      <section>
+        <header><h2 id="lp-history-title">{{ copy("history") }}</h2>
+          <button type="button" :aria-label="copy('historyClose')" @click="historyDialog.close()"><Close /></button>
+        </header>
+        <input v-model="search" type="search" :placeholder="copy('historySearch')" :aria-label="copy('historySearch')" />
+        <button class="start-query" type="button" :disabled="busy" @click="resetChat">＋ {{ copy("newChat") }}</button>
+        <div class="history-list">
+          <p v-if="!recent.length">{{ copy("historyEmpty") }}</p>
+          <div v-for="row in recent" :key="row.id" class="history-item" :class="{selected:row.id===activeId}">
+            <template v-if="confirming!==row.id">
+              <button class="history-select" type="button" @click="reopen(row)" :disabled="busy">
+                <b>{{ titleFor(row) }}</b>
+                <span v-if="row.turns.length>1">{{ copy(row.turns.at(-1).key) }}</span>
+                <small>{{ dateLabel(row.at) }} · {{ copy("historyTurns",{n:row.turns.length}) }}</small>
+              </button>
+              <button type="button" :aria-label="copy('historyDelete')" @click="confirming=row.id"><Delete /></button>
+            </template>
+            <template v-else>
+              <button type="button" @click="confirming=''">{{ copy("historyCancel") }}</button>
+              <button class="delete-query" type="button" @click="deleteChat(row)">{{ copy("historyConfirm") }}</button>
+            </template>
+          </div>
+        </div>
+        <footer>{{ copy(failedSave ? "historyFailed":"historyHint") }}</footer>
+      </section>
+    </dialog>
+    <div v-if="checkedAt || failedSave" role="status" class="check-note">{{ failedSave ? copy("historyFailed") : copy("historyFresh",{time:checkedAt}) }}</div>
     <div class="lp-layout">
       <section class="lp-chat-card">
         <div ref="messagesEl" class="lp-messages" :class="{ 'is-empty': !started }" aria-live="polite">
@@ -508,31 +511,21 @@ onMounted(() => {
           </div>
 
           <section v-else-if="!started" class="lp-hero">
-            <div class="lp-orb-stage" aria-hidden="true">
-              <span class="lp-orb-ring"></span>
-              <span class="lp-orb">
-                <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M16 40c8-1 11-13 20-13 5 0 8 3 12 7" />
-                  <circle cx="16" cy="40" r="3.2" fill="currentColor" stroke="none" />
-                  <circle cx="48" cy="34" r="3.2" fill="currentColor" stroke="none" />
-                  <path d="m31 17 2.4 6.2L40 26l-6.6 2.8L31 35l-2.4-6.2L22 26l6.6-2.8L31 17Z" fill="#ffffff" stroke="none" />
-                </svg>
-              </span>
+            <header class="desk-banner">
+              <h1>{{ copy("deskTitle") }}</h1>
+              <p>{{ copy("deskHint") }}</p>
+            </header>
+            <div class="desk-links">
+              <button type="button" @click="ask(copy('draftSearch'))">{{ copy("draftSearch") }}</button>
+              <button type="button" @click="ask(copy('unassignedSearch'))">{{ copy("unassignedSearch") }}</button>
             </div>
-            <p class="lp-hero-eyebrow">{{ copy("heroEyebrow") }}</p>
-            <h2 class="lp-hero-title">{{ heroTitle }}</h2>
-            <p class="lp-hero-sub">{{ copy("heroSubtitle") }}</p>
-            <p class="lp-hero-connected">
-              <span class="lp-live-dot"></span>
-              {{ copy("heroConnected", { shipments: shipmentCount, customers: customerCount, pending: pendingMatches.length }) }}
-            </p>
             <div class="lp-suggestions-grid">
               <button
                 v-for="item in heroSuggestions"
                 :key="item.key"
                 type="button"
                 class="lp-suggestion-card"
-                :disabled="thinking"
+                :disabled="thinking || refreshing || loading"
                 @click="ask(item.prompt)"
               >
                 <span class="lp-suggestion-icon" :data-kind="item.key">
@@ -563,6 +556,14 @@ onMounted(() => {
                 </span>
                 <div class="lp-bubble">
                   <p>{{ message.text }}</p>
+                  <div v-if="message.block?.stats" class="feedback">
+                    <small>{{ copy("readAt",{time:message.block.time}) }} · {{ copy("filterBy") }}</small>
+                    <button v-for="stat in message.block.stats" :key="stat.key" type="button"
+                      :disabled="!stat.count || busy || lastBlock!==message.block" @click="ask(copy(stat.key))">
+                      {{ copy(stat.key) }} <b>{{ stat.count }}</b>
+                    </button>
+                    <small v-if="message.block.mixed">{{ copy("mixedNote") }}</small>
+                  </div>
                   <template v-if="message.block?.type === 'shipments'">
                     <div class="lp-result-list">
                       <RouterLink
@@ -574,7 +575,7 @@ onMounted(() => {
                         <span class="lp-result-badge" :data-kind="item.carrier ? 'carrier' : 'default'">{{ item.carrier || 'SHP' }}</span>
                         <div class="lp-result-main">
                           <b>{{ item.reference }}</b>
-                          <small>{{ [item.status, item.customer || copy("noCustomer"), item.customerAgent || copy("noAgent")].filter(Boolean).join(" · ") }}</small>
+                          <small>{{ [item.status, customerLabel(item), item.accountNames, item.publication && copy(item.publication), item.customerAgent].filter(Boolean).join(" · ") }}</small>
                         </div>
                         <span class="lp-result-link">{{ copy("viewShipment") }} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></span>
                       </RouterLink>
@@ -591,7 +592,7 @@ onMounted(() => {
                         <span class="lp-result-avatar">{{ (item.name || '?').slice(0, 1) }}</span>
                         <div class="lp-result-main">
                           <b>{{ item.name }} <em v-if="item.clientCode">{{ item.clientCode }}</em></b>
-                          <small>{{ [roleLabel(item.partyRole), item.agent || copy("noAgent")].filter(Boolean).join(" · ") }}</small>
+                          <small>{{ [item.username, roleLabel(item.partyRole), item.agent || copy("noAgent")].filter(Boolean).join(" · ") }}</small>
                         </div>
                         <span class="lp-result-link">{{ copy("viewCustomer") }} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></span>
                       </RouterLink>
@@ -632,6 +633,17 @@ onMounted(() => {
                       </RouterLink>
                     </div>
                   </template>
+                  <div v-if="message.id===messages.at(-1)?.id && !busy" class="feedback">
+                    <button v-if="message.block?.scope && message.block.items.length < message.block.scope.ids.length"
+                      type="button" class="more-rows" @click="moreRows(message.block)">
+                      {{ copy("showMoreRows",{count:Math.min(12,message.block.scope.ids.length-message.block.items.length)}) }}
+                    </button>
+                    <RouterLink v-if="message.block?.type==='shipments' && message.block.stats.some(s=>s.key==='withinFree' && s.count)"
+                      :to="{name:'business-assistant'}">{{ copy("workNext") }}</RouterLink>
+                    <button v-if="message.block?.type!=='shipments'" type="button" @click="ask(copy('chipShipmentsPrompt'))">{{ copy("suggestionShipmentTitle") }}</button>
+                    <button v-if="message.block?.type!=='customers'" type="button" @click="ask(copy('chipCustomersPrompt'))">{{ copy("suggestionCustomerTitle") }}</button>
+                    <button v-if="message.block?.type!=='suggestions'" type="button" @click="ask(copy('chipAdvicePrompt'))">{{ copy("suggestionAdviceTitle") }}</button>
+                  </div>
                 </div>
               </div>
             </template>
@@ -648,6 +660,7 @@ onMounted(() => {
         </div>
 
         <div class="lp-composer">
+          <p v-if="partial" class="limited">{{ copy("limited", { count: shipments.length }) }}</p>
           <form class="lp-composer-box" @submit.prevent="ask()">
             <span class="lp-composer-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7L12 3Z" /><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" /></svg>
@@ -656,16 +669,16 @@ onMounted(() => {
               v-model="input"
               type="text"
               :placeholder="copy('inputPlaceholder')"
-              :disabled="thinking"
+              :disabled="thinking || refreshing || loading"
               autocomplete="off"
             />
-            <button type="submit" class="lp-send" :disabled="thinking || !input.trim()" :aria-label="copy('send')">
+            <button type="submit" class="lp-send" :disabled="thinking || refreshing || loading || !input.trim()" :aria-label="copy('send')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
             </button>
           </form>
           <div class="lp-composer-meta">
             <span>{{ copy("inputHint") }}</span>
-            <button v-if="started" type="button" class="lp-new-chat" @click="resetChat">{{ copy("newChat") }}</button>
+            <button v-if="started" type="button" :disabled="thinking || refreshing" class="lp-new-chat" @click="resetChat">{{ copy("newChat") }}</button>
           </div>
         </div>
       </section>
@@ -679,13 +692,13 @@ onMounted(() => {
           </header>
           <div class="lp-overview-grid">
             <RouterLink :to="{ name: 'business-shipments' }">
-              <b>{{ shipmentCount }}</b><span>{{ copy("overviewShipments") }}</span>
+              <b>{{ loading || shipmentsFailed ? "—" : shipmentCount }}</b><span>{{ copy("overviewShipments") }}</span>
             </RouterLink>
             <RouterLink :to="{ name: 'business-customers' }">
-              <b>{{ customerCount }}</b><span>{{ copy("overviewCustomers") }}</span>
+              <b>{{ loading || customersFailed ? "—" : customerCount }}</b><span>{{ copy("overviewCustomers") }}</span>
             </RouterLink>
-            <RouterLink :to="{ name: 'business-shipments' }" :class="{ 'has-pending': pendingMatches.length }">
-              <b>{{ pendingMatches.length }}</b><span>{{ copy("overviewPending") }}</span>
+            <RouterLink :to="{ name: 'business-shipments', query: { pending: '1' } }" :class="{ 'has-pending': pendingMatches.length }">
+              <b>{{ loading || pendingFailed ? "—" : pendingMatches.length }}</b><span>{{ copy("overviewPending") }}</span>
             </RouterLink>
           </div>
         </section>
@@ -712,7 +725,7 @@ onMounted(() => {
             <RouterLink :to="{ name: 'business-shipments' }">{{ copy("recentAll") }}</RouterLink>
           </header>
           <div class="lp-recent-list">
-            <p v-if="!recentShipments.length" class="lp-side-empty">{{ copy("recentEmpty") }}</p>
+            <p v-if="!recentShipments.length" class="lp-side-empty">{{ copy(shipmentsFailed ? "missing" : "recentEmpty") }}</p>
             <RouterLink
               v-for="item in recentShipments"
               :key="item.shipmentId || item.reference"
@@ -721,7 +734,7 @@ onMounted(() => {
             >
               <div>
                 <b>{{ item.reference }}</b>
-                <small>{{ [item.carrier, item.customer || copy("noCustomer")].filter(Boolean).join(" · ") }}</small>
+                <small>{{ [item.carrier, customerLabel(item), item.publication && copy(item.publication)].filter(Boolean).join(" · ") }}</small>
               </div>
               <span class="lp-recent-status">{{ item.status }}</span>
             </RouterLink>
@@ -756,39 +769,6 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-.lp-head-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.lp-head-mark {
-  display: grid;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: var(--radius-card);
-  color: var(--color-surface);
-  background: var(--color-primary);
-}
-.lp-head-mark svg {
-  width: 24px;
-  height: 24px;
-}
-.lp-head h1 {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: var(--text-page-title);
-  font-weight: var(--weight-heading);
-  line-height: 1.45;
-}
-.lp-head p {
-  margin: 3px 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-caption);
 }
 .lp-head-actions {
   display: flex;
@@ -902,87 +882,6 @@ onMounted(() => {
   border: 2px solid var(--color-border);
   border-top-color: var(--color-accent);
   animation: lp-spin 0.9s linear infinite;
-}
-.lp-hero {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  padding: 4px 4px 6px;
-  text-align: center;
-  animation: lp-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.lp-orb-stage {
-  position: relative;
-  display: grid;
-  width: 68px;
-  height: 68px;
-  margin-bottom: 10px;
-  place-items: center;
-}
-.lp-orb-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 24px;
-  background: conic-gradient(from 210deg, rgba(42, 164, 201, 0), rgba(42, 164, 201, 0.45), rgba(27, 108, 168, 0.12), rgba(42, 164, 201, 0));
-  filter: blur(6px);
-  animation: lp-spin 9s linear infinite;
-}
-.lp-orb {
-  position: relative;
-  display: grid;
-  width: 60px;
-  height: 60px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.38);
-  border-radius: var(--radius-card);
-  color: #eaf8ff;
-  background: var(--color-primary);
-  animation: lp-float 5.6s ease-in-out infinite;
-}
-.lp-orb svg {
-  width: 38px;
-  height: 38px;
-}
-.lp-hero-eyebrow {
-  margin: 0;
-  color: var(--color-link);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-heading);
-}
-.lp-hero-title {
-  margin: 5px 0 0;
-  color: var(--color-primary);
-  font-size: 18px;
-  font-weight: var(--weight-heading);
-  line-height: 1.45;
-}
-.lp-hero-sub {
-  margin: 6px 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-body);
-}
-.lp-hero-connected {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 10px 0 0;
-  padding: 5px 11px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  color: #3d6486;
-  background: var(--color-sheet);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-label);
-  font-variant-numeric: tabular-nums;
-}
-.lp-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-success);
 }
 .lp-suggestions-grid {
   display: grid;
@@ -1705,4 +1604,33 @@ onMounted(() => {
     max-height: 260px;
   }
 }
+.lp-head-actions {flex-wrap:wrap}
+.lp-head-actions .open-history {display:inline-flex;align-items:center;gap:6px}
+.open-history svg,.history-pane svg {width:16px;height:16px}
+.history-pane {padding:0;border:0;margin:0 0 0 auto;max-height:none;height:100dvh;color:#172a45;width:min(380px,100vw);max-width:100vw;box-shadow:-10px 0 45px #0d233622}
+.history-pane::backdrop {background:#152b4930}
+.history-pane section {display:flex;flex-direction:column;gap:16px;padding:24px;height:100%;box-sizing:border-box}
+.history-pane header,.history-item {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.history-pane h2 {margin:0;font-size:19px}
+.history-pane button,.feedback button {display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:5px;color:#30496a;font-size:13px;cursor:pointer;padding:9px}
+.history-pane input {padding:10px 12px;border:1px solid #c9d5e3;border-radius:5px;font-size:14px}
+.history-pane .start-query {background:#174f9b;color:#fff}
+.history-pane .start-query:hover {background:#103d7e}
+.history-list {overflow:auto;flex:1}
+.history-item {min-height:68px;border-bottom:1px solid #e4eaf3;padding:0 8px}
+.history-pane .history-select {align-items:start;flex:1;text-align:left;flex-direction:column;gap:6px}
+.history-select span {font-size:12px;color:#476386}
+.history-pane .delete-query {color:#a12a2a}
+.history-item.selected,.history-item:hover,.history-pane button:hover {background:#f1f6fe}
+.history-item small,.history-pane footer,.check-note,.feedback small {font-size:12px;color:#566c86;line-height:1.55}
+.check-note {margin:0 0 -6px}
+.feedback {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0}
+.feedback button,.feedback a {border:1px solid #d5e2f6;color:#154a96;background:#f4f8ff;font-size:13px;padding:6px 9px;border-radius:5px;text-decoration:none}
+.feedback button b {margin-left:9px;font-size:14px;font-variant-numeric:tabular-nums}
+.feedback button:disabled {opacity:.65;cursor:default}
+.feedback button:enabled:hover,.feedback a:hover {border-color:#91b6e7;background:#e7f1ff}
+.feedback small {display:block;flex-basis:100%}
+@media(max-width:640px){.lp-head-actions .lp-status{display:none}.lp-head-actions{gap:5px}}
 </style>
+
+<style scoped src="./desk.css"></style>

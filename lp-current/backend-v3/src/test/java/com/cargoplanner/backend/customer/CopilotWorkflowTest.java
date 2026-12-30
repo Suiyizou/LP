@@ -100,7 +100,13 @@ class CopilotWorkflowTest {
     var request=new MockHttpServletRequest();
     request.setRemoteAddr(IP);
     for (int i=0;i<4;i++) {
-      var login=auth.login(new CustomerLoginRequest("lab.demo."+i,passes.get(i),"LAB000"+i),request);
+      String username = "lab.demo." + i;
+      String password = passes.get(i);
+      String businessCode = "LAB000" + i;
+      // A CRM routing code is never a login credential. Old clients cannot supply it as one.
+      assertThatThrownBy(() -> auth.login(new CustomerLoginRequest(username, password, businessCode), request))
+          .isInstanceOf(ApiException.class);
+      var login=auth.login(new CustomerLoginRequest(username,password,null),request);
       var client=auth.authenticate(login.token(),request);
       var list=tracking.listAssignedSnapshots(client);
       assertThat(list.path("total").asInt()).isEqualTo(2);

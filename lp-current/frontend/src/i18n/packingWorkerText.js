@@ -5,6 +5,7 @@ export const PACKING_WORKER_TEXT = {
   missingCapacity: "请选择允许装箱并已核实额定载重的柜型。",
   invalidRow: index => `第 ${index} 行货物资料不完整。请填写正整数件数、有效的长宽高和毛重。`,
   optionalSearchEnd: "大批量补充搜索达到时限，保留已逐件验证的完整方案。",
+  lowRows: "低层平铺与对称排布",
   mixedStackStrategyName: "整票分柜与混合码垛",
   panelSectionStrategyName: "长板材分段紧凑装载",
   nonStackFoundationStrategyName: "LAFF 不可重压基础优先",

@@ -19,7 +19,7 @@ export const workbenchJourneyMessages = {
     },
     assistant: {
       title: "业务助手",
-      steps: "说出分票要求 → 核对每票对应的客户 → 确认发布",
+      steps: "说出分票要求 → 核对每票对应的客户 → 确认分配",
       action: "打开助手"
     }
   },

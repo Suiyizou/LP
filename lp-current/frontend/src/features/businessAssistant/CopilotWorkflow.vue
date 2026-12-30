@@ -20,7 +20,7 @@ const allocation=action==="allocateClients", create=action==="createShipment", e
 const {locale}=useI18n();
 const lang=computed(()=>locale.value.startsWith("en")?"en":"zh");
 const c=computed(()=>workflowCopy[lang.value]);
-const directory=ref([]), recipients=ref([]), publish=ref(false), each=ref(""), editForm=ref({});
+const directory=ref([]), recipients=ref([]), each=ref(""), editForm=ref({});
 const allocationDraft=ref(null);
 const tickets=ref([]), additions=ref([]), text=ref(""), dirty=ref(false), duplicates=ref(0), pending=ref(null);
 const busy=ref(false), loaded=ref(false), error=ref(""), checked=ref(false), picking=ref(false);
@@ -93,7 +93,6 @@ async function initialize() {
       const draft=allocationInput(job.command,directory.value,job.clients);
       allocationDraft.value=draft;
       recipients.value=draft.rows;
-      publish.value=draft.publish;
       // A file or pasted list overrides the earlier context even if parsing fails.
       tickets.value=job.file || /\n\s*\S/.test(job.command) ? [] : reusableTickets(draft,contextRows.value);
       each.value=suggestedEach(draft,recipients.value,tickets.value);
@@ -150,7 +149,7 @@ function prepare() {
     const groups=groupTickets(recipients.value,tickets.value,each.value);
     if (!groups || !Number.isInteger(each.value) || each.value<1) throw Error(c.value.count);
     if (groups.some(x=>!x.id && !(x.displayName&&x.username&&x.partyRole&&x.clientCode))) throw Error(c.value.invalid);
-    return {action,recipients:groups,publish:publish.value};
+    return {action,recipients:groups,publish:true};
   }
   if (create) {
     if (additions.value.some(x=>!x.carrier||!x.type||!x.number)) throw Error(c.value.invalid);
@@ -264,8 +263,7 @@ async function confirm() {
       </template>
       <template v-if="allocation">
         <div v-if="tickets.length" class="ordered"><span v-for="(t,k) in tickets" :key="k"><b>{{ k+1 }}</b> {{ t.referenceNo }} → {{ !allocationIssue&&recipients[Math.floor(k/each)]?String.fromCharCode(65+Math.floor(k/each)):"?" }}</span></div>
-        <label class="check-line"><input v-model="publish" type="checkbox"/>{{ c.publish }}</label>
-        <p v-if="!publish">{{ c.draft }}</p>
+        <p>{{ c.publish }}</p>
       </template>
       <template v-else-if="create">
         <p>{{ c.createHint }}</p>

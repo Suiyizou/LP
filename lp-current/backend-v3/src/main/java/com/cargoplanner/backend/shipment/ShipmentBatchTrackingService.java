@@ -4,7 +4,6 @@ import com.cargoplanner.backend.auth.AuthenticatedUser;
 import com.cargoplanner.backend.common.ApiException;
 import com.cargoplanner.backend.customer.BusinessCustomerService;
 import com.cargoplanner.backend.customer.CustomerShipmentBindingRequest;
-import com.cargoplanner.backend.customer.ShipmentPublicationRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PreDestroy;
@@ -492,15 +491,6 @@ public class ShipmentBatchTrackingService {
         task.owner,
         "batch:" + task.id
     );
-    if (task.publishToCustomer) {
-      customerService.setShipmentPublication(
-          task.customerId,
-          item.shipmentId,
-          new ShipmentPublicationRequest(true),
-          task.owner,
-          "batch:" + task.id
-      );
-    }
   }
 
   private void trackWithRetry(BatchTask task, BatchItem item) {

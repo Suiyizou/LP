@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { currentLocale } from "../../i18n";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+import AssistantBeta from "../../features/lpAssistant/AssistantBeta.vue";
 import { workbenchJourneyMessages } from "../../i18n/workbenchJourneyMessages.js";
 import { assistantRegistration } from "../../modules/shipments/assistantModule.js";
 
@@ -37,7 +38,7 @@ const workflows = computed(() => [
       <RouterLink v-for="flow in workflows" :key="flow.icon" :to="flow.to" class="journey">
         <span class="journey__icon"><WorkspaceIcon :name="flow.icon" /></span>
         <div class="journey__copy">
-          <h3>{{ flow.title }}</h3>
+          <h3>{{ flow.title }} <AssistantBeta v-if="flow.icon === 'assistant'" /></h3>
           <p>{{ flow.steps }}</p>
           <span>{{ flow.action }}</span>
         </div>

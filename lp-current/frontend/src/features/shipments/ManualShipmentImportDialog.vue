@@ -176,12 +176,7 @@ function agentOptionLabel(agent: any) {
                     </el-select>
                   </label>
                 </div>
-                <el-checkbox
-                  :model-value="workflow.shipmentExcelPublishToCustomer"
-                  @update:model-value="workflow.shipmentExcelPublishToCustomer = Boolean($event)"
-                >
-                  {{ t("customers.importPublishToCustomer") }}
-                </el-checkbox>
+                <p class="manual-required-hint">{{ t("customers.importPublishToCustomer") }}</p>
               </section>
               <div
                 v-loading="workflow.shipmentExcelImportParsing"

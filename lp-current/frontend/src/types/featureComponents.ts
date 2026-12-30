@@ -68,7 +68,6 @@ export interface ManualShipmentCreateWorkflow extends ShipmentEntryCommon {
   creatingShipment: boolean;
   shipmentCreateCustomerId: string | number;
   shipmentCreateOverseaAgentId: string | number;
-  shipmentCreatePublishToCustomer: boolean;
   transferAgents: AgentRecord[];
   activeTransferAgents: AgentRecord[];
   loadingTransferAgents: boolean;
@@ -133,7 +132,6 @@ export interface ManualShipmentImportWorkflow extends ShipmentEntryCommon {
   shipmentExcelCustomerId: string | number;
   shipmentExcelDefaultCustomerId: string | number;
   shipmentExcelAssignAgentId: string | number;
-  shipmentExcelPublishToCustomer: boolean;
   transferAgents: AgentRecord[];
   activeTransferAgents: AgentRecord[];
   loadingTransferAgents: boolean;

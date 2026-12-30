@@ -1,0 +1,11 @@
+# Preserve the original release inputs including mixed CRLF and LF on all platforms.
+frontend/src/** -text
+frontend/public/** -text
+frontend/scripts/** -text
+frontend/index.html -text
+frontend/package*.json -text
+frontend/vite.config.js -text
+backend-v3/src/** -text
+backend-v3/config/** -text
+backend-v3/pom.xml -text
+release/overlay/** -text

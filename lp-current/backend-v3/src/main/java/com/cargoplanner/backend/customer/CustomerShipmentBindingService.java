@@ -79,6 +79,18 @@ public class CustomerShipmentBindingService {
       AuthenticatedUser actor,
       String ipAddress
   ) {
+    return applyAssignment(request, actor, ipAddress, true);
+  }
+
+  // Only the explicit, reviewed assistant draft operation may stage a private draft.
+  @Transactional
+  Map<String, Object> saveAssistantDraft(ShipmentAssignmentRequest request, AuthenticatedUser actor, String ipAddress) {
+    return applyAssignment(request, actor, ipAddress, false);
+  }
+
+  private Map<String, Object> applyAssignment(
+      ShipmentAssignmentRequest request, AuthenticatedUser actor, String ipAddress, boolean publish
+  ) {
     accessGuard.requireManager(actor);
     if (request == null || request.customerId() == null || request.customerId().isBlank()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Select a customer to assign shipments");
@@ -90,14 +102,12 @@ public class CustomerShipmentBindingService {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Shipments can only be assigned to an active customer");
     }
     List<String> shipmentIds = ShipmentReferences.normalizeShipmentIds(request.shipmentIds()).stream().sorted().toList();
-    boolean publish = !Boolean.FALSE.equals(request.publishToCustomer());
     List<ShipmentRecord> shipments = new ArrayList<>();
     for (String shipmentId : shipmentIds) {
       ShipmentRecord shipment = shipmentLookupService.requireShipment(shipmentId);
       lookupService.lockShipment(shipment.id());
       shipmentLookupService.requireShipmentAssignmentAuthority(shipment, actor);
       accessPolicy.ensureShipmentRoleAvailable(shipment.id(), customer.id(), customer.partyRole());
-      if (publish) requirePublishableSnapshot(shipment.id());
       shipments.add(shipment);
     }
     // Validate the whole selection before the first write. The transaction also
@@ -112,35 +122,18 @@ public class CustomerShipmentBindingService {
           "SELECT publication_status FROM cp_customer_shipment_access WHERE customer_id = ? AND shipment_id = ? FOR UPDATE",
           String.class, customer.id(), shipment.id()
       );
-      // Assigning a draft never downgrades an existing publication.
       if (publish || existing.contains("PUBLISHED")) visibleCount++;
-      if (!existing.isEmpty()) {
-        alreadyAssigned++;
-      } else {
-        jdbcTemplate.update(
-            """
+      if (!existing.isEmpty()) alreadyAssigned++;
+      else assigned++;
+      if (publish) {
+        bindVisible(customer, shipment, actor, assignedAt);
+      } else if (existing.isEmpty()) {
+        jdbcTemplate.update("""
             INSERT INTO cp_customer_shipment_access (
               customer_id, shipment_id, relationship_role, publication_status, assigned_by, assigned_at
             ) VALUES (?, ?, ?, 'DRAFT', ?, ?)
-            """,
-            customer.id(), shipment.id(), customer.partyRole(), actor.id(), assignedAt
-        );
-        assigned++;
+            """, customer.id(), shipment.id(), customer.partyRole(), actor.id(), assignedAt);
       }
-      if (publish) {
-        jdbcTemplate.update(
-            """
-            UPDATE cp_customer_shipment_access
-            SET publication_status = 'PUBLISHED',
-                published_at = COALESCE(published_at, ?),
-                published_by = COALESCE(published_by, ?)
-            WHERE customer_id = ? AND shipment_id = ?
-            """,
-            assignedAt, actor.id(), customer.id(), shipment.id()
-        );
-      }
-      overseaAgentService.syncScopeForShipment(customer.id(), shipment.id());
-      overseaAgentService.syncEmployeeAgentParticipant(customer.id(), shipment.id(), actor.id());
     }
     auditService.customer(actor, "ASSIGN_CUSTOMER_SHIPMENTS", customer.id(),
         "Assigned " + assigned + "; existing " + alreadyAssigned
@@ -155,6 +148,21 @@ public class CustomerShipmentBindingService {
     );
   }
 
+  // Visibility follows the grant, independently of when the first carrier snapshot arrives.
+  private void bindVisible(CustomerRecord customer, ShipmentRecord shipment, AuthenticatedUser actor, Timestamp at) {
+    jdbcTemplate.update("""
+        INSERT INTO cp_customer_shipment_access (
+          customer_id, shipment_id, relationship_role, publication_status, assigned_by, assigned_at, published_by, published_at
+        ) VALUES (?, ?, ?, 'PUBLISHED', ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          relationship_role = VALUES(relationship_role), publication_status = 'PUBLISHED',
+          published_at = COALESCE(published_at, VALUES(published_at)),
+          published_by = COALESCE(published_by, VALUES(published_by))
+        """, customer.id(), shipment.id(), customer.partyRole(), actor.id(), at, actor.id(), at);
+    overseaAgentService.syncScopeForShipment(customer.id(), shipment.id());
+    overseaAgentService.syncEmployeeAgentParticipant(customer.id(), shipment.id(), actor.id());
+  }
+
   @Transactional
   public Map<String, Object> bindShipment(
       String customerPublicId,
@@ -162,28 +170,13 @@ public class CustomerShipmentBindingService {
       AuthenticatedUser actor,
       String ipAddress
   ) {
+    lookupService.requireActiveShipmentImportCustomer(customerPublicId, actor);
     CustomerRecord customer = lookupService.requireManaged(customerPublicId, actor);
     ShipmentRecord shipment = shipmentLookupService.resolveShipment(request);
     shipmentLookupService.requireShipmentAssignmentAuthority(shipment, actor);
     lookupService.lockShipment(shipment.id());
     accessPolicy.ensureShipmentRoleAvailable(shipment.id(), customer.id(), customer.partyRole());
-    jdbcTemplate.update(
-        """
-        INSERT INTO cp_customer_shipment_access (
-          customer_id, shipment_id, relationship_role, publication_status, assigned_by
-        ) VALUES (?, ?, ?, 'DRAFT', ?)
-        ON DUPLICATE KEY UPDATE
-          relationship_role = VALUES(relationship_role),
-          assigned_by = VALUES(assigned_by),
-          assigned_at = CURRENT_TIMESTAMP(6)
-        """,
-        customer.id(),
-        shipment.id(),
-        customer.partyRole(),
-        actor.id()
-    );
-    overseaAgentService.syncScopeForShipment(customer.id(), shipment.id());
-    overseaAgentService.syncEmployeeAgentParticipant(customer.id(), shipment.id(), actor.id());
+    bindVisible(customer, shipment, actor, Timestamp.from(Instant.now()));
     auditService.customer(
         actor,
         "BIND_CUSTOMER_SHIPMENT",
@@ -201,6 +194,7 @@ public class CustomerShipmentBindingService {
       AuthenticatedUser actor,
       String ipAddress
   ) {
+    lookupService.requireActiveShipmentImportCustomer(customerPublicId, actor);
     CustomerRecord customer = lookupService.requireManaged(customerPublicId, actor);
     List<String> shipmentIds = ShipmentReferences.normalizeShipmentIds(
         request == null ? null : request.shipmentIds()
@@ -212,27 +206,15 @@ public class CustomerShipmentBindingService {
       ShipmentRecord shipment = shipmentLookupService.requireShipment(shipmentPublicId);
       shipmentLookupService.requireShipmentAssignmentAuthority(shipment, actor);
       lookupService.lockShipment(shipment.id());
-      Integer existing = jdbcTemplate.queryForObject(
-          "SELECT COUNT(*) FROM cp_customer_shipment_access WHERE customer_id = ? AND shipment_id = ?",
-          Integer.class,
-          customer.id(),
-          shipment.id()
-      );
-      if (existing != null && existing > 0) {
+      accessPolicy.ensureShipmentRoleAvailable(shipment.id(), customer.id(), customer.partyRole());
+      boolean visible = !jdbcTemplate.queryForList(
+          "SELECT customer_id FROM cp_customer_shipment_access WHERE customer_id = ? AND shipment_id = ? AND publication_status = 'PUBLISHED'",
+          Long.class, customer.id(), shipment.id()).isEmpty();
+      bindVisible(customer, shipment, actor, Timestamp.from(Instant.now()));
+      if (visible) {
         skipped++;
         continue;
       }
-      accessPolicy.ensureShipmentRoleAvailable(shipment.id(), customer.id(), customer.partyRole());
-      jdbcTemplate.update(
-          """
-          INSERT INTO cp_customer_shipment_access (
-            customer_id, shipment_id, relationship_role, publication_status, assigned_by
-          ) VALUES (?, ?, ?, 'DRAFT', ?)
-          """,
-          customer.id(), shipment.id(), customer.partyRole(), actor.id()
-      );
-      overseaAgentService.syncScopeForShipment(customer.id(), shipment.id());
-      overseaAgentService.syncEmployeeAgentParticipant(customer.id(), shipment.id(), actor.id());
       bound++;
       boundShipmentIds.add(shipment.publicId());
     }

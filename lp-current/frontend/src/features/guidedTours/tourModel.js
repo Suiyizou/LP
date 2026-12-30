@@ -1,6 +1,6 @@
 // All routes are read-only destinations. The guide never invokes a business action.
 export function toursFor(role, allowed) {
-  if (role === "CUSTOMER") return allowed("business") ? ["mine"] : [];
+  if (role === "CUSTOMER") return allowed("business") ? ["mine", "journey"] : [];
   const manager = role === "ADMIN" || role === "BUSINESS";
   if (!manager && role !== "OVERSEA_AGENT") return [];
   const crm = allowed("business");
@@ -8,7 +8,7 @@ export function toursFor(role, allowed) {
   return [
     ...(manager && list ? ["importList", "assign"] : []),
     ...(manager && crm ? ["agent"] : []),
-    ...(list ? ["track"] : []),
+    ...(list ? ["track", "voyage"] : []),
     ...(manager && allowed("packing") ? ["pack"] : [])
   ];
 }
@@ -20,6 +20,8 @@ export const flows = {
   assign: { group: "tracking", path: shipments, steps: ["tickets", "open", "customer", "publish", "confirm", "receipt"] },
   agent: { group: "business", path: "/customers/directory", steps: ["search", "link", "agent", "transfer", "review"] },
   track: { group: "tracking", path: shipments, steps: ["filter", "details"] },
+  voyage: { group: "tracking", path: "/workspace/tracking/overview", steps: ["oceanFind","viewRoute","ports","dates","boxes"] },
+  journey: { path: "/customer-workspace/shipments", steps: ["expandTicket","ports","dates","boxes"] },
   pack: { group: "planning", path: "/planner/cargos", steps: ["cargo", "goal", "run", "summary"] },
   mine: { path: "/customer-workspace/shipments", steps: ["scope", "find", "matches", "export"] }
 };
@@ -27,6 +29,11 @@ export const flows = {
 // Follow Vue state as dialogs open, the user changes their mind or the API rejects a submission.
 // A stale notice from a previous assignment cannot finish a newly started tour.
 export function followAction(flow, step, state) {
+  if (flow === "voyage" || flow === "journey") {
+    const opening = flow === "journey" ? "expandTicket" : "viewRoute";
+    if (state.inDetail) return ["ports","dates","boxes"].includes(step) ? step : "ports";
+    if (flow === "journey" || step !== "oceanFind") return opening;
+  }
   if (flow === "importList") {
     if (state.boundResult) return "batchResult";
     if (state.previousBatch) return "freshBatch";
@@ -69,6 +76,12 @@ export const targets = {
   transfer: ".customer-transfer-dialog button[type=submit]",
   review: ".customer-directory-surface .customer-agent-name",
   filter: ".shipment-filter-bar",
+  oceanFind: ".ocean-heading .el-input",
+  viewRoute: ".ocean-summary .vp-open",
+  expandTicket: ".customer-tracking-list .journey summary",
+  ports: ".oc-view .oc-hero, .journey[open] .journey-body",
+  dates: ".oc-view .oc-steps, .journey[open] .journey-body",
+  boxes: ".oc-view .oc-activity, .journey[open] .journey-body",
   details: ".guide-view-shipment",
   cargo: ".planner-manifest-empty, .planner-manifest-toolbar, .cargo-overview-panel",
   goal: ".planner-manifest .packing-goal-controls",

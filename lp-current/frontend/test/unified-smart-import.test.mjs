@@ -6,10 +6,37 @@ import { computed, effectScope, nextTick, reactive, ref, watch } from "vue";
 import ts from "typescript";
 import {
   classifySmartImportFile,
+  isDirectCargoWorkbook,
   crossCheckImportEvidence
 } from "../src/services/unifiedSmartImport.js";
 import { taskReconciliation, supportsCreatedRecognitionTask } from "../src/services/packingReconciliation.js";
 import { unifiedImportMessages } from "../src/i18n/unifiedImportMessages.js";
+
+test("direct imports require a single flat sheet with unambiguous package units and no totals", () => {
+  const headers = ["Name", "Length cm", "Width cm", "Height cm", "Quantity", "Unit weight kg"];
+  const mapping = Object.fromEntries(["name", "lengthCm", "widthCm", "heightCm", "quantity", "weightKg"]
+    .map((key, index) => [key, headers[index]]));
+  const sheet = { headerRowIndex: 0, headers, mapping, rows: [["A", 20, 30, 40, 5, 6]] };
+  const direct = (...sheets) => isDirectCargoWorkbook({ sheets });
+  assert.equal(direct(sheet), true);
+  assert.equal(direct(sheet, sheet), false);
+  assert.equal(direct({ ...sheet, mapping: { ...mapping, quantity: "" } }), false);
+  assert.equal(direct({ ...sheet, headers: [...headers, "Pallet stack limits"] }), false);
+  assert.equal(direct({ ...sheet, merges: ["A1:A2"] }), false);
+  assert.equal(direct({ ...sheet, formulaCells: ["F2"] }), false);
+  for (const total of ["Grand total", "合计", "小计"]) {
+    assert.equal(direct({ ...sheet, rows: [...sheet.rows, [total, 5]] }), false);
+  }
+});
+
+test("unified import offers three direct actions without a separate template upload or post-import banner", () => {
+  const source = readFileSync(new URL("../src/components/UnifiedSmartImport.vue", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/App.vue", import.meta.url), "utf8");
+  for (const kind of ["text", "image", "excel"]) assert.ok(source.includes('data-source="' + kind + '"'));
+  assert.doesNotMatch(source, /taggedUpload|selectTemplate/);
+  assert.doesNotMatch(app, /cargo-import-check-notice|quickImportPostCheck|planner-import-tabs/);
+  assert.match(app, /!packingReview.canImport \|\| skippedRows > 0/);
+});
 
 const row = (packageNo = "P1", weightKg = 60) => ({
   packageNo,
@@ -196,6 +223,7 @@ function coordinator() {
   const scope = effectScope();
   const api = scope.run(() =>
     new Function(
+      "onMounted", "onBeforeUnmount",
       "defineProps",
       "defineEmits",
       "computed",
@@ -209,6 +237,7 @@ function coordinator() {
       body +
         "\nreturn { primaryHandlers, useTextSource, primaryFile, kind, auxiliaryFile, crossConfirmed, crossBlocked, crossReview, selectPrimary, selectAuxiliary, updateWorkbookReview, updateImageReview, forwardWorkbookImport, forwardImageImport, forwardTextImport, removeAuxiliary }; "
     )(
+      () => {}, () => {},
       () => props,
       () =>
         (...args) =>

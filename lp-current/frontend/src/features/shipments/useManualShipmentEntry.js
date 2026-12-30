@@ -52,13 +52,11 @@ export function useManualShipmentEntry({
   const shipmentCreateDialogOpen = ref(false);
   const shipmentCreateCustomerId = ref("");
   const shipmentCreateOverseaAgentId = ref("");
-  const shipmentCreatePublishToCustomer = ref(true);
   const creatingShipment = ref(false);
   const shipmentExcelImportDialogOpen = ref(false);
   const shipmentExcelCustomerId = ref("");
   const shipmentExcelDefaultCustomerId = ref("");
   const shipmentExcelAssignAgentId = ref("");
-  const shipmentExcelPublishToCustomer = ref(true);
   const transferAgents = ref([]);
   const loadingTransferAgents = ref(false);
   const shipmentExcelImportFileInput = ref(null);
@@ -104,13 +102,9 @@ export function useManualShipmentEntry({
   function matchCustomerByCode(code) {
     const value = normalizeCodeValue(code);
     if (!value) return { status: "empty" };
-    let matches = customerOptions().filter(
+    const matches = customerOptions().filter(
       (customer) => normalizeCodeValue(customer.clientCode) === value
     );
-    if (!matches.length)
-      matches = customerOptions().filter(
-        (customer) => normalizeCodeValue(customer.username) === value
-      );
     if (matches.length === 1) return { status: "matched", customer: matches[0] };
     if (matches.length > 1) return { status: "ambiguous", matches };
     return { status: "unmatched" };
@@ -208,7 +202,7 @@ export function useManualShipmentEntry({
       row.clientNameCode = row.clientNameCode ?? row.payload?.clientNameCode ?? "";
       row.overseaAgentUsername = row.overseaAgentUsername ?? "";
       row._baseWarnings = [...(row.warnings || [])];
-      row.customerId = row.customerId == null ? "" : String(row.customerId);
+      row.customerId = "";
       const match = matchCustomerByCode(row.clientNameCode);
       row.matchStatus = match.status;
       if (!String(row.clientNameCode || "").trim() && shipmentExcelDefaultCustomerId.value) {
@@ -259,7 +253,6 @@ export function useManualShipmentEntry({
       manualSession++;
       shipmentCreateCustomerId.value = "";
       shipmentCreateOverseaAgentId.value = "";
-      shipmentCreatePublishToCustomer.value = true;
       if (open) void loadTransferAgentsForEntry();
     },
     { flush: "sync" }
@@ -285,7 +278,6 @@ export function useManualShipmentEntry({
       shipmentExcelCustomerId.value = "";
       shipmentExcelDefaultCustomerId.value = "";
       shipmentExcelAssignAgentId.value = "";
-      shipmentExcelPublishToCustomer.value = true;
       if (open) void loadTransferAgentsForEntry();
       if (!open) clearExcelInput();
     },
@@ -501,7 +493,7 @@ export function useManualShipmentEntry({
       return;
     const customer = customerById(shipmentCreateCustomerId.value);
     const customerId = customer ? String(customer.id) : null;
-    const publish = Boolean(customerId && shipmentCreatePublishToCustomer.value);
+    const publish = Boolean(customerId || model.shipmentCreateForm.clientNameCode);
     model.shipmentCreateForm.clientNameCode = customer?.clientCode || "";
     const payload = clone(buildManualShipmentPayload(model.shipmentCreateForm));
     const session = manualSession,
@@ -562,7 +554,6 @@ export function useManualShipmentEntry({
   async function startShipmentExcelImport() {
     if (!canStartShipmentExcelImport.value) return;
     const items = clone(shipmentExcelImportPreview.value.items);
-    const publish = Boolean(shipmentExcelPublishToCustomer.value);
     const session = excelSession;
     const current = () =>
       !disposed && session === excelSession && shipmentExcelImportDialogOpen.value;
@@ -650,11 +641,11 @@ export function useManualShipmentEntry({
               item.clientNameCode || item.payload?.clientNameCode || ""
             ).trim();
             // Rows carrying a client code are matched by the server so role
-            // conflicts and unmatched codes go through the same pending queue.
+            // unresolved codes stay unassigned and never fall back to a login name.
             const serverMatchesCode = Boolean(clientCode) && item.matchStatus !== "manual";
             const rowCustomerId =
               !serverMatchesCode && rowCustomer ? String(rowCustomer.id) : null;
-            const rowPublish = Boolean(publish && (serverMatchesCode || rowCustomerId));
+            const rowPublish = Boolean(serverMatchesCode || rowCustomerId);
             const response = await createBusinessShipment(
               item.payload,
               rowCustomerId,
@@ -674,11 +665,11 @@ export function useManualShipmentEntry({
                   ? t("customers.importUpdated")
                   : response?.clientMatchPending
                     ? t("customers.importCreatedPendingMatch", { code: clientCode || "—" })
-                    : rowCustomer || response?.customerId
+                    : response?.customerId
                       ? t("customers.importCreatedWithCustomer", {
                           customer: customerLabel || response?.customerId || ""
                         })
-                      : t("customers.importCreated")
+                      : t("customers.importCreatedUnassigned")
             };
             progress.succeeded++;
           } catch (error) {
@@ -778,13 +769,11 @@ export function useManualShipmentEntry({
     shipmentCreateDialogOpen,
     shipmentCreateCustomerId,
     shipmentCreateOverseaAgentId,
-    shipmentCreatePublishToCustomer,
     creatingShipment,
     shipmentExcelImportDialogOpen,
     shipmentExcelCustomerId,
     shipmentExcelDefaultCustomerId,
     shipmentExcelAssignAgentId,
-    shipmentExcelPublishToCustomer,
     transferAgents,
     activeTransferAgents,
     loadingTransferAgents,

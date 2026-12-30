@@ -1,17 +1,13 @@
-// Run the project's LATEST packing worker (海运自动调载版, frontend/src/workers/packingWorker.js) in Node
-// on a scenario from the project's own test suite (output/LP-装箱复核-20261228/new-suite-20261229/new-suite-cases.json)
-// and write the raw calculation result to realdata/pack-result.json.
-//
-//   node tools/pack-real.mjs                         -> default case gp20x2-full-96 (40HQ evaluation, 96 件)
-//   node tools/pack-real.mjs hq40-long-87            -> another case id
-//   LP_SRC=<frontend dir> node tools/pack-real.mjs   -> point to another frontend source (default: tmp/lp-bind-release/frontend)
-import { readFileSync, writeFileSync } from 'node:fs';
+// Offline test suite. The web page always receives a verified workspace plan.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const PROJ = 'C:/Users/ASUS/Documents/ThirtyPartyShippmentTracking';
-const SRC = process.env.LP_SRC || (PROJ + '/tmp/lp-bind-release/frontend'); // 最新装箱源码（2026-12-29 海运自动调载）
-const SUITE = PROJ + '/output/LP-装箱复核-20261228/new-suite-20261229/new-suite-cases.json';
-const CASE_ID = process.argv[2] || 'gp20x2-full-96';
+import { resolve } from 'node:path';
+const PROJ = resolve(import.meta.dirname,'../..');
+const SRC = process.env.LP_SRC || resolve(PROJ,'lp-current/frontend');
+mkdirSync('realdata',{recursive:true});
+const SUITE = resolve(import.meta.dirname,'examples.json');
+const CASE_ID = process.argv[2] || 'mixed-50';
 
 const { calculate } = await import(pathToFileURL(SRC + '/src/workers/packingWorker.js').href);
 const { cloneDefaultContainers } = await import(pathToFileURL(SRC + '/src/services/localData.js').href);
@@ -22,7 +18,8 @@ if (!cdef) { console.error('case not found:', CASE_ID, '| available:', cases.map
 
 const all = cloneDefaultContainers();
 const byId = new Map(all.map(c => [c.id, c]));
-const containers = cdef.containers.map(id => byId.get(id)).filter(Boolean);
+const containers = cdef.containers.map(id => byId.get(id));
+if(containers.some(c => !c))throw Error("Unknown container in "+CASE_ID);
 const cargos = cdef.cargos.map(c => ({ ...c }));
 
 // same request shape as the project's own run-suite.mjs (new-suite-20261229)
@@ -34,7 +31,7 @@ const request = {
   utilizationPercent: 90,
   supportRatioPercent: 80,
   nonStackSupportRatioPercent: 98.5,
-  accessSettings: { doorEnd: 'max' },
+  accessSettings: cdef.accessSettings || { doorEnd: 'max' },
   optimizationGoal: cdef.goal || 'overall',
   searchMode: cdef.mode || 'standard'
 };
@@ -52,4 +49,4 @@ const summary = (res.evaluations || []).map(e => ({
 console.log(JSON.stringify(summary));
 
 writeFileSync('realdata/pack-result.json', JSON.stringify(res));
-writeFileSync('realdata/pack-case.json', JSON.stringify({ id: cdef.id, group: cdef.group, desc: cdef.desc, cargos: cdef.cargos, containers: cdef.containers }));
+writeFileSync('realdata/pack-case.json', JSON.stringify({ id: cdef.id, request, group: cdef.group, desc: cdef.desc, cargos: cdef.cargos, containers: cdef.containers }));

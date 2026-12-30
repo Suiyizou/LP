@@ -5,7 +5,6 @@ import com.cargoplanner.backend.common.ApiException;
 import com.cargoplanner.backend.customer.BusinessCustomerService;
 import com.cargoplanner.backend.customer.CustomerShipmentBatchBindingRequest;
 import com.cargoplanner.backend.customer.CustomerShipmentBindingRequest;
-import com.cargoplanner.backend.customer.ShipmentPublicationRequest;
 import com.cargoplanner.backend.customer.ShipmentAssignmentRequest;
 import com.cargoplanner.backend.shipment.PublishedShipmentTaskRepository.Item;
 import com.cargoplanner.backend.shipment.PublishedShipmentTaskRepository.ItemKey;
@@ -228,8 +227,7 @@ class PublishedShipmentTaskWorker {
         return;
       }
       if (Boolean.TRUE.equals(task.draft().bindOnSuccess())) {
-        // A manual placeholder can be linked but must not grant visibility without a valid snapshot.
-        customers.assignShipments(new ShipmentAssignmentRequest(List.of(shipmentId), customerId, !manual),
+        customers.assignShipments(new ShipmentAssignmentRequest(List.of(shipmentId), customerId, true),
             owner, auditSource);
       } else if (customerId != null) {
         if (explicitCustomer) {
@@ -238,10 +236,6 @@ class PublishedShipmentTaskWorker {
         } else {
           customers.bindShipment(customerId,
               new CustomerShipmentBindingRequest(shipmentId, null, null, null), owner, auditSource);
-        }
-        if (Boolean.TRUE.equals(task.draft().publishToCustomer())) {
-          customers.setShipmentPublication(customerId, shipmentId,
-              new ShipmentPublicationRequest(true), owner, auditSource);
         }
       }
       advance(task, item, new Outcome(manual ? "MANUAL" : "SUCCEEDED", null, null, null, shipmentId,

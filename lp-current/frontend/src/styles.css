@@ -1288,10 +1288,6 @@ select {
   padding: 0 18px 18px;
 }
 
-.cargo-import-check-notice {
-  margin: 12px 0;
-}
-
 .cargo-template-panel.el-card {
   border-radius: var(--radius-card);
 }

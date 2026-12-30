@@ -377,14 +377,7 @@ const selectedCreateCustomer = computed<any>(() => {
                   }) }}
                 </p>
                 <p v-else class="manual-required-hint">{{ t("customers.createNoCustomerHint") }}</p>
-                <label class="manual-service-choice manual-publish-choice">
-                  <input
-                    v-model="workflow.shipmentCreatePublishToCustomer"
-                    type="checkbox"
-                    :disabled="!selectedCreateCustomer || workflow.entryBusy || workflow.creatingShipment"
-                  />
-                  <span>{{ t("customers.publishToCustomerOnCreate") }}</span>
-                </label>
+                <p v-if="selectedCreateCustomer" class="manual-required-hint">{{ t("customers.publishToCustomerOnCreate") }}</p>
               </section>
 
               <section class="manual-entry-section">

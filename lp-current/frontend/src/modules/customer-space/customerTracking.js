@@ -11,7 +11,7 @@ const list = value => Array.isArray(value) ? value : [];
 function publishedSeaRoute(snapshot, base) {
   const fields = (entry, keys) => Object.fromEntries(keys.filter(key =>
     ["string", "number", "boolean"].includes(typeof entry?.[key])).map(key => [key, entry[key]]));
-  const flags = ["actual", "estimated", "timeType", "semanticKind", "reportedTime", "estimatedAt"];
+  const flags = ["actual", "estimated", "planned", "timeType", "semanticKind", "reportedTime", "sourceTime", "estimatedAt", "plannedTime", "plannedAt"];
   const leg = entry => fields(entry, [...flags, "sequence", "mode", "vesselName", "voyage",
     "loadPort", "dischargePort", "polPort", "podPort", "loadCountryCode", "dischargeCountryCode",
     "actualDeparture", "actualArrival", "estimatedDeparture", "estimatedArrival", "etd", "eta", "atd", "ata"]);
@@ -19,14 +19,15 @@ function publishedSeaRoute(snapshot, base) {
     routingLegs: list(snapshot.routingLegs).filter(Boolean).map(leg),
     sailingSchedule: list(snapshot.sailingSchedule).filter(Boolean).map(leg)
   };
-  if (!oceanLegs(legs).some(l => l.loadPort || l.dischargePort || l.polPort || l.podPort)) return null;
+  const hasPortChain = list(snapshot.route).some(n => /^(FPOL|POL)$/i.test(n?.locationType)) &&
+    list(snapshot.route).some(n => /^(LPOD|POD)$/i.test(n?.locationType));
   const movement = entry => fields(entry, [...flags, "name", "eventName", "event", "status",
     "actualTime", "estimatedTime", "occurredAt", "actualEventDateTime", "eventTime", "dateTime",
-    "location", "city", "locationType", "eventLocation", "containerNumber", "loadStatus", "phase"]);
+    "sequence", "location", "city", "locationType", "eventLocation", "containerNumber", "loadStatus", "phase"]);
   const summary = snapshot.summary || {};
   const route = {
     ...legs,
-    provider: {code: base.carrier},
+    provider: {code: text(snapshot.provider?.code) || base.carrier},
     tracking: {number: base.reference},
     fetchedAt: text(snapshot.fetchedAt),
     routeSource: text(snapshot.routeSource),
@@ -50,6 +51,7 @@ function publishedSeaRoute(snapshot, base) {
       milestones: list(box.milestones).filter(Boolean).map(movement)
     }))
   };
+  if (!hasPortChain && !oceanLegs(route).some(l => l.loadPort || l.dischargePort || l.polPort || l.podPort)) return null;
   return route;
 }
 
@@ -115,8 +117,8 @@ export function customerTracking(row) {
       text(normalized.vesselVoyage) || text(snapshot.routingLegs?.[0]?.vesselName),
     latest: text(latestEvent?.name) || text(latest?.name) || events[0]?.name || base.status,
     place: location(latestEvent?.location) || location(latest?.location) || (!latest?.name ? events[0]?.place : ""),
-    arrival: journey ? text(journey.finalArrival?.actual || journey.arrival.actual) : text(normalized.actualArrival) || text(times?.actualArrival?.reportedTime),
-    eta: journey ? (text(journey.finalArrival?.estimated) || text(journey.finalArrival?.actual ? "" : journey.arrival.estimated)) : text(normalized.estimatedArrival) || text(times?.estimatedFinalArrival?.reportedTime) ||
+    arrival: journey ? text(journey.finalArrival?.actual) : text(normalized.actualArrival) || text(times?.actualArrival?.reportedTime),
+    eta: journey ? (text(journey.finalArrival?.estimated)) : text(normalized.estimatedArrival) || text(times?.estimatedFinalArrival?.reportedTime) ||
       text(times?.estimatedArrival?.reportedTime) || text(summary.estimatedArrival),
     containers: [...new Set(containerNumbers)].join(" · "),
     events

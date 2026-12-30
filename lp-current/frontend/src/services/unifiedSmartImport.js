@@ -1,5 +1,27 @@
+import { packingSummaryLabel } from "../i18n/unifiedImportMessages.js";
 import { cargoProvenance, reviewPackingTask, taskReconciliation } from "./packingReconciliation.js";
 import { reviewImageImport } from "./imageCargoImport.js";
+
+// Only flat, fully mapped tables use the in-browser path. Preserve headings,
+// totals, extra columns, merged packages and multi-sheet evidence for the server.
+export function isDirectCargoWorkbook(book) {
+  if (book?.sheets?.length !== 1) return false;
+  const [sheet] = book.sheets;
+  const { headers = [], mapping = {}, rows = [] } = sheet;
+  if (sheet.headerRowIndex !== 0 || !rows.length || sheet.merges?.length || sheet.formulaCells?.length)
+    return false;
+  const fields = ["name", "quantity", "weightKg", "lengthCm", "widthCm", "heightCm"];
+  if (fields.some((key) => !mapping[key]) || new Set(fields.map(key => mapping[key])).size !== fields.length)
+    return false;
+  if (mapping.totalWeightKg || mapping.dimensionText || new Set(headers).size !== headers.length)
+    return false;
+  const columns = new Set(Object.values(mapping).filter(Boolean));
+  if (headers.some((h) => !columns.has(h))) return false;
+  return !rows.some((row) =>
+    row.length > headers.length ||
+    row.some((cell) => packingSummaryLabel.test(String(cell ?? "").trim()))
+  );
+}
 
 // Both recognizers return canonical centimetres and kilograms. Never compare raw, inferred units.
 export const CROSS_CHECK_FIELDS = ["lengthCm", "widthCm", "heightCm", "quantity", "weightKg"];

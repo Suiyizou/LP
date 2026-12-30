@@ -28,7 +28,7 @@ def arg(name, default=None):
 PLAN_PATH = arg("--plan", "realdata/pack-plan.json")
 OUTDIR = arg("--outdir", "out/blender")
 ANIM = arg("--anim", "0") == "1"
-FPS = int(arg("--fps", "24"))
+FPS = int(arg("--fps", "30"))
 ANIM_FRAMES = int(arg("--frames", "264"))
 RES_X = int(arg("--resx", "1920"))
 RES_Y = int(arg("--resy", "1080"))
@@ -42,6 +42,12 @@ plan = json.load(open(PLAN_PATH, encoding="utf-8"))
 C = plan["container"]
 L, W, H = float(C["L"]), float(C["W"]), float(C["H"])
 ITEMS = plan["items"]
+if not ITEMS or not plan.get("validatedOrder") or plan.get("status") not in ("pass","review"):
+    raise ValueError("Re-export a plan with a validated loading path.")
+if [it.get("order") for it in ITEMS] != list(range(1,len(ITEMS)+1)):
+    raise ValueError("Invalid loading order")
+DOOR = L if plan["doorEnd"] == "max" else 0
+WALL = L - DOOR
 
 # ----------------------------------------------------------------------------- helpers
 
@@ -159,7 +165,7 @@ add_box("ContFloor", L, W, 0.05, L / 2, 0, -0.025, FLOOR_SLAB)
 for nm, sx, sy, sz, cx, cy, cz in [
     ("GlassSideR", L, 0.012, H, L / 2, W / 2, H / 2),
     ("GlassSideL", L, 0.012, H, L / 2, -W / 2, H / 2),
-    ("GlassFront", 0.012, W, H, L, 0, H / 2),
+    ("GlassFront", 0.012, W, H, WALL, 0, H / 2),
     ("GlassRoof", L, W, 0.012, L / 2, 0, H),
 ]:
     add_box(nm, sx, sy, sz, cx, cy, cz, GLASS)
@@ -169,22 +175,19 @@ edges = []
 for z in (0.0, H):
     edges.append(((L + T, T, T), (L / 2, W / 2, z), NEON))
     edges.append(((L + T, T, T), (L / 2, -W / 2, z), NEON))
-    edges.append(((T, W + T, T), (L, 0, z), NEON))
-    edges.append(((T, W + T, T), (0, 0, z), NEON_DOOR))
+    edges.append(((T, W + T, T), (WALL, 0, z), NEON))
+    edges.append(((T, W + T, T), (DOOR, 0, z), NEON_DOOR))
 for x in (0.0, L):
-    m = NEON_DOOR if x == 0.0 else NEON
+    m = NEON_DOOR if x == DOOR else NEON
     edges.append(((T, T, H + T), (x, W / 2, H / 2), m))
     edges.append(((T, T, H + T), (x, -W / 2, H / 2), m))
 for i, (size, loc, mat) in enumerate(edges):
     add_box("edge_%02d" % i, size[0], size[1], size[2], loc[0], loc[1], loc[2], mat, bevel=0.008)
 
 # ----------------------------------------------------------------------------- cargo
-# loading order: farthest from door first, lower layers first
-order = sorted(range(len(ITEMS)), key=lambda i: (-(ITEMS[i]["x"] + ITEMS[i]["w"]), ITEMS[i]["z"], ITEMS[i]["y"]))
-T_LOAD = 11.0
+# Planner order, including support dependencies and the measured door.
 N = len(ITEMS)
-rank = {idx: r for r, idx in enumerate(order)}
-
+ANIM_FRAMES = max(ANIM_FRAMES,N*6+FPS)
 anim_objs = []
 for idx, it in enumerate(ITEMS):
     w, h, d = float(it["w"]), float(it["h"]), float(it["d"])
@@ -192,12 +195,8 @@ for idx, it in enumerate(ITEMS):
     m = cargo_mats.get(it["cargoId"])
     o = add_box("cargo_%03d" % idx, w, h, d, cx, cy, cz, m, bevel=0.006)
     if ANIM:
-        r = rank[idx]
-        dur = 0.42 if it["type"] == "normal" else 0.55
-        start = (r / max(1, N - 1)) * max(0.1, T_LOAD - dur)
-        f0 = int(round(start * FPS)) + 1
-        f1 = f0 + int(round(dur * FPS))
-        shift = cx + w + 0.45  # slide in from outside the door (x = -0.45 .. )
+        f0 = 1 + idx * (ANIM_FRAMES - FPS) // N
+        f1 = (idx + 1) * (ANIM_FRAMES - FPS) // N
         o.hide_render = True
         o.hide_viewport = True
         o.keyframe_insert("hide_render", frame=1)
@@ -206,10 +205,14 @@ for idx, it in enumerate(ITEMS):
         o.hide_viewport = False
         o.keyframe_insert("hide_render", frame=f0)
         o.keyframe_insert("hide_viewport", frame=f0)
-        o.location.x = cx - shift
-        o.keyframe_insert("location", frame=f0)
-        o.location.x = cx
-        o.keyframe_insert("location", frame=f1)
+        # Sample the same motion used by the interactive player.
+        for frame in range(f0, f1+1):
+            pts = it["path"]
+            pos = (frame-f0) / max(1, f1-f0) * (len(pts)-1)
+            i = min(len(pts)-2, int(pos))
+            x, y, z = [a+(b-a)*(pos-i) for a,b in zip(pts[i],pts[i+1])]
+            o.location = (x+w/2, z+h/2, y+d/2)
+            o.keyframe_insert("location", frame=frame)
         anim_objs.append(o)
 
 if ANIM:

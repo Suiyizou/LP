@@ -2,7 +2,7 @@
   <section class="screenshot-import" :aria-label="copy.title" data-i18n-ignore>
     <p v-if="!coordinated">{{ copy.description }}</p>
     <p class="screenshot-note">{{ copy.caution }}</p>
-    <div class="screenshot-capability" :data-image-provider-status="imageAvailability.status" aria-live="polite">
+    <div v-if="!coordinated || capabilityFailed || (!busy && !task && !capabilityLoading)" class="screenshot-capability" :data-image-provider-status="imageAvailability.status" aria-live="polite">
       <p>{{ capabilityMessage }}</p>
       <small v-if="imageAvailability.model">{{ copy.providerModel }}: {{ imageAvailability.model }}</small>
       <button type="button" :disabled="capabilityLoading || busy" @click="loadImageCapabilities">{{ copy.checkProvider }}</button>
@@ -14,7 +14,7 @@
       </figcaption>
       <img class="screenshot-source" :src="previewUrl" :alt="copy.preview" />
     </figure>
-    <div class="screenshot-actions">
+    <div v-if="!coordinated || !task" class="screenshot-actions">
       <label v-if="!sourceFile && !coordinated" class="screenshot-picker">
         {{ copy.choose }}
         <input
@@ -28,7 +28,7 @@
       <span v-if="file && !coordinated" class="screenshot-filename" :title="file.name">{{
         file.name
       }}</span>
-      <button type="button" :disabled="!file || busy || capabilityLoading || !imageAvailability.canRecognize" @click="recognize">{{ imageAvailability.verified ? copy.start : copy.tryStart }}</button>
+      <button v-if="!coordinated || !busy" type="button" :disabled="!file || busy || capabilityLoading || !imageAvailability.canRecognize" @click="recognize">{{ imageAvailability.verified ? copy.start : copy.tryStart }}</button>
       <button v-if="busy" type="button" @click="cancel">{{ copy.cancel }}</button>
     </div>
     <p v-if="status" role="status">{{ status }}</p>
@@ -370,7 +370,11 @@ async function recognize() {
     status.value = "";
     void loadImageCapabilities();
   } catch (error) {
-    if (current()) status.value = copy.value[imageRecognitionFailureKey(error)];
+    if (current()) {
+      status.value = copy.value[imageRecognitionFailureKey(error)];
+      capabilityLoading.value = false;
+      capabilityFailed.value = !imageCapabilities.value;
+    }
   } finally {
     if (run === revision) busy.value = false;
   }
@@ -398,7 +402,10 @@ watch(
   },
   { immediate: true }
 );
-onMounted(() => void loadImageCapabilities());
+onMounted(() => {
+  if (props.coordinated && file.value && !props.reviewOnly) void recognize();
+  else void loadImageCapabilities();
+});
 onBeforeUnmount(() => {
   componentActive = false;
   capabilityRevision++;
@@ -485,7 +492,8 @@ td input:not([type="checkbox"]) {
   box-sizing: border-box;
 }
 td textarea {
-  min-width: 180px;
+  min-width: 132px;
+  width: 100%;
 }
 .invalid {
   background: #fff7ec;
@@ -567,6 +575,13 @@ button:disabled {
   border: 1px solid #e2e9f3;
   border-radius: 8px;
 }
+th:nth-last-child(2), th:nth-last-child(3), th:nth-last-child(4) {
+  min-width: 62px;
+  white-space: nowrap;
+  text-align: center;
+  padding-inline: 4px;
+}
+td:nth-last-child(2), td:nth-last-child(3), td:nth-last-child(4) { text-align: center; }
 th {
   height: 34px;
   box-sizing: border-box;

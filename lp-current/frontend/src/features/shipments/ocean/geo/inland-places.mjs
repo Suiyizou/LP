@@ -1,6 +1,8 @@
 // Schematic city coordinates for common inland / rail hubs. These points are
 // for route display only, not port or rail-station survey data.
 const inlandRows = [
+  ["USMES", "Minneapolis", 44.978, -93.265, "明尼阿波利斯", "MN|Minnesota"],
+  ["CATOR", "Toronto", 43.653, -79.383, "多伦多|多倫多", "ON|Ontario"],
   ["USATL", "Atlanta", 33.749, -84.388, "亚特兰大|亞特蘭大", "GA|Georgia"],
   ["USCHI", "Chicago", 41.8781, -87.6298, "芝加哥", "IL|Illinois"],
   ["USDFW", "Dallas", 32.8998, -97.0403, "达拉斯|達拉斯", "TX|Texas"],

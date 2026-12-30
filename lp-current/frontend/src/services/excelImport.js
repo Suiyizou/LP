@@ -258,7 +258,24 @@ export function downloadTemplateWorkbook(rows) {
 
 export async function readWorkbook(file) {
   const arrayBuffer = await file.arrayBuffer();
-  const workbook = XLSX.read(arrayBuffer, { type: "array", cellDates: false });
+  // Delimited files often arrive without a BOM. Decode non-ASCII column labels
+  // explicitly so the same headers and cargo names work in a CSV and an XLSX.
+  let workbook;
+  if (/\.(csv|tsv)$/i.test(file.name)) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
+      : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null;
+    let source;
+    try {
+      source = new TextDecoder(utf16 || "utf-8", { fatal: true }).decode(bytes);
+    } catch (error) {
+      if (utf16) throw error;
+      source = new TextDecoder("gb18030", { fatal: true }).decode(bytes);
+    }
+    workbook = XLSX.read(source, { type: "string", raw: true, cellDates: false });
+  } else {
+    workbook = XLSX.read(arrayBuffer, { type: "array", cellDates: false });
+  }
   const sheets = workbook.SheetNames.map((name) => {
     const worksheet = workbook.Sheets[name];
     const rawRows = XLSX.utils

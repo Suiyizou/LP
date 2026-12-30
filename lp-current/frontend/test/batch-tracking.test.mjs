@@ -664,7 +664,8 @@ test("reading and reviewing the first 60 source candidates never submits until e
   assert.equal(h.created[0].items.length, 59);
   assert.equal(h.created[0].items[0].id, "TaskScope-row-3");
   assert.equal(h.created[0].items.at(-1).id, "TaskScope-row-61");
-  assert.equal(h.created[0].publishToCustomer, false);
+  assert.equal(h.created[0].customerId, h.ui.batchTrackCustomerId.value);
+  assert.equal(h.created[0].publishToCustomer, true);
 });
 
 test("review acknowledgement is invalidated by exclusions and customer changes; no context customer is silently bound", async (t) => {

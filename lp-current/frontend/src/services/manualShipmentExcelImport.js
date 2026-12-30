@@ -1,3 +1,4 @@
+import { shipmentSheetNote } from "../i18n/businessCode.js";
 import { TRACKING_CARRIERS } from "./trackingCarriers.js";
 
 const MAX_IMPORT_ROWS = 300;
@@ -112,7 +113,7 @@ export function buildManualShipmentImportTemplate(xlsx) {
     ["5. \u5206\u6bb5\u8fd0\u8f93\u3001\u7bb1\u53f7\u548c\u7bb1\u7ea7\u8be6\u60c5\u5747\u4e3a\u9009\u586b\uff1b\u670d\u52a1\u7c7b\u522b\u4f7f\u7528 OCEAN|INLAND|CUSTOMS|WAREHOUSE\u3002"],
     ["6. \u65f6\u95f4\u5efa\u8bae\u4f7f\u7528 yyyy-mm-dd hh:mm\uff1b\u56fd\u5bb6\u4ee3\u7801\u4f7f\u7528 CN\u3001US \u7b49\u4e24\u4f4d\u4ee3\u7801\u3002"],
     ["7. \u627f\u8fd0\u4eba\u652f\u6301 COSCO / CMA / MAERSK / HAPAG_LLOYD / MSC / OOCL\uff1b\u7968\u5355\u5fc5\u987b\u4f7f\u7528\u8ba2\u8231\u53f7\u5efa\u7acb\uff0c\u63d0\u5355\u53f7\u4ec5\u4f5c\u4e3a\u9644\u5c5e\u4fe1\u606f\u3002"],
-    ["8. 在导入预览中选择客户，海外代理账号可选。"]
+    [shipmentSheetNote]
   ], [90]);
   appendTemplateSheet(
     xlsx,

@@ -159,7 +159,13 @@ export function utilizationAdvice(best,original,containers,metrics,alternatives=
   const capacityM3=sum(boxes,b=>b.capacityM3), cargoM3=sum(boxes,raw);
   const bound=capacityBound(containers,cargoM3,sum(boxes,mass),capacityM3,metrics.minimumVolume);
   const overall=best.volumeUtilization.overallPercent;
-  return {overall,target:90,capacityM3,cargoM3,gapM3:Math.max(0,.9*capacityM3-cargoM3),
+  const placed = best.packedBoxes.length === 1 && best.packedBoxes[0].strategyId === "low-rows"
+    ? best.packedBoxes[0].placed : null;
+  const floor = placed?.length ? {
+    count:placed.filter(p=>p.physicalZCm<=EPS).length, total:placed.length,
+    height:Math.max(...placed.map(p=>p.physicalZCm+p.physicalHeightCm))
+  } : undefined;
+  return {overall,...(floor ? {floor} : {}),target:90,capacityM3,cargoM3,gapM3:Math.max(0,.9*capacityM3-cargoM3),
     maxPercent:bound.maxPercent==null?null:Math.max(overall,bound.maxPercent),payloadLimited:!!bound.payloadLimited,
     compared:containers.map(c=>c.id),searched:metrics.searched,boxes,alternatives,
     originalPercent:original?.volumeUtilization.overallPercent??null,originalCount:original?.boxes??null,

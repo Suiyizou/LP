@@ -266,7 +266,7 @@ export function useShipmentBatchTracking({
         ? { mode: "QUERY_ONLY" }
         : {
             customerId: batchTrackCustomerId.value,
-            publishToCustomer: batchTrackPublishToCustomer.value
+            publishToCustomer: true
           })
     };
     requestedMode.value = queryOnly ? "QUERY_ONLY" : "IMPORT";

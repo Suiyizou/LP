@@ -188,6 +188,9 @@ public class CustomerShipmentQueryService {
         ? ""
         : businessFilter.trim().toUpperCase(Locale.ROOT);
     switch (normalizedBusinessFilter) {
+      case "UNASSIGNED" -> filters.add(
+          "NOT EXISTS (SELECT 1 FROM cp_customer_shipment_access bound WHERE bound.shipment_id = s.id)"
+      );
       case "TODAY_CREATED" -> filters.add("s.created_at >= CURRENT_DATE");
       case "TODAY_UPDATED" -> filters.add(
           businessStateSql("TODAY_UPDATED")

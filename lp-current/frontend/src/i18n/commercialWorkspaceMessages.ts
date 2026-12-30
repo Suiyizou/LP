@@ -83,6 +83,7 @@ const entries = {
   shipmentSortAssigned: ["最近分配", "Recently assigned"],
   shipmentSortEtaAsc: ["到达时间从早到晚", "Earliest arrival first"],
   shipmentSortEtaDesc: ["到达时间从晚到早", "Latest arrival first"],
+  shipmentAwaitingTracking: ["待更新", "Awaiting update"],
   shipmentNoStatus: ["暂无运输状态", "Tracking status unavailable"],
   shipmentEmptyHint: [
     "票单发布给本企业后会显示在这里。",

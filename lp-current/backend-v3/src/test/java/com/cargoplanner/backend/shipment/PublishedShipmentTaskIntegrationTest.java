@@ -120,7 +120,7 @@ public class PublishedShipmentTaskIntegrationTest {
     when(customers.bindShipments(anyString(), any(), any(), anyString())).thenAnswer(call -> {
       if (rejectBusinessWrite.getAndSet(false)) throw new TransientDataAccessResourceException("Test outage");
       CustomerShipmentBatchBindingRequest binding = call.getArgument(1);
-      jdbc.update("INSERT INTO test_saved_customer_bindings VALUES (?, ?)",
+      jdbc.update("MERGE INTO test_saved_customer_bindings KEY(customer_id,shipment_id) VALUES (?, ?)",
           call.getArgument(0, String.class), binding.shipmentIds().get(0));
       return Map.of();
     });
@@ -837,7 +837,7 @@ public class PublishedShipmentTaskIntegrationTest {
         "SELECT shipment_id FROM test_saved_customer_bindings WHERE customer_id = 'customer-hayden'",
         String.class)).containsExactly("shipment-1");
     assertThat(itemStatus(id)).containsEntry("shipmentId", "shipment-1");
-    verify(customers).setShipmentPublication(eq("customer-hayden"), eq("shipment-1"), any(), eq(OWNER), anyString());
+    verify(customers).bindShipments(eq("customer-hayden"), any(), eq(OWNER), anyString());
     jdbc.update("""
         INSERT INTO cp_customer_shipment_access VALUES (10, 99, 'SHIPPER', 'PUBLISHED')
         """);
@@ -862,14 +862,14 @@ public class PublishedShipmentTaskIntegrationTest {
     assertThat(jdbc.queryForList(
         "SELECT shipment_id FROM test_saved_customer_bindings WHERE customer_id = 'customer-hayden'",
         String.class)).containsExactly("shipment-1");
-    verify(customers).setShipmentPublication(eq("customer-hayden"), eq("shipment-1"), any(), eq(OWNER), anyString());
+    verify(customers).bindShipments(eq("customer-hayden"), any(), eq(OWNER), anyString());
     assertThat(jdbc.queryForObject(
         "SELECT COUNT(*) FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING'", Integer.class))
         .isZero();
   }
 
   @Test
-  void queryOnlyBatchQueuesUnmatchedClientCodeAsPending() {
+  void queryOnlyBatchKeepsUnrecognizedCodesUnassigned() {
     prepareClientCodeTables();
     String id = publishQueryOnlyItem(itemWithCode("NO-SUCH-CODE"));
     var result = materialize.generate(id,
@@ -878,10 +878,9 @@ public class PublishedShipmentTaskIntegrationTest {
     assertThat(result)
         .containsEntry("generatedCount", 1)
         .containsEntry("matchedCount", 0)
-        .containsEntry("pendingCount", 1);
+        .containsEntry("pendingCount", 0).containsEntry("unassignedCount", 1);
     assertThat(jdbc.queryForObject(
-        "SELECT match_reason FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING' AND imported_client_code = 'NO-SUCH-CODE'",
-        String.class)).isEqualTo("NO_MATCH");
+        "SELECT COUNT(*) FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING'", Integer.class)).isZero();
     assertThat(jdbc.queryForList(
         "SELECT shipment_id FROM test_saved_customer_bindings", String.class)).isEmpty();
     verify(customers, org.mockito.Mockito.never()).bindShipments(anyString(), any(), any(), anyString());
@@ -908,8 +907,8 @@ public class PublishedShipmentTaskIntegrationTest {
         .containsEntry("compensatedCount", 1)
         .containsEntry("matchedCount", 1)
         .containsEntry("skippedCount", 0);
-    verify(customers).setShipmentPublication(
-        eq("customer-hayden"), eq("shipment-1"), any(), eq(OWNER), anyString());
+    verify(customers, org.mockito.Mockito.times(2)).bindShipments(
+        eq("customer-hayden"), any(), eq(OWNER), anyString());
     assertThat(savedShipments()).isEqualTo(1);
     jdbc.update("UPDATE cp_customer_shipment_access SET publication_status = 'PUBLISHED' WHERE customer_id = 10 AND shipment_id = 99");
 

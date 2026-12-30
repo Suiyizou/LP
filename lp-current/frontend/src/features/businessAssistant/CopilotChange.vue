@@ -1,10 +1,11 @@
 <script setup>
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { CircleCheck, EditPen, Lock } from "@element-plus/icons-vue";
 import * as api from "../../services/businessCustomerApi.js";
 import { markApiErrorHandled, requestJson } from "../../services/apiClient.js";
 import { identityView } from "../../services/identityCenter.js";
+import { allocationTools } from "../lpAssistant/tools.js";
 import { changeCopy } from "../../i18n/copilotChange.js";
 import {
   canChange, candidateRows, ChangeError, checkPending, commitChange, createChange,
@@ -13,7 +14,9 @@ import {
 
 const props = defineProps({ job: { type: Object, required: true }, disabled: Boolean });
 const emit = defineEmits(["align"]);
-const { locale } = useI18n();
+const { locale,t } = useI18n();
+const tools=allocationTools(api.assignmentTransport);
+const publication=ref(null);
 const c = computed(() => changeCopy[locale.value.startsWith("en") ? "en" : "zh"]);
 const job = props.job;
 const { action } = job;
@@ -25,7 +28,13 @@ const context = () => JSON.stringify([job.action, job.customer?.id, job.index, j
 const initial = context();
 let disposed = false;
 let revision = 0;
-onScopeDispose(() => { disposed = true; revision++; });
+onScopeDispose(() => { disposed = true; revision++; discardPublication(); });
+watch(()=>job.cancelled,stopped=>{if(stopped)discardPublication()});
+function discardPublication() {
+  const p=publication.value;
+  publication.value=null;
+  if(p)tools.cancel(p).catch(markApiErrorHandled);
+}
 function current() {
   const now = identityView();
   return !disposed && !job.cancelled && owner && canChange(now, action) && now.subject === owner.subject &&
@@ -114,14 +123,37 @@ function changeCustomer() {
   resetDraft();
   void load();
 }
-function preview() {
+async function preview() {
   if (blocked.value || review.value || error.value) return;
   if (!current()) { error.value = "changedScope"; return; }
   try {
-    review.value = createChange(owner, job, data.value, form);
-    checked.value = false;
+    const plan=createChange(owner,job,data.value,form);
+    if(action==="publish"){
+      busy.value=true;
+      const {shipmentId,customerId}=plan;
+      publication.value=await tools.preview({items:[{shipmentId,customerId}],publish:true});
+      const row=publication.value.rows[0];
+      if(!current()||row.previous!=="DRAFT"||row.username!==plan.username||
+         row.referenceNo!==plan.referenceNo||row.displayName!==plan.name){
+        discardPublication();
+        throw new ChangeError("stale");
+      }
+    }
+    review.value=plan;
+    checked.value=false;
     adjust();
-  } catch (e) { fail(e); }
+  } catch(e){ fail(e); }
+  finally{ busy.value=false; }
+}
+async function applyVisibility(customerId,shipmentId,publish){
+  if(action==="unpublish" && publish===false)
+    return api.setBusinessShipmentPublication(customerId,shipmentId,false);
+  const p=publication.value;
+  if(action!=="publish" || publish!==true || !p || !current() ||
+     p.items[0].customerId!==customerId || p.items[0].shipmentId!==shipmentId) throw new ChangeError("stale");
+  publication.value=null;
+  const receipt=await tools.publish(p,checked.value);
+  return receipt.receipts[0];
 }
 async function confirm() {
   if (blocked.value || !checked.value || !review.value) return;
@@ -131,13 +163,14 @@ async function confirm() {
   try {
     await commitChange({
       plan, checked: checked.value, state,
-      api:{...api, visibility:id=>requestJson("/business/shipments/assistant/visibility/"+encodeURIComponent(id),{},import.meta.env.VITE_API_BASE_URL)},
+      api:{...api, setBusinessShipmentPublication:applyVisibility, visibility:id=>requestJson("/business/shipments/assistant/visibility/"+encodeURIComponent(id),{},import.meta.env.VITE_API_BASE_URL)},
       current: () => current() && job.saving && review.value === plan && checked.value,
       refresh: async () => createChange(identityView(), job, await read(plan.customerId), form)
     });
   } catch (e) { fail(e); }
   finally {
     saving.value = job.saving = false;
+    discardPublication();
     review.value = null;
     checked.value = false;
     adjust();
@@ -173,6 +206,7 @@ onMounted(() => { if (allowed && !state.attempted) void load(); });
         </template>
         <template v-else>
           <dt>{{ c.ticket }}</dt><dd>{{ record(review) }}</dd>
+          <template v-if="publication"><dt>{{t("lpAssistant.agentAccount")}}</dt><dd>{{ publication.rows[0].agentUsername || "—" }}</dd></template>
           <template v-if="action==='note'">
             <dt>{{ c.previous }}</dt><dd>{{ review.before || c.noNote }}</dd>
             <dt>{{ c.after }}</dt><dd>{{ review.note }}</dd>
@@ -189,7 +223,7 @@ onMounted(() => { if (allowed && !state.attempted) void load(); });
         {{ transfer ? c.confirmOwner : c.confirm }}
       </label>
       <footer>
-        <button type="button" :disabled="blocked" @click="review=null;checked=false;adjust()">{{ c.back }}</button>
+        <button type="button" :disabled="blocked" @click="discardPublication();review=null;checked=false;adjust()">{{ c.back }}</button>
         <button type="button" class="go" :disabled="blocked || !checked" @click="confirm">{{ saving ? c.save : c.final[action] }}</button>
       </footer>
     </template>

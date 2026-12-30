@@ -112,8 +112,17 @@ async function fixture(extra={}, options={}){
     dispose();setup();mount();await new Promise(resolve=>setImmediate(resolve));
   }};
 }
+async function approveTracking(f) {
+  assert.equal(f.calls.length,0,"an old autoRun flag must have no effect");
+  await f.card.submit();
+  assert.equal(f.calls.length,0,"submit without review must have no effect");
+  f.card.reviewed.value=true;
+  await f.card.submit();
+  assert.equal(f.card.reviewed.value,false);
+}
 test("only the requested records run once, in the requested order, including history remount",async()=>{
   const f=await fixture({attached:["id5","id2"]});
+  await approveTracking(f);
   assert.equal(f.calls.length,1);
   assert.deepEqual(Array.from(f.calls[0].items,r=>r.shipmentId),["id5","id2"]);
   assert.equal(f.job.task.items[0].shipmentId,"id5");
@@ -130,6 +139,7 @@ test("foreign IDs, conflicting customer, missing history and unsupported rows ne
 });
 test("an explicit customer-wide request requires every row to be valid",async()=>{
   const f=await fixture({command:"查安禾设备所有货踪"});
+  await approveTracking(f);
   assert.equal(f.calls.length,1);
   assert.equal(f.calls[0].items.length,5);
   for(const extra of [{carrier:"CMA"},{carrier:"not-a-carrier"},{referenceNo:"A"},{referenceType:"UNKNOWN"}]){
@@ -141,6 +151,7 @@ test("an explicit customer-wide request requires every row to be valid",async()=
 });
 test("history narrows to matching references without widening to all linked shipments",async()=>{
   const f=await fixture({compareYesterday:true},{previous:[b]});
+  await approveTracking(f);
   assert.equal(f.calls.length,1);
   assert.deepEqual(Array.from(f.calls[0].items,r=>r.shipmentId),["id2"]);
 });
@@ -154,18 +165,21 @@ test("raw image remains editable and cannot trigger automatic queries",async()=>
   f.job.text=f.card.suggestions.value.revised;
   await f.card.parse(f.job.text);
   assert.equal(f.calls.length,0);
-  await f.card.submit();
+  await approveTracking(f);
   assert.equal(f.calls.length,1);
   assert.equal(f.calls[0].items.length,2);
   f.dispose();
 });
 test("a changed identity cannot resubmit, and an unknown transport result reuses the same key",async()=>{
   const f=await fixture({attached:["id2"]},{reject:true});
+  await approveTracking(f);
   assert.equal(f.calls.length,1);
   assert.equal(f.card.error.value,c.unknown);
+  f.card.reviewed.value=true;
   await f.card.submit();
   assert.equal(f.calls[0].requestId,f.calls[1].requestId);
   const next=await fixture({attached:["id2"],autoRun:false});
+  next.card.reviewed.value=true;
   next.identity.version="new-user";
   await next.card.submit();
   assert.equal(next.calls.length,0);

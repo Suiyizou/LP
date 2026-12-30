@@ -1,4 +1,4 @@
-const PACKING_RESUME_FINGERPRINT_VERSION = 14;
+const PACKING_RESUME_FINGERPRINT_VERSION = 15;
 
 // Individual evaluations may be resumed only in their original search mode.
 export function packingResumeFingerprint(container = {}, request = {}) {

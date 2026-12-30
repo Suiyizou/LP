@@ -22,7 +22,7 @@ public class AssignmentAssistantService {
   public record Item(String shipmentId, String customerId) {}
   public record Plan(List<Item> items, Boolean publish, String proof) {}
   public record Row(String shipmentId, String referenceNo, String carrier, String customerId,
-                    String displayName, String username, String partyRole, String previous) {}
+                    String displayName, String username, String partyRole, String previous, String agentUsername) {}
   public record Proposed(String displayName, String username, String partyRole) {}
   private record Target(long id, String publicId, String displayName, String username, String partyRole) {}
   private final CustomerAccessGuard guard;
@@ -35,6 +35,46 @@ public class AssignmentAssistantService {
   // Like the signing key, the replay cache is private to this JVM. Restarting
   // invalidates outstanding proofs. No shipment data is stored in the cache.
   private final Map<String,Long> spent=new HashMap<>();
+  // Opaque, cancellable UI handles. Keep the actual authority to commit on the server.
+  private record Approval(long actor, String role, long revision, long expires, Plan plan) {}
+  private final Map<String,Approval> pending=new HashMap<>();
+
+  @Transactional(isolation=Isolation.READ_COMMITTED)
+  public Map<String,Object> previewTool(Plan request,AuthenticatedUser actor,long revision) {
+    var checked=check(request,actor,null,false,Map.of(),false);
+    long now=System.currentTimeMillis(), expires=(Long)checked.get("expiresAt");
+    String handle=UUID.randomUUID().toString();
+    var frozen=new Plan(List.copyOf(request.items()),request.publish(),(String)checked.get("proof"));
+    synchronized(pending) {
+      pending.values().removeIf(p->p.expires()<=now);
+      if (pending.size()>=10000 || pending.values().stream().filter(p->p.actor()==actor.id()).count()>=64)
+        throw invalid("未确认的预览过多，请先取消或等待过期。");
+      pending.put(handle,new Approval(actor.id(),actor.role(),revision,expires,frozen));
+    }
+    return Map.of("rows",checked.get("rows"),"publish",request.publish(),"proof",handle,"expiresAt",expires,
+        "operation",request.publish()?"PUBLISH":"SAVE_DRAFT");
+  }
+  private Approval take(String handle, AuthenticatedUser actor) {
+    guard.requireManager(actor);
+    synchronized(pending) {
+      var approval=pending.get(handle);
+      if(approval==null || approval.actor()!=actor.id() || !approval.role().equals(actor.role())) throw stale();
+      pending.remove(handle);
+      if(approval.expires()<=System.currentTimeMillis()) throw stale();
+      return approval;
+    }
+  }
+  public void cancelTool(String proof, AuthenticatedUser actor) {
+    take(proof,actor);
+  }
+  @Transactional(isolation=Isolation.READ_COMMITTED)
+  public Map<String,Object> confirmTool(Plan submitted, AuthenticatedUser actor,long revision,String ip) {
+    var approved=take(submitted.proof(),actor);
+    var frozen=approved.plan();
+    if(revision!=approved.revision() || !frozen.items().equals(submitted.items()) ||
+        !frozen.publish().equals(submitted.publish())) throw stale();
+    return check(frozen,actor,ip,true,Map.of(),false);
+  }
 
   public AssignmentAssistantService(CustomerAccessGuard guard, CustomerLookupService customers,
       ShipmentLookupService shipments, CustomerShipmentBindingService binding,
@@ -111,6 +151,8 @@ public class AssignmentAssistantService {
     }
     if (groups.size()>8) throw invalid("单次最多选择 8 家客户。");
     Map<String,Target> clients=new HashMap<>();
+    Map<String,String> agents=new HashMap<>();
+    List<Object> versions=new ArrayList<>();
     for (String id:groups.keySet()) {
       if (preflight && !write && proposed.containsKey(id)) {
         Proposed draft=proposed.get(id);
@@ -125,11 +167,29 @@ public class AssignmentAssistantService {
       if (customer.partyRole()==null || !CustomerLookupService.UNIQUE_PARTY_ROLES.contains(customer.partyRole()))
         throw new ApiException(HttpStatus.CONFLICT,"ASSIGNMENT_CUSTOMER_ROLE",
             "仅可分配给发货人或收货人客户。请核对所选客户的货运身份后重新预览。");
+      // A transfer can change the audience without changing the shipment or the customer name.
+      // Lock and include both employee links and historical overseas scopes in the reviewed version.
+      var links=db.queryForList("""
+          SELECT a.employee_user_id, a.updated_at, u.username, u.role, u.status
+          FROM cp_customer_employee_assignments a JOIN cp_users u ON u.id=a.employee_user_id
+          WHERE a.customer_id=? ORDER BY a.employee_user_id FOR UPDATE
+          """,customer.id());
+      if (links.size()>1 || links.stream().anyMatch(link ->
+          !"ACTIVE".equals(link.get("status")) || !"OVERSEA_AGENT".equals(link.get("role"))))
+        throw new ApiException(HttpStatus.CONFLICT,"ASSIGNMENT_AGENT_INVALID",
+            "客户的海外代理关联异常，请先核对代理账号。");
+      if (!links.isEmpty()) agents.put(id,(String)links.get(0).get("username"));
+      if (!db.queryForList("""
+          SELECT oversea_agent_customer_id FROM cp_oversea_agent_customers
+          WHERE customer_id=? FOR UPDATE
+          """,Long.class,customer.id()).isEmpty())
+        throw new ApiException(HttpStatus.CONFLICT,"ASSIGNMENT_LEGACY_AGENT",
+            "客户仍关联旧版代理客户账号，请先人工核实可见范围。");
+      versions.add(List.of(id,customer.responsibleAgentId(),links));
       clients.put(id,new Target(customer.id(), id, customer.displayName(), customer.username(), customer.partyRole()));
     }
     // Lock in stable order, recheck ownership, publication and all existing bindings.
     Map<String,Row> rows=new HashMap<>();
-    List<Object> versions=new ArrayList<>();
     for (Item item:plan.items().stream().sorted(Comparator.comparing(Item::shipmentId)).toList()) {
       Target client=clients.get(item.customerId());
       ShipmentRecord s=shipments.requireShipment(item.shipmentId());
@@ -165,11 +225,16 @@ public class AssignmentAssistantService {
             "第 "+(plan.items().indexOf(item)+1)+" 票有按收发货人角色共享的附件。请先人工核对附件权限，改为仅内部可见或指定收件客户后重新预览。");
       String state=statuses.isEmpty()?"NEW":statuses.get(0);
       if ("PUBLISHED".equals(state) && !plan.publish()) throw invalid("已有公开票单不能通过保存草稿撤回，请先核对原授权。");
+      if (!"NEW".equals(state) && !"DRAFT".equals(state) && !"PUBLISHED".equals(state)) throw stale();
+      if ("PUBLISHED".equals(state) || ("DRAFT".equals(state) && !plan.publish()))
+        throw new ApiException(HttpStatus.CONFLICT,"ASSIGNMENT_UNCHANGED",
+            "第 "+(plan.items().indexOf(item)+1)+" 票"+("PUBLISHED".equals(state)?"已发布":"已保存为草稿")
+            +"，无需重复操作。整批未写入，请移除该票后重新预览。");
       if (plan.publish()) binding.requirePublishableSnapshot(s.id());
       List<String> refs=db.queryForList("SELECT reference_no_raw FROM cp_shipment_references WHERE shipment_id=? ORDER BY CASE WHEN reference_type='BOOKING' THEN 0 ELSE 1 END, primary_reference DESC, id LIMIT 1",String.class,s.id());
       String reference=refs.isEmpty()?s.publicId():refs.get(0);
       versions.add(db.queryForMap("SELECT current_snapshot_id, updated_at, responsible_agent_id FROM cp_shipments WHERE id=?",s.id()));
-      rows.put(s.publicId(),new Row(s.publicId(),reference,s.carrier(),client.publicId(),client.displayName(),client.username(),client.partyRole(),state));
+      rows.put(s.publicId(),new Row(s.publicId(),reference,s.carrier(),client.publicId(),client.displayName(),client.username(),client.partyRole(),state,agents.getOrDefault(client.publicId(),"")));
     }
     List<Row> ordered=plan.items().stream().map(i->rows.get(i.shipmentId())).toList();
     if (preflight) return Map.of("rows",ordered,"version",sign(List.of(ordered, versions)));
@@ -180,12 +245,31 @@ public class AssignmentAssistantService {
     consume(proof,until);
     int added=0, visible=0;
     for (var group:groups.entrySet()) {
-      var result=binding.assignShipments(new ShipmentAssignmentRequest(group.getValue(),group.getKey(),plan.publish()),actor,ip);
+      var request=new ShipmentAssignmentRequest(group.getValue(),group.getKey(),plan.publish());
+      var result=plan.publish() ? binding.assignShipments(request,actor,ip) : binding.saveAssistantDraft(request,actor,ip);
       added+=(Integer)result.get("assigned");
       visible+=(Integer)result.get("visibleCount");
     }
+    // Before committing, match every row against the frozen recipient and publication state.
+    List<Map<String,Object>> receipts=new ArrayList<>();
+    String desired=plan.publish()?"PUBLISHED":"DRAFT";
+    if (visible!=(plan.publish()?ordered.size():0) ||
+        added!=ordered.stream().filter(row->"NEW".equals(row.previous())).count()) throw stale();
+    for (var row:ordered) {
+      var saved=db.queryForList("""
+          SELECT s.public_id AS shipment_public_id, c.public_id, a.publication_status, a.relationship_role
+          FROM cp_customer_shipment_access a JOIN cp_customers c ON c.id=a.customer_id
+          JOIN cp_shipments s ON s.id=a.shipment_id WHERE s.public_id=?
+          """,row.shipmentId());
+      if (saved.size()!=1 || !row.customerId().equals(saved.get(0).get("public_id")) ||
+          !desired.equals(saved.get(0).get("publication_status")) ||
+          !row.partyRole().equals(saved.get(0).get("relationship_role")) ||
+          !row.shipmentId().equals(saved.get(0).get("shipment_public_id"))) throw stale();
+      receipts.add(Map.of("shipmentId",saved.get(0).get("shipment_public_id"),
+          "customerId",saved.get(0).get("public_id"),"publicationStatus",saved.get(0).get("publication_status")));
+    }
     return Map.of("total",ordered.size(),"customerCount",groups.size(),"assigned",added,
-        "visibleCount",visible,"publish",plan.publish(),"atomic",true);
+        "visibleCount",visible,"publish",plan.publish(),"atomic",true,"receipts",List.copyOf(receipts));
   }
 
   // Mirror ShipmentFileService's effective visibility. Explicit customer roles always

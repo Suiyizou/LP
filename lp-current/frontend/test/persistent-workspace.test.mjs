@@ -150,6 +150,7 @@ test("actual workspace SFC preserves sidebar and iframe while its accordion foll
     {
       "@element-plus/icons-vue": icons,
       "./WorkspaceIcon.vue": { default: stub },
+      "../../features/lpAssistant/AssistantBeta.vue": { default: stub },
       "../../i18n": translation,
       "../../services/identityCenter.js": { canUse: () => true, identityAction: () => {} },
       "../../i18n/identityMessages.js": { identityText: (key) => key },
@@ -184,6 +185,7 @@ test("actual workspace SFC preserves sidebar and iframe while its accordion foll
   const shell = sfc(
     "../src/components/workspace/WorkspaceShell.vue",
     {
+      "../../features/guidedTours/LiveGuide.vue": { default: stub },
       "./WorkspaceAccountDialogs.vue": { default: stub },
       "./workspaceCopy": { wt: (key) => key },
       "./WorkspaceNavigation.vue": { default: navigation },
@@ -243,6 +245,8 @@ test("actual workspace SFC preserves sidebar and iframe while its accordion foll
   await settle();
   const sidebar = find(root, (n) => n.type === "aside");
   assert.ok(sidebar);
+  const assistant = find(sidebar, (n) => n.props.class?.includes?.("workspace-navigation__assistant"));
+  assert.equal(assistant?.props["aria-label"], "LP 助手 (BETA)");
   const accountButton = find(root, (n) => n.props.class === "persistent-workspace__account");
   assert.equal(
     accountButton.props["aria-label"],

@@ -23,8 +23,10 @@
             ><RouterLink class="maritime-button maritime-button--outline" to="/services"
               >{{ t("publicSite.heroExplore") }} <span aria-hidden="true">↗</span></RouterLink
             ><RouterLink class="maritime-button maritime-button--outline" to="/schedules"
-              >{{ schedules.title }} <span aria-hidden="true">→</span></RouterLink
-            >
+              >{{ schedules.title }} <span aria-hidden="true">→</span></RouterLink>
+            <a class="maritime-button maritime-button--outline" :href="currentLocale.startsWith('en') ? '/guide/?lang=en' : '/guide/'">
+              {{ t("publicSite.heroGuide") }} <span aria-hidden="true">▷</span>
+            </a>
           </div>
         </div>
       </section>

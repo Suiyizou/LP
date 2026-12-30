@@ -6,7 +6,6 @@ import com.cargoplanner.backend.customer.BusinessCustomerService;
 import com.cargoplanner.backend.customer.CustomerClientCodeMatcher;
 import com.cargoplanner.backend.customer.CustomerShipmentBatchBindingRequest;
 import com.cargoplanner.backend.customer.CustomerTransferRequest;
-import com.cargoplanner.backend.customer.ShipmentPublicationRequest;
 import com.cargoplanner.backend.shipment.PublishedShipmentTaskRepository.Item;
 import com.cargoplanner.backend.shipment.PublishedShipmentTaskRepository.Outcome;
 import com.cargoplanner.backend.shipment.PublishedShipmentTaskRepository.Task;
@@ -142,7 +141,6 @@ class PublishedShipmentTaskMaterializeService {
               "Unknown shipment row ids: " + String.join(", ", unknown));
         }
       }
-      boolean publish = Boolean.TRUE.equals(request.publishToCustomer());
       Instant now = clock.instant();
       List<String> shipmentIds = new ArrayList<>();
       Map<String, Object> generatedByItem = new LinkedHashMap<>();
@@ -165,7 +163,7 @@ class PublishedShipmentTaskMaterializeService {
         String existingShipmentId = trimToNull(item.shipmentId());
         if (existingShipmentId != null) {
           Compensation compensation = compensateExistingShipment(
-              existingShipmentId, clientCode, fallbackCustomerId, publish, actor, task.id(), now);
+              existingShipmentId, clientCode, fallbackCustomerId, actor, task.id(), now);
           String matchStatus = String.valueOf(compensation.outcome().get("matchStatus"));
           if ("MATCHED".equals(matchStatus)) matchedCount++;
           else if ("PENDING".equals(matchStatus)) pendingCount++;
@@ -187,7 +185,7 @@ class PublishedShipmentTaskMaterializeService {
               "Tracking returned no shipment that can be saved");
         }
         Map<String, Object> itemOutcome = assignGeneratedShipment(
-            shipmentId, clientCode, fallbackCustomerId, publish, actor, task.id(), now);
+            shipmentId, clientCode, fallbackCustomerId, actor, task.id(), now);
         String matchStatus = String.valueOf(itemOutcome.get("matchStatus"));
         if ("MATCHED".equals(matchStatus)) matchedCount++;
         else if ("PENDING".equals(matchStatus)) pendingCount++;
@@ -221,7 +219,6 @@ class PublishedShipmentTaskMaterializeService {
       String shipmentId,
       String clientCode,
       String fallbackCustomerId,
-      boolean publish,
       AuthenticatedUser actor,
       String taskId,
       Instant now
@@ -236,26 +233,25 @@ class PublishedShipmentTaskMaterializeService {
       if (candidates.size() == 1) {
         CustomerClientCodeMatcher.Match matched = candidates.get(0);
         long numericId = shipmentNumericId(shipmentId);
-        if (clientCodeMatcher.hasRoleConflict(numericId, matched.partyRole(), matched.id())) {
+        if (clientCodeMatcher.hasDifferentCustomer(numericId, matched.id())) {
           queueClientMatch(numericId, clientCode, "ROLE_CONFLICT", actor, now);
           outcome.put("matchStatus", "PENDING");
           outcome.put("matchReason", "ROLE_CONFLICT");
           return outcome;
         }
-        bindAndPublish(matched.publicId(), shipmentId, publish, actor, auditSource, now);
+        bindAndPublish(matched.publicId(), shipmentId, actor, auditSource, now);
         outcome.put("matchStatus", "MATCHED");
         outcome.put("customerId", matched.publicId());
         outcome.put("partyRole", matched.partyRole());
         return outcome;
       }
       String reason = candidates.isEmpty() ? "NO_MATCH" : "AMBIGUOUS";
-      queueClientMatch(shipmentNumericId(shipmentId), clientCode, reason, actor, now);
-      outcome.put("matchStatus", "PENDING");
+      outcome.put("matchStatus", "UNASSIGNED");
       outcome.put("matchReason", reason);
       return outcome;
     }
     if (fallbackCustomerId != null) {
-      bindAndPublish(fallbackCustomerId, shipmentId, publish, actor, auditSource, now);
+      bindAndPublish(fallbackCustomerId, shipmentId, actor, auditSource, now);
       outcome.put("matchStatus", "MATCHED");
       outcome.put("customerId", fallbackCustomerId);
       return outcome;
@@ -268,7 +264,6 @@ class PublishedShipmentTaskMaterializeService {
       String shipmentId,
       String clientCode,
       String fallbackCustomerId,
-      boolean publish,
       AuthenticatedUser actor,
       String taskId,
       Instant now
@@ -286,7 +281,7 @@ class PublishedShipmentTaskMaterializeService {
       if (candidates.size() == 1) {
         CustomerClientCodeMatcher.Match matched = candidates.get(0);
         long numericId = shipmentNumericId(shipmentId);
-        if (clientCodeMatcher.hasRoleConflict(numericId, matched.partyRole(), matched.id())) {
+        if (clientCodeMatcher.hasDifferentCustomer(numericId, matched.id())) {
           outcome.put("matchStatus", "PENDING");
           outcome.put("matchReason", "ROLE_CONFLICT");
           return new Compensation(outcome, false);
@@ -294,7 +289,7 @@ class PublishedShipmentTaskMaterializeService {
         targetCustomerId = matched.publicId();
         matchedRole = matched.partyRole();
       } else {
-        outcome.put("matchStatus", "PENDING");
+        outcome.put("matchStatus", "UNASSIGNED");
         outcome.put("matchReason", candidates.isEmpty() ? "NO_MATCH" : "AMBIGUOUS");
         return new Compensation(outcome, false);
       }
@@ -305,27 +300,10 @@ class PublishedShipmentTaskMaterializeService {
       outcome.put("matchStatus", "UNASSIGNED");
       return new Compensation(outcome, false);
     }
-    boolean alreadyBound = isCustomerBound(targetCustomerId, shipmentId);
-    boolean changed = false;
-    if (!alreadyBound) {
-      customers.bindShipments(
-          targetCustomerId,
-          new CustomerShipmentBatchBindingRequest(List.of(shipmentId)),
-          actor,
-          auditSource
-      );
-      changed = true;
-    }
-    if (publish) {
-      boolean alreadyPublished = isPublished(targetCustomerId, shipmentId);
-      customers.setShipmentPublication(
-          targetCustomerId,
-          shipmentId,
-          new ShipmentPublicationRequest(true),
-          actor,
-          auditSource
-      );
-      if (!alreadyPublished) changed = true;
+    boolean changed = !isPublished(targetCustomerId, shipmentId);
+    if (changed) {
+      customers.bindShipments(targetCustomerId, new CustomerShipmentBatchBindingRequest(List.of(shipmentId)),
+          actor, auditSource);
     }
     resolvePendingMatch(shipmentId, targetCustomerId, now);
     outcome.put("matchStatus", "MATCHED");
@@ -337,7 +315,6 @@ class PublishedShipmentTaskMaterializeService {
   private void bindAndPublish(
       String customerId,
       String shipmentId,
-      boolean publish,
       AuthenticatedUser actor,
       String auditSource,
       Instant now
@@ -348,15 +325,6 @@ class PublishedShipmentTaskMaterializeService {
         actor,
         auditSource
     );
-    if (publish) {
-      customers.setShipmentPublication(
-          customerId,
-          shipmentId,
-          new ShipmentPublicationRequest(true),
-          actor,
-          auditSource
-      );
-    }
     resolvePendingMatch(shipmentId, customerId, now);
   }
 
@@ -367,18 +335,6 @@ class PublishedShipmentTaskMaterializeService {
       throw new ApiException(HttpStatus.NOT_FOUND, "SHIPMENT_NOT_FOUND", "Shipment not found");
     }
     return id;
-  }
-
-  private boolean isCustomerBound(String customerPublicId, String shipmentPublicId) {
-    Integer count = jdbcTemplate.queryForObject(
-        """
-        SELECT COUNT(*) FROM cp_customer_shipment_access access
-        JOIN cp_customers customer ON customer.id = access.customer_id
-        JOIN cp_shipments shipment ON shipment.id = access.shipment_id
-        WHERE customer.public_id = ? AND shipment.public_id = ?
-        """,
-        Integer.class, customerPublicId, shipmentPublicId);
-    return count != null && count > 0;
   }
 
   private boolean isPublished(String customerPublicId, String shipmentPublicId) {

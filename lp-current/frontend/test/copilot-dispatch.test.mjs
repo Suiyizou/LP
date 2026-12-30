@@ -206,7 +206,7 @@ test("only not-arrived keeps this customer's current ordered set, including the 
  await bot.send("把第三票和第一票重新查一下");
  assert.deepEqual(Array.from(last().job.attached),["s-3","s-1"]);
  assert.equal(last().job.initialId,a.id);
- assert.equal(last().job.autoRun,true);
+ assert.equal(last().job.autoRun,false,"tracking requires review before queueing");
 });
 test("out-of-scope fifth shipment stops the entire multi-ordinal request",async t=>{
  const {bot,last}=setup(t);bot.records(rows.slice(0,3),[a]);
@@ -248,7 +248,7 @@ test("a customer pronoun must resolve before transit filtering and never adds a 
  bot.records(rows.slice(0,3),[a]);
  await bot.send(q);
  assert.deepEqual(Array.from(last().job.attached),["s-2"]);
- assert.equal(last().job.autoRun,true);
+ assert.equal(last().job.autoRun,false,"tracking requires review before queueing");
 });
 
 test("automatic follow-up scopes the English email to this completed tracking job",async t=>{
@@ -291,13 +291,13 @@ test("pending switches cannot become a broad search on vague follow-up",async t=
  await bot.send("海风机械");assert.equal(last().work.customer.id,b.id);
  assert.deepEqual(Array.from(last().work.rows,x=>x.shipmentId),["s-4"]);
 });
-test("a vague instruction can rank questions but cannot act on them",async t=>{
+test("a vague instruction only offers fixed local choices without any network request",async t=>{
  for(const ranking of [undefined,null,{choices:["publish","tracking","draft","access"],source:"deepseek"}]){
    const {bot,last,calls}=setup(t,ranking);bot.records(rows.slice(0,3),[a]);
    await bot.send("客户一直在催，帮我处理一下");
    assert.equal(last().ask,"purpose");assert.equal(last().options.length,4);
    assert.ok(last().options.every(x=>["status","draft","delay","access"].includes(x.value)));
-   assert.deepEqual(calls.map(x=>x.endpoint),["/business/shipments/assistant/clarify"]);
+   assert.deepEqual(calls.map(x=>x.endpoint),[]);
    await bot.send("你看着办");assert.equal(last().ask,"purpose");
    await bot.send("先看进度");assert.equal(last().card?.type,"insights");
    assert.equal(last().work.customer.id,a.id);assert.equal(last().work.rows.length,3);

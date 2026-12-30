@@ -1,5 +1,7 @@
 # LogisticsPlus
 
+**2026-12-30 正式工作区**　从 [lp-current](lp-current/README.md) 开始构建和核验。数字孪生、装箱算法和 LP 助手在 [lp-current/frontend](lp-current/frontend) 中。下文和根目录 frontend、backend 保留早期工程的说明与代码。
+
 LogisticsPlus 是面向货代团队的数字化运营平台，提供装箱规划、货物追踪和船期查询。装箱在浏览器 WebWorker 中计算，货物追踪由 Node.js 适配器提供，船期由 OceanScope 提供。Spring Boot 和 MySQL 管理员工账号、设备会话及后台运营。
 
 当前角色权限、内部运营追踪、外部客户追踪和智能装箱计算的完整功能说明见

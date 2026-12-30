@@ -1,0 +1,762 @@
+[
+  {
+    "id": "mixed-50",
+    "group": "20GP",
+    "desc": "三种货物，单柜装 50 件",
+    "containers": [
+      "20gp"
+    ],
+    "cargos": [
+      {
+        "id": "cargo-0",
+        "name": "蝶阀木箱 A",
+        "type": "pallet",
+        "lengthCm": 110,
+        "widthCm": 45,
+        "heightCm": 82,
+        "quantity": 8,
+        "weightKg": 180
+      },
+      {
+        "id": "cargo-1",
+        "name": "纸箱 B",
+        "type": "normal",
+        "lengthCm": 60,
+        "widthCm": 40,
+        "heightCm": 35,
+        "quantity": 30,
+        "weightKg": 12
+      },
+      {
+        "id": "cargo-2",
+        "name": "易碎品 C",
+        "type": "nonstack",
+        "lengthCm": 55,
+        "widthCm": 45,
+        "heightCm": 30,
+        "quantity": 12,
+        "weightKg": 18
+      }
+    ]
+  },
+  {
+    "id": "gp20-fill-20",
+    "group": "20GP装载梯度",
+    "desc": "1×20GP 装不满（约20%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 6,
+        "weightKg": 30,
+        "totalWeightKg": 180,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-fill-40",
+    "group": "20GP装载梯度",
+    "desc": "1×20GP 装不满（约40%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 12,
+        "weightKg": 30,
+        "totalWeightKg": 360,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-fill-60",
+    "group": "20GP装载梯度",
+    "desc": "1×20GP 装载约60%",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 18,
+        "weightKg": 30,
+        "totalWeightKg": 540,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-fill-80",
+    "group": "20GP装载梯度",
+    "desc": "1×20GP 装载约80%",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 12,
+        "weightKg": 30,
+        "totalWeightKg": 360,
+        "keepUpright": true
+      },
+      {
+        "id": "short",
+        "name": "短箱",
+        "type": "normal",
+        "lengthCm": 58,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 24,
+        "weightKg": 30,
+        "totalWeightKg": 720,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-full-96",
+    "group": "20GP装载梯度",
+    "desc": "1×20GP 装好/接近装满（约96%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 12,
+        "weightKg": 30,
+        "totalWeightKg": 360,
+        "keepUpright": true
+      },
+      {
+        "id": "short",
+        "name": "短箱",
+        "type": "normal",
+        "lengthCm": 58,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 36,
+        "weightKg": 30,
+        "totalWeightKg": 1080,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-tiny-4",
+    "group": "20GP装载梯度",
+    "desc": "少量货（单柜极低利用率）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "tiny",
+        "name": "小件",
+        "type": "normal",
+        "lengthCm": 100,
+        "widthCm": 80,
+        "heightCm": 80,
+        "quantity": 2,
+        "weightKg": 25,
+        "totalWeightKg": 50,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20x2-full-96",
+    "group": "两柜20GP",
+    "desc": "2×20GP 两柜都装好（约96%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 24,
+        "weightKg": 30,
+        "totalWeightKg": 720,
+        "keepUpright": true
+      },
+      {
+        "id": "short",
+        "name": "短箱",
+        "type": "normal",
+        "lengthCm": 58,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 72,
+        "weightKg": 30,
+        "totalWeightKg": 2160,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20x2-boundary-45hq",
+    "group": "两柜20GP",
+    "desc": "2×20GP多1件装不下（2×20GP与1×40HQ离散排布均不成立）自动升45HQ",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long",
+        "name": "长箱",
+        "type": "normal",
+        "lengthCm": 117,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 24,
+        "weightKg": 30,
+        "totalWeightKg": 720,
+        "keepUpright": true
+      },
+      {
+        "id": "short",
+        "name": "短箱",
+        "type": "normal",
+        "lengthCm": 58,
+        "widthCm": 77,
+        "heightCm": 119,
+        "quantity": 73,
+        "weightKg": 30,
+        "totalWeightKg": 2190,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp40-long-31",
+    "group": "40GP",
+    "desc": "1×40GP 超20尺长货低填充（约31%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long40",
+        "name": "6米长箱",
+        "type": "normal",
+        "lengthCm": 600,
+        "widthCm": 115,
+        "heightCm": 75,
+        "quantity": 4,
+        "weightKg": 30,
+        "totalWeightKg": 120,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp40-long-92",
+    "group": "40GP",
+    "desc": "1×40GP 超20尺长货装好（约92%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long40",
+        "name": "6米长箱",
+        "type": "normal",
+        "lengthCm": 600,
+        "widthCm": 115,
+        "heightCm": 75,
+        "quantity": 12,
+        "weightKg": 30,
+        "totalWeightKg": 360,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "hq40-long-87",
+    "group": "高柜",
+    "desc": "1×40HQ 超20尺长货且需4层高（约87%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "longhq40",
+        "name": "6米长高货",
+        "type": "normal",
+        "lengthCm": 600,
+        "widthCm": 115,
+        "heightCm": 60,
+        "quantity": 16,
+        "weightKg": 30,
+        "totalWeightKg": 480,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "hq40-tall-choice",
+    "group": "高柜",
+    "desc": "高货42件：40HQ一柜79.2% vs 2×20HQ各81.1%（观察目标函数取舍）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "tall42",
+        "name": "高箱货",
+        "type": "normal",
+        "lengthCm": 80,
+        "widthCm": 75,
+        "heightCm": 240,
+        "quantity": 42,
+        "weightKg": 30,
+        "totalWeightKg": 1260,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "hq20-tall-84",
+    "group": "高柜",
+    "desc": "20HQ 高货高填充（约84%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "tall20",
+        "name": "高箱货",
+        "type": "normal",
+        "lengthCm": 80,
+        "widthCm": 75,
+        "heightCm": 250,
+        "quantity": 21,
+        "weightKg": 30,
+        "totalWeightKg": 630,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "hq45-long-83",
+    "group": "高柜",
+    "desc": "45HQ 超长货（约83%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "long45",
+        "name": "超长箱",
+        "type": "normal",
+        "lengthCm": 130,
+        "widthCm": 115,
+        "heightCm": 60,
+        "quantity": 80,
+        "weightKg": 30,
+        "totalWeightKg": 2400,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "fr20-wide-tall",
+    "group": "平板柜FR",
+    "desc": "20FR 必须：宽240cm+高280cm",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq",
+      "20fr",
+      "40fr",
+      "20rf",
+      "40rf",
+      "20ot",
+      "40ot"
+    ],
+    "cargos": [
+      {
+        "id": "fr20",
+        "name": "超宽超高设备",
+        "type": "normal",
+        "lengthCm": 250,
+        "widthCm": 240,
+        "heightCm": 280,
+        "quantity": 2,
+        "weightKg": 300,
+        "totalWeightKg": 600,
+        "keepUpright": true,
+        "noRotate": true
+      }
+    ]
+  },
+  {
+    "id": "fr40-long-tall",
+    "group": "平板柜FR",
+    "desc": "40FR 必须：长1100cm+高280cm",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq",
+      "20fr",
+      "40fr",
+      "20rf",
+      "40rf",
+      "20ot",
+      "40ot"
+    ],
+    "cargos": [
+      {
+        "id": "fr40",
+        "name": "超长超高设备",
+        "type": "normal",
+        "lengthCm": 1100,
+        "widthCm": 200,
+        "heightCm": 280,
+        "quantity": 1,
+        "weightKg": 500,
+        "totalWeightKg": 500,
+        "keepUpright": true,
+        "noRotate": true
+      }
+    ]
+  },
+  {
+    "id": "fr40-heavy",
+    "group": "平板柜FR",
+    "desc": "40FR 必须：单件32t超过其他箱型载重",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq",
+      "20fr",
+      "40fr",
+      "20rf",
+      "40rf",
+      "20ot",
+      "40ot"
+    ],
+    "cargos": [
+      {
+        "id": "heavy",
+        "name": "重型设备",
+        "type": "normal",
+        "lengthCm": 100,
+        "widthCm": 100,
+        "heightCm": 100,
+        "quantity": 1,
+        "weightKg": 32000,
+        "totalWeightKg": 32000,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "rf20-full-93",
+    "group": "冷藏柜RF",
+    "desc": "20RF 高填充（约93%）",
+    "containers": [
+      "20rf",
+      "40rf"
+    ],
+    "cargos": [
+      {
+        "id": "rf20",
+        "name": "冷藏箱",
+        "type": "normal",
+        "lengthCm": 76,
+        "widthCm": 74,
+        "heightCm": 106,
+        "quantity": 42,
+        "weightKg": 20,
+        "totalWeightKg": 840,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "rf40-tall-75",
+    "group": "冷藏柜RF",
+    "desc": "40RF 高货（约75%）",
+    "containers": [
+      "20rf",
+      "40rf"
+    ],
+    "cargos": [
+      {
+        "id": "rf40",
+        "name": "冷藏高箱",
+        "type": "normal",
+        "lengthCm": 100,
+        "widthCm": 70,
+        "heightCm": 230,
+        "quantity": 30,
+        "weightKg": 30,
+        "totalWeightKg": 900,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "ot20-full-90",
+    "group": "开顶柜OT",
+    "desc": "20OT 高填充（约90%）",
+    "containers": [
+      "20ot",
+      "40ot"
+    ],
+    "cargos": [
+      {
+        "id": "ot20",
+        "name": "开顶箱货",
+        "type": "normal",
+        "lengthCm": 95,
+        "widthCm": 76,
+        "heightCm": 75,
+        "quantity": 54,
+        "weightKg": 25,
+        "totalWeightKg": 1350,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "ot40-long-51",
+    "group": "开顶柜OT",
+    "desc": "40OT 超长货（约51%）",
+    "containers": [
+      "20ot",
+      "40ot"
+    ],
+    "cargos": [
+      {
+        "id": "ot40",
+        "name": "超长开顶货",
+        "type": "normal",
+        "lengthCm": 700,
+        "widthCm": 110,
+        "heightCm": 220,
+        "quantity": 2,
+        "weightKg": 500,
+        "totalWeightKg": 1000,
+        "keepUpright": true,
+        "noRotate": true
+      }
+    ]
+  },
+  {
+    "id": "mixed-nonstack-20gp",
+    "group": "混合约束",
+    "desc": "禁压托盘单层（20GP约35%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "pallet",
+        "name": "禁压托盘",
+        "type": "pallet",
+        "lengthCm": 120,
+        "widthCm": 100,
+        "heightCm": 120,
+        "quantity": 8,
+        "weightKg": 200,
+        "totalWeightKg": 1600,
+        "keepUpright": true,
+        "nonStack": true
+      }
+    ]
+  },
+  {
+    "id": "mixed-upright-stack",
+    "group": "混合约束",
+    "desc": "直立货+小箱混装叠放（20GP约70%）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "tall",
+        "name": "直立箱",
+        "type": "normal",
+        "lengthCm": 60,
+        "widthCm": 50,
+        "heightCm": 120,
+        "quantity": 40,
+        "weightKg": 20,
+        "totalWeightKg": 800,
+        "keepUpright": true
+      },
+      {
+        "id": "small",
+        "name": "小箱",
+        "type": "normal",
+        "lengthCm": 55,
+        "widthCm": 45,
+        "heightCm": 60,
+        "quantity": 60,
+        "weightKg": 10,
+        "totalWeightKg": 600,
+        "keepUpright": false
+      }
+    ]
+  },
+  {
+    "id": "gp20-weight-limit",
+    "group": "重量边界",
+    "desc": "20GP 满载重量边界（30件×600kg=18,000kg）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "heavyblock",
+        "name": "重货块",
+        "type": "normal",
+        "lengthCm": 100,
+        "widthCm": 80,
+        "heightCm": 60,
+        "quantity": 30,
+        "weightKg": 600,
+        "totalWeightKg": 18000,
+        "keepUpright": true
+      }
+    ]
+  },
+  {
+    "id": "gp20-overweight-20hq",
+    "group": "重量边界",
+    "desc": "超20GP载重后改选20HQ（31件×600kg=18,600kg）",
+    "containers": [
+      "20gp",
+      "20hq",
+      "40gp",
+      "40hq",
+      "45hq"
+    ],
+    "cargos": [
+      {
+        "id": "heavyblock",
+        "name": "重货块",
+        "type": "normal",
+        "lengthCm": 100,
+        "widthCm": 80,
+        "heightCm": 60,
+        "quantity": 31,
+        "weightKg": 600,
+        "totalWeightKg": 18600,
+        "keepUpright": true
+      }
+    ]
+  }
+]

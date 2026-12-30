@@ -3,6 +3,8 @@ import { ref, nextTick, watch, computed, onMounted, onScopeDispose } from "vue";
 import { Paperclip, Grid, DataAnalysis, Warning, View, Box, SetUp, Document, ArrowRight, Top, Plus, Clock, FolderOpened, DocumentCopy, Check, Delete, User, Ship, Tickets, Lock, EditPen, Right, Connection, RefreshLeft, ChatDotRound } from "@element-plus/icons-vue";
 import { bill, letter } from "../../i18n/copilot";
 import { useCopilot } from "./useCopilot";
+import AssistantModes from "../lpAssistant/AssistantModes.vue";
+import { useI18n } from "vue-i18n";
 import AssistantMark from "./AssistantMark.vue";
 import TrackingTaskCard from "./TrackingTaskCard.vue";
 import RecordPicker from "./RecordPicker.vue";
@@ -15,8 +17,8 @@ import { useBookingEntry } from "../../services/bookingEntry.js";
 import { finished } from "./trackingRows";
 defineOptions({inheritAttrs:false});
 const { showBookingConsent, openBooking } = useBookingEntry();
-const {name,c,d,words,clarify,attach,context,retryTracking,toolsOpen,allowed,execute,tracking,canTrack,threads,active,room,conversation,historyOpen,picking,locked,busy,saving,checking,error,review,example,
- newChat,switchTo,forget,send,interrupt,records,preview,confirm}=useCopilot();
+const {c,d,words,clarify,attach,context,retryTracking,toolsOpen,allowed,execute,tracking,canTrack,threads,active,room,conversation,historyOpen,picking,locked,busy,saving,checking,error,review,example,
+ newChat,switchTo,forget,send,interrupt,records,mapSelection,preview,confirm,reviewed,cancelReview}=useCopilot();
 const filePicker=ref(null),dragging=ref(false);
 function dropped(event){
  dragging.value=false;
@@ -28,6 +30,7 @@ function fileChosen(event){
 }
 const empty=computed(()=>conversation.value.length===0);
 const editor=ref(null),log=ref(null),copied=ref(-1),panel=ref(null);
+const { t: deskText } = useI18n();
 const guideIcons=[Connection, Ship, Lock];
 const quickTools={insights:DataAnalysis,arrivals:Clock,stale:Warning,visibility:View};
 const groupIcons=[DataAnalysis,Document,SetUp,Box];
@@ -61,6 +64,8 @@ async function copy(msg){
  clearTimeout(copyTimer);copyTimer=setTimeout(()=>copied.value=-1,1600)}catch{window.getSelection()?.selectAllChildren(document.getElementById("lp-reply-"+msg.id))}
 }
 function parts(line){return line.split("**")}
+const mapping=m=>m.kind==="selection"&&m===conversation.value.at(-1)&&m.clients?.length&&m.owners;
+const mapped=m=>m.owners.every(id=>m.clients.some(x=>x.id===id))&&new Set(m.owners).size===m.clients.length;
 const rowsFor=m=>m.plan?.rows||m.rows;
 const clientsFor=m=>m.plan?.clients||m.clients;
 const userFor=(m,i)=>clientsFor(m)[m.plan.owners[i]];
@@ -71,7 +76,7 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
  <main ref="panel" class="lp-copilot" @dragover.prevent="dragging=canTrack()&&!locked" @dragleave.self="dragging=false" @drop.prevent="dropped" :class="{'in-chat':!empty}" :aria-label="c.title">
   <div v-if="dragging" class="drop-mask" @dragleave="dragging=false"><el-icon><Paperclip/></el-icon>{{d.drop}}</div>
   <div class="copilot-top">
-    <div class="wordmark"><span class="avatar"><AssistantMark /></span>LP Copilot</div>
+      <AssistantModes />
     <nav>
       <button class="ops-launch" :aria-label="d.title" :disabled="locked" @click="toolsOpen=true"><el-icon><Grid/></el-icon><span>{{d.title}}</span></button>
       <button class="utility" @click="historyOpen=true" :aria-label="c.history"><el-icon><Clock /></el-icon><span>{{c.history}}</span></button>
@@ -80,9 +85,10 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
   </div>
   <div class="chat-surface">
     <section v-if="empty" class="intro">
-      <div class="intro-kicker">LP COPILOT</div>
-      <h1><span>{{ c.welcome }}{{ name }}</span><br/>{{c.ask}}</h1>
-      <p>{{c.sub}}</p>
+      <header class="desk-banner">
+          <h1>{{deskText("lpAssistant.actTitle")}}</h1>
+          <p>{{deskText("lpAssistant.actHint")}}</p>
+      </header>
     </section>
     <section v-else class="dialog-log" ref="log" role="log" aria-live="polite" :aria-label="c.msg">
       <div class="transcript">
@@ -93,7 +99,6 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
               <div class="byline"><strong>LP Copilot</strong><small v-if="m.source">{{m.source}}</small></div>
               <details v-if="m.trace?.steps?.length" class="run-log">
                 <summary>{{d.toolTrace}} · {{m.trace.steps.map(x=>d.tools[x]).join(" → ")}} <small v-if="m.trace.ms">{{(m.trace.ms/1000).toFixed(1)}} s</small></summary>
-                <div v-if="m.trace.suggested?.length">{{m.trace.provider==="deepseek"?"DeepSeek":d.rules}} · {{d.model}} · {{m.trace.suggested.map(x=>d.tools[x]).join(" → ")}}</div>
                 <div v-if="m.trace.customer||m.trace.count!=null">{{m.trace.customer}} <template v-if="m.trace.count!=null"> · {{d.rows(m.trace.count)}}</template></div>
                 <div v-for="(id,index) in m.trace.steps" :key="id">{{index+1}} · {{d.tools[id]}}</div>
               </details>
@@ -128,20 +133,29 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
                 </div>
                 <div class="table-scroll">
                   <table>
-                    <thead><tr><th>#</th><th>{{c.number}}</th><th>{{m.plan?c.target:c.status}}</th><th v-if="m.plan">{{c.recipient}}</th></tr></thead>
+                    <thead><tr><th>#</th><th>{{c.number}}</th><th>{{m.plan?c.target:c.status}}</th><th v-if="m.plan || mapping(m)">{{c.recipient}}</th></tr></thead>
                     <tbody>
                       <tr v-for="(x,i) in rowsFor(m)" :key="x.shipmentId">
                         <td>{{m.kind==='detail'?'—':(m.kind==='list'?'':'T')+(i+1)}}</td>
                         <td><RouterLink :to="navTicket(x)">{{bill(x)}}</RouterLink><small>{{x.carrier}}</small></td>
                         <template v-if="m.plan"><td><b>{{ letter(m.plan.owners[i]) }}</b>{{userFor(m,i).displayName}}</td><td>{{userFor(m,i).username}}</td></template>
                         <td v-else>{{x.trackingStatus||c.untagged}}<small v-if="x.portOfLoading||x.portOfDischarge">{{x.portOfLoading}} → {{x.portOfDischarge}}</small></td>
+                        <td v-if="mapping(m)">
+                          <select v-model="m.owners[i]" :aria-label="c.recipient+' T'+(i+1)" class="lp-owner" :disabled="locked">
+                            <option disabled value="">{{ c.customers }}</option>
+                            <option v-for="(x,j) in m.clients" :key="x.id" :value="x.id">{{letter(j)}} · {{x.username}}</option>
+                          </select>
+                        </td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
-                <div v-if="m.plan && m.plan.id===room.plan?.id" class="approve">
-                  <el-checkbox v-model="room.publish" :disabled="locked" @change="error=''">{{c.publish}}</el-checkbox>
-                  <small>{{room.publish?c.publishNote:c.draftNote}}</small>
+                <div v-if="mapping(m)" class="map-action">
+                  <small>{{ deskText("lpAssistant.mappingHint") }}</small>
+                  <el-button type="primary" :disabled="locked || !mapped(m)" @click="mapSelection(m)">{{deskText("lpAssistant.mapButton")}}</el-button>
+                </div>
+                <div v-if="m.plan && m===conversation.at(-1) && m.plan.id===room.plan?.id" class="approve">
+                  <small>{{c.publishNote}}</small>
                   <el-button type="primary" :disabled="locked" :loading="checking" @click="preview">{{c.preview}} <el-icon><Right/></el-icon></el-button>
                   <el-alert v-if="error" :title="error" type="error" :closable="false" />
                 </div>
@@ -238,26 +252,36 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
     </div>
   </el-drawer>
   <el-dialog v-if="review" :model-value="true" append-to-body class="copilot-pick" width="min(805px,95vw)" :title="c.review"
-    :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving" @close="!saving && (review=null)">
+    :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving" @close="cancelReview">
     <div class="review-body">
       <p>{{c.reviewHint}}</p>
       <div class="table-scroll"><table>
-        <thead><tr><th>#</th><th>{{c.number}}</th><th>{{c.target}}</th><th>{{c.recipient}}</th></tr></thead>
+        <thead><tr><th>#</th><th>{{c.number}}</th><th>{{c.target}}</th><th>{{c.recipient}}</th><th>{{deskText('lpAssistant.agentAccount')}}</th></tr></thead>
         <tbody><tr v-for="(x,i) in review.rows" :key="x.shipmentId">
-          <td>T{{i+1}}</td><td>{{x.referenceNo}} · {{x.carrier}}</td><td>{{x.displayName}}</td><td>{{x.username}}</td>
+          <td>T{{i+1}}</td><td>{{x.referenceNo}} · {{x.carrier}}</td><td>{{x.displayName}}</td><td>{{x.username}}</td><td>{{x.agentUsername || '—'}}</td>
         </tr></tbody>
       </table></div>
       <p>{{review.publish?c.publishNote:c.draftNote}}</p>
+      <el-checkbox v-model="reviewed" :disabled="saving" class="lp-review-check">
+        {{ deskText(review.publish?'lpAssistant.checkPublish':'lpAssistant.checkDraft',{count:review.rows.length}) }}
+      </el-checkbox>
     </div>
     <template #footer>
-      <el-button :disabled="saving" @click="review=null">{{c.cancel}}</el-button>
-      <el-button type="primary" :loading="saving" @click="confirm">{{review.publish?c.confirm:c.saveDraft}}</el-button>
+      <el-button :disabled="saving" @click="cancelReview">{{c.cancel}}</el-button>
+      <el-button type="primary" :disabled="!reviewed || saving" :loading="saving" @click="confirm">{{review.publish?c.confirm:c.saveDraft}}</el-button>
     </template>
   </el-dialog>
  </main>
 </template>
 
 <style scoped src="./copilot.css"></style>
+<style scoped>
+.lp-owner {background:var(--color-surface);color:inherit;border:1px solid var(--color-border-strong);border-radius:4px;max-width:210px;padding:7px}
+.map-action {display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:12px 14px}
+.map-action small {color:var(--color-secondary)}
+.lp-review-check { max-width:100%;height:auto;line-height:1.5;align-items:flex-start }
+.lp-review-check :deep(.el-checkbox__label) {white-space:normal;line-height:1.45}
+</style>
 <style scoped>
 .lp-copilot{--content:1030px;background:#f6f9fd}
 .lp-copilot.in-chat{background:#f8fafd}
@@ -301,3 +325,5 @@ const navTicket=x=>({name:"business-shipments-detail",params:{shipmentId:x.shipm
 @media(max-width:640px){.ops-body{padding:0 3px}.ops-body section>div{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-quick{gap:0;margin-top:6px}.ops-quick button{padding:6px;font-size:12px}.ops-body button{font-size:13px;padding:9px}.ops-header{padding:10px}}
 @media(max-width:440px){.ops-launch span{display:none}}
 </style>
+
+<style scoped src="../lpAssistant/desk.css"></style>

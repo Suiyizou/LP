@@ -57,6 +57,15 @@ public class ShipmentIntentService {
   }
 
   public Map<String, Object> parse(String instruction, int count, int customers) {
+    return parse(instruction, count, customers, model);
+  }
+
+  /** Business tools always use the complete local grammar, even when a provider is configured. */
+  public Map<String, Object> parseRules(String instruction, int count, int customers) {
+    return parse(instruction, count, customers, null);
+  }
+
+  private Map<String, Object> parse(String instruction, int count, int customers, Interpreter model) {
     if (customers < 1 || customers > 8 || count < customers || count > 20) {
       return invalid("请选择 1 至 20 票和 1 至 8 个客户，每个客户至少分配一票。");
     }

@@ -1,5 +1,6 @@
 package com.cargoplanner.backend.shipment;
 
+import com.cargoplanner.backend.customer.CustomerClientCodeMatcher;
 import com.cargoplanner.backend.auth.AuthenticatedUser;
 import com.cargoplanner.backend.common.ApiException;
 import com.cargoplanner.backend.customer.CustomerPrincipal;
@@ -553,13 +554,9 @@ public class ShipmentTrackingService {
       );
     }
     CachedShipment cached = records.get(0);
-    if (cached.snapshotJson() == null || !isUsableCachedSnapshot(cached.snapshotJson())) {
-      throw new ApiException(
-          HttpStatus.CONFLICT,
-          "Assigned shipment has no confirmed tracking data; contact your business representative"
-      );
-    }
+    if (!isUsableCachedSnapshot(cached.snapshotJson())) return pendingAssignedShipment(cached);
     ObjectNode response = cachedResponse(cached, null, false);
+    response.put("dataAvailable", true);
     response.put("cacheSource", "MYSQL_ASSIGNED");
     response.put("fileAccess", true);
     response.put("customerReadOnly", true);
@@ -604,13 +601,9 @@ public class ShipmentTrackingService {
       throw new ApiException(HttpStatus.NOT_FOUND, "Assigned shipment was not found");
     }
     CachedShipment cached = records.get(0);
-    if (cached.snapshotJson() == null || !isUsableCachedSnapshot(cached.snapshotJson())) {
-      throw new ApiException(
-          HttpStatus.CONFLICT,
-          "Assigned shipment has no confirmed tracking data; contact your business representative"
-      );
-    }
+    if (!isUsableCachedSnapshot(cached.snapshotJson())) return pendingAssignedShipment(cached);
     ObjectNode response = cachedResponse(cached, null, false);
+    response.put("dataAvailable", true);
     response.set(
         "snapshot",
         overlayStoredBusinessFields(
@@ -623,6 +616,30 @@ public class ShipmentTrackingService {
     response.put("customerReadOnly", true);
     attachInlandTrackingLinks(response.path("snapshot"), cached.shipmentId());
     restrictCustomerProjection(response, customer);
+    return response;
+  }
+
+  // Called only after the same ownership and publication checks as a full detail.
+  // Do not return any fields from an unusable or invalidated carrier payload.
+  private ObjectNode pendingAssignedShipment(CachedShipment cached) {
+    ObjectNode response = objectMapper.createObjectNode();
+    response.put("shipmentId", cached.shipmentPublicId());
+    response.put("dataAvailable", false);
+    response.put("cacheSource", "MYSQL_ASSIGNED");
+    response.put("fileAccess", true);
+    response.put("customerReadOnly", true);
+    response.put("trackingStatus", "Pending update");
+    jdbcTemplate.query("""
+        SELECT s.carrier_code, r.reference_type, r.reference_no_raw
+        FROM cp_shipments s LEFT JOIN cp_shipment_references r ON r.shipment_id=s.id
+        WHERE s.id=?
+        ORDER BY CASE WHEN r.reference_type='BOOKING' THEN 0 ELSE 1 END,
+                 r.primary_reference DESC, r.id ASC LIMIT 1
+        """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+          response.put("carrier", rs.getString("carrier_code"));
+          response.put("referenceType", rs.getString("reference_type"));
+          response.put("referenceNo", rs.getString("reference_no_raw"));
+        }, cached.shipmentId());
     return response;
   }
 
@@ -1956,72 +1973,32 @@ public class ShipmentTrackingService {
       return;
     }
     String clientCode = importedDetails.clientNameCode().trim().toUpperCase(Locale.ROOT);
-    List<ImportedCustomerMatch> matches = user.isAdmin()
-        ? jdbcTemplate.query(
-            "SELECT id, party_role FROM cp_customers WHERE client_code = ? AND status = 'ACTIVE'",
-            (rs, rowNumber) -> new ImportedCustomerMatch(
-                rs.getLong("id"), rs.getString("party_role")
-            ),
-            clientCode
-        )
-        : jdbcTemplate.query(
-            "SELECT id, party_role FROM cp_customers WHERE client_code = ? AND status = 'ACTIVE' AND responsible_agent_id = ?",
-            (rs, rowNumber) -> new ImportedCustomerMatch(
-                rs.getLong("id"), rs.getString("party_role")
-            ),
-            clientCode,
-            user.id()
-        );
-    String reason = matches.isEmpty() ? "NO_MATCH" : matches.size() > 1 ? "AMBIGUOUS" : null;
-    ImportedCustomerMatch match = matches.size() == 1 ? matches.get(0) : null;
-    if (match != null && ("SHIPPER".equals(match.partyRole()) || "CONSIGNEE".equals(match.partyRole()))) {
-      Integer conflicts = jdbcTemplate.queryForObject(
-          """
-          SELECT COUNT(*) FROM cp_customer_shipment_access
-          WHERE shipment_id = ? AND relationship_role = ? AND customer_id <> ?
-          """,
-          Integer.class,
-          shipment.shipmentId(), match.partyRole(), match.customerId()
-      );
-      if (conflicts != null && conflicts > 0) reason = "ROLE_CONFLICT";
-    }
-    if (match != null && reason == null) {
-      jdbcTemplate.update(
-          """
-          INSERT INTO cp_customer_shipment_access (
-            customer_id, shipment_id, relationship_role, publication_status, assigned_by
-          ) VALUES (?, ?, ?, 'DRAFT', ?)
-          ON DUPLICATE KEY UPDATE customer_id = customer_id
-          """,
-          match.customerId(), shipment.shipmentId(), match.partyRole(), user.id()
-      );
-      syncOverseaAgentScopeForShipment(match.customerId(), shipment.shipmentId());
-      jdbcTemplate.update(
-          """
-          UPDATE cp_shipment_client_match_queue
-          SET match_status = 'RESOLVED', match_reason = 'AUTO_BOUND',
-              matched_customer_id = ?, resolved_at = ?, updated_at = ?
-          WHERE shipment_id = ?
-          """,
-          match.customerId(), timestamp(now), timestamp(now), shipment.shipmentId()
-      );
-      return;
-    }
-    jdbcTemplate.update(
-        """
-        INSERT INTO cp_shipment_client_match_queue (
-          shipment_id, imported_client_code, match_status, match_reason, requested_by,
-          created_at, updated_at
-        ) VALUES (?, ?, 'PENDING', ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          imported_client_code = VALUES(imported_client_code),
-          match_status = 'PENDING', match_reason = VALUES(match_reason),
-          requested_by = VALUES(requested_by), matched_customer_id = NULL,
-          resolved_at = NULL, updated_at = VALUES(updated_at)
-        """,
-        shipment.shipmentId(), clientCode, reason == null ? "NO_MATCH" : reason,
-        user.id(), timestamp(now), timestamp(now)
-    );
+    var matcher = new CustomerClientCodeMatcher(jdbcTemplate);
+    var matches = matcher.candidates(clientCode, user);
+    if (matches.size() != 1) return;
+    var match = matches.get(0);
+    if (matcher.hasDifferentCustomer(shipment.shipmentId(), match.id())) return;
+    jdbcTemplate.update("""
+        INSERT INTO cp_customer_shipment_access (
+          customer_id, shipment_id, relationship_role, publication_status, assigned_by, published_by, published_at
+        ) VALUES (?, ?, ?, 'PUBLISHED', ?, ?, ?)
+        ON DUPLICATE KEY UPDATE publication_status = 'PUBLISHED',
+          published_by = COALESCE(published_by, VALUES(published_by)),
+          published_at = COALESCE(published_at, VALUES(published_at))
+        """, match.id(), shipment.shipmentId(), match.partyRole(), user.id(), user.id(), timestamp(now));
+    syncOverseaAgentScopeForShipment(match.id(), shipment.shipmentId());
+    jdbcTemplate.update("""
+        INSERT INTO cp_shipment_participants (shipment_id, user_id, participant_role, granted_by)
+        SELECT ?, employee_user_id, 'OVERSEA_AGENT', ? FROM cp_customer_employee_assignments
+        WHERE customer_id = ?
+        ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by)
+        """, shipment.shipmentId(), user.id(), match.id());
+    jdbcTemplate.update("""
+        UPDATE cp_shipment_client_match_queue
+        SET match_status = 'RESOLVED', match_reason = 'AUTO_BOUND',
+            matched_customer_id = ?, resolved_at = ?, updated_at = ?
+        WHERE shipment_id = ? AND match_status = 'PENDING'
+        """, match.id(), timestamp(now), timestamp(now), shipment.shipmentId());
   }
 
   private void syncOverseaAgentScopeForShipment(long customerId, long shipmentId) {
@@ -3973,7 +3950,6 @@ public class ShipmentTrackingService {
       String clientNameCode
   ) {}
 
-  private record ImportedCustomerMatch(long customerId, String partyRole) {}
 
   private record SnapshotOwner(long userId, String username) {}
 

@@ -25,8 +25,8 @@ const busy = ref(false);
 const nav = ref("");
 const info = computed(() => flows[flow.value]);
 const index = computed(() => info.value?.steps.indexOf(step.value === "failure" ? "confirm" : step.value === "freshBatch" ? "recipient" : step.value) ?? -1);
-const waiting = computed(() => ["freshBatch","recipient","uploadList","bindList","tickets","open","customer","confirm","failure","link","agent","transfer","run"].includes(step.value));
-const canBack = computed(() => ["confirm","link","details","goal","run","find","matches","export"].includes(step.value));
+const waiting = computed(() => ["freshBatch","recipient","uploadList","bindList","tickets","open","customer","confirm","failure","link","agent","transfer","run","viewRoute","expandTicket"].includes(step.value));
+const canBack = computed(() => ["confirm","link","details","goal","run","find","matches","export","viewRoute","dates","boxes"].includes(step.value));
 const final = computed(() => index.value === info.value?.steps.length - 1);
 const words = computed(() => {
   const c = copy.value;
@@ -37,6 +37,23 @@ const words = computed(() => {
   return c[step.value === "agent" ? "agentStep" : step.value] || [];
 });
 
+// Only training identifiers go in the link. Never forward real shipment or account parameters.
+const demo = computed(() => {
+  const role = ({ OVERSEA_AGENT:1, CUSTOMER:2, ADMIN:3 })[props.role] || 0;
+  const defaultTask = [0,5,6,7][role];
+  const task = ({ importList:1, assign:0, agent:2, track:3, voyage:3, pack:4, mine:6, journey:6 })[flow.value] ?? defaultTask;
+  const positions = {
+    importList:[0,0,1,3], assign:[0,0,1,1,1,3], agent:[0,0,0,0,2],
+    track:[0,0], voyage:[0,0,1,2,3], pack:[0,1,1,2], mine:[0,0,0,1], journey:[1,2,2,2]
+  };
+  const at = positions[flow.value]?.[index.value] ?? 0;
+  const lang = currentLocale.value.startsWith("en") ? "en" : "zh";
+  return "/guide/?lang="+lang+"&role="+role+"&task="+(role===1 ? 5 : task)+"&step="+(role===1 && flow.value ? Math.max(1,at) : at);
+});
+function returnToMenu() {
+  stop();
+  showMenu();
+}
 let observer, sizeObserver, frame, timer, previousTarget, previousStep, submitting = false;
 function stop() {
   menu.value = false;
@@ -94,7 +111,7 @@ function begin(key) {
     if (entries.some(e => !e.target.closest?.(".lp-walk,.lp-walk__frame"))) schedule();
   });
   observer.observe(document.body, { subtree:true, childList:true, attributes:true,
-    attributeFilter:["class","inert","aria-expanded","disabled","data-guide-assignment","data-guide-agent","aria-hidden","style"] });
+    attributeFilter:["class","inert","open","aria-expanded","disabled","data-guide-assignment","data-guide-agent","aria-hidden","style"] });
   sizeObserver = new ResizeObserver(schedule);
   schedule();
 }
@@ -108,7 +125,7 @@ function schedule() {
 }
 function navigate() {
   // Navigation is the only programmatic action. Never click a control on the user's behalf.
-  if (nav.value && info.value && !message.value) void router.push(info.value.path);
+  if (nav.value && info.value && !message.value) void router.push(info.value.path + (flow.value === "journey" ? "?tab=tracking" : ""));
 }
 function change(delta) {
   if (busy.value) return;
@@ -119,11 +136,14 @@ function change(delta) {
 function activeTargets() {
   const key = flow.value, spec = info.value, c = copy.value;
   const results = key === "pack" && route.path === "/planner/results";
-  const inPage = results || route.path.replace(/\/$/, "") === spec.path;
+  const detail = key === "voyage" && route.path === "/workspace/tracking/query" && !!route.query.shipmentId;
+  const tab = route.query.tab === "tracking";
+  const inPage = results || detail || (route.path.replace(/\/$/, "") === spec.path &&
+    (key !== "mine" || !tab) && (key !== "journey" || tab));
   nav.value = "";
   busy.value = false;
   if (!inPage) {
-    const link = key === "mine" ? ".customer-surface-workspace nav button:first-of-type" :
+    const link = key === "journey" ? ".customer-tracking-nav" : key === "mine" ? ".customer-surface-workspace nav button:first-of-type" :
       route.path === spec.via ? 'a.stm-button[href="' + spec.path + '"]' :
       '.workspace-navigation__link[href="' + (spec.via || spec.path) + '"]';
     const item = visible(link);
@@ -143,6 +163,7 @@ function activeTargets() {
     previousBatch: visible(".task-results") || (!visible(targets.recipient) && !visible(".task-code-strip") && visible(".task-draft"))
   } : {};
   step.value = followAction(key, step.value, { ...listState, assignment, agent, submitting, selected,
+    inDetail: key === "journey" ? visible(".customer-tracking-list .journey[open]") : !!route.query.shipmentId,
     receipt: visible(targets.receipt), results });
   submitting = busy.value;
   const dialog = visible('[role="dialog"]');
@@ -156,8 +177,8 @@ function activeTargets() {
   if (target && busy.value) message.value = c.busy;
   else if (target?.matches(":disabled,.is-disabled") && step.value !== "export")
     message.value = step.value === "run" ? c.noCargo : c.disabled;
-  if (!target && ["tickets","link","details"].includes(step.value) &&
-    visible(".el-table__empty-block, .workspace-empty-state") && !visible(".el-loading-mask"))
+  if (!target && ["tickets","link","details","viewRoute","expandTicket","ports"].includes(step.value) &&
+    visible(".el-table__empty-block, .workspace-empty-state, .el-empty, .ocean-workspace .el-alert") && !visible(".el-loading-mask"))
     message.value = c.empty;
   if (!target) return [];
   if (step.value === "recipient") return [target, visible(targets.uploadList)].filter(Boolean);
@@ -176,7 +197,9 @@ function layout() {
   const w = window.innerWidth, h = window.innerHeight;
   if (menu.value) {
     const anchor = button.value.getBoundingClientRect();
-    position.value = { right: Math.max(12, w-anchor.right)+"px", top: Math.max(8,anchor.bottom+7)+"px" };
+    const right = Math.max(10, Math.min(w-anchor.right, w-panel.value.offsetWidth-10));
+    const top = Math.max(8, Math.min(anchor.bottom+7,h-panel.value.offsetHeight-10));
+    position.value = { right:right+"px", top:top+"px" };
     return;
   }
   message.value = "";
@@ -230,6 +253,12 @@ function layout() {
 watch(() => route.path, (path, before) => {
   if (menu.value) return stop();
   if (!info.value) return;
+  if (["track","voyage"].includes(flow.value) && (path === flows.voyage.path ||
+      (path === "/workspace/tracking/query" && route.query.shipmentId))) {
+    flow.value = "voyage";
+    schedule();
+    return;
+  }
   if (path !== info.value.path && path !== info.value.via && !(flow.value === "pack" && path === "/planner/results")) return stop();
   if (before === "/planner/results") step.value = "cargo";
   schedule();
@@ -246,7 +275,7 @@ onBeforeUnmount(stop);
     </svg><span>{{ copy.launch }}</span>
   </button>
   <Teleport to="body">
-    <div v-if="flow && box && !dropdown" class="lp-walk__frame" :style="box" aria-hidden="true"></div>
+    <div v-if="flow && box && !dropdown" :key="nav || step" class="lp-walk__frame" :style="box" aria-hidden="true"></div>
     <section v-if="menu || flow" ref="panel" data-i18n-ignore class="lp-walk" :class="{'lp-walk--hide':dropdown}"
       :style="position" :aria-label="copy.launch" :data-step="menu ? 'menu' : nav || step">
       <header>
@@ -254,17 +283,24 @@ onBeforeUnmount(stop);
         <button type="button" class="lp-walk__close" :aria-label="copy.exit" @click="exit">×</button>
       </header>
       <template v-if="menu">
+        <a class="lp-walk__demo" :href="demo" target="_blank" rel="noopener noreferrer">
+          <b>▷ {{ copy.demo }}</b> <small>{{ copy.preview }}</small>
+        </a>
         <button v-for="item in choices" :key="item" type="button" class="lp-walk__choice" :data-task="item" @click="begin(item)">
-          {{ copy[item][0] }} <span aria-hidden="true">→</span>
+          {{ copy[item][0] }} <span>{{ flows[item].steps.length }} {{ copy.count }} →</span>
         </button>
         <small>{{ copy.live }}</small>
       </template>
       <template v-else>
         <div class="lp-walk__progress" aria-hidden="true"><i v-for="i in info.steps.length" :key="i" :class="{on:!nav && i<=index+1}"></i></div>
-        <div aria-live="polite">
+        <div aria-live="polite" :key="nav || step" class="lp-walk__instruction">
           <h3><span v-if="!nav">{{ index+1 }}/{{ info.steps.length }}</span>{{ words[0] }}</h3>
           <p>{{ words[1] }}</p>
           <p v-if="message" class="lp-walk__note">{{ message }}</p>
+        </div>
+        <div class="lp-walk__links">
+          <a :href="demo" target="_blank" rel="noopener noreferrer">▷ {{ copy.demo }}</a>
+          <button type="button" v-if="!busy" @click="returnToMenu">{{ copy.menu }}</button>
         </div>
         <footer>
           <button type="button" class="lp-walk__quit" @click="exit">{{ copy.exit }}</button>

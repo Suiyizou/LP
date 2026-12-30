@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+import AssistantBeta from "../../features/lpAssistant/AssistantBeta.vue";
 import { currentLocale, t } from "../../i18n";
 import { workspaceNavigationMessages } from "../../i18n/workspaceNavigationMessages.js";
 import { configuredPlatformModules } from "../../modules/configuredRegistry.js";
@@ -267,9 +268,11 @@ function keydown(event) {
         v-if="['ADMIN', 'BUSINESS'].includes(role)"
         to="/workspace/lp-assistant"
         class="workspace-navigation__assistant"
+        :aria-label="copy.lpAssistant + ' (BETA)'"
+        :title="compact ? copy.lpAssistant + ' (BETA)' : undefined"
         :aria-current="route.name === 'lp-assistant' ? 'page' : undefined"
       >
-        <WorkspaceIcon name="assistant" /><span>{{ copy.lpAssistant }}</span>
+        <WorkspaceIcon name="assistant" /><span>{{ copy.lpAssistant }} <AssistantBeta /></span>
       </RouterLink>
       <section
         v-for="group in groups"
@@ -523,7 +526,7 @@ function keydown(event) {
 }
 @media (min-width: 761px) {
   .is-compact .workspace-navigation__trigger > span:not(.workspace-navigation__indicator),
-  .is-compact :is(.workspace-navigation__home, .workspace-navigation__schedules) > span {
+  .is-compact :is(.workspace-navigation__home, .workspace-navigation__schedules, .workspace-navigation__assistant) > span {
     display: none;
   }
   .is-compact .workspace-navigation__trigger {

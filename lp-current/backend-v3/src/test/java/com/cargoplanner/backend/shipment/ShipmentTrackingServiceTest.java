@@ -908,7 +908,7 @@ class ShipmentTrackingServiceTest {
     assertThat(jdbcTemplate.queryForObject(
         "SELECT publication_status FROM cp_customer_shipment_access",
         String.class
-    )).isEqualTo("DRAFT");
+    )).isEqualTo("PUBLISHED");
 
     Long matchedCustomerId = jdbcTemplate.queryForObject(
         "SELECT id FROM cp_customers WHERE client_code = 'FILE-CODE'", Long.class
@@ -917,14 +917,6 @@ class ShipmentTrackingServiceTest {
         matchedCustomerId, "customer-public-id", "file-customer", "File Customer", "SHIPPER", "ACTIVE"
     );
     String shipmentId = response.path("shipmentId").asText();
-    assertThat(service.listAssignedSnapshots(customer).path("total").asInt()).isZero();
-    assertThatThrownBy(() -> service.readAssignedSnapshotByShipmentId(shipmentId, customer))
-        .isInstanceOfSatisfying(ApiException.class, error ->
-            assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND)
-        );
-    jdbcTemplate.update(
-        "UPDATE cp_customer_shipment_access SET publication_status = 'PUBLISHED', published_at = CURRENT_TIMESTAMP"
-    );
     ObjectNode customerList = service.listAssignedSnapshots(customer);
     assertThat(customerList.path("total").asInt()).isEqualTo(1);
     assertThat(customerList.path("items").get(0).path("snapshot")
@@ -1089,6 +1081,11 @@ class ShipmentTrackingServiceTest {
           id, matchedCustomerId
       );
     }
+    ObjectNode pending = service.readAssignedSnapshotByShipmentId("customer-page-500", customer);
+    assertThat(pending.path("shipmentId").asText()).isEqualTo("customer-page-500");
+    assertThat(pending.path("carrier").asText()).isEqualTo("COSCO");
+    assertThat(pending.path("dataAvailable").asBoolean(true)).isFalse();
+    assertThat(pending.has("strategy") || pending.has("snapshot") || pending.has("note")).isFalse();
     ObjectNode firstPage = service.listAssignedSnapshots(customer, 1, 5);
     ObjectNode secondPage = service.listAssignedSnapshots(customer, 2, 5);
     assertThat(firstPage.path("total").asLong()).isEqualTo(7L);
@@ -1385,7 +1382,7 @@ class ShipmentTrackingServiceTest {
   }
 
   @Test
-  void sendsUnmatchedImportedClientCodeToTheReviewQueue() {
+  void keepsUnmatchedImportedClientCodeUnassigned() {
     ShipmentImportDetails details = new ShipmentImportDetails(
         null, null, "JOB-QUEUE", null, "SHA", "LAX", null,
         null, null, null, "UNMATCHED-CODE"
@@ -1396,14 +1393,8 @@ class ShipmentTrackingServiceTest {
         business
     );
 
-    assertThat(jdbcTemplate.queryForObject(
-        "SELECT imported_client_code FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING'",
-        String.class
-    )).isEqualTo("UNMATCHED-CODE");
-    assertThat(jdbcTemplate.queryForObject(
-        "SELECT match_reason FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING'",
-        String.class
-    )).isEqualTo("NO_MATCH");
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_shipment_client_match_queue", Integer.class)).isZero();
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access", Integer.class)).isZero();
   }
 
   @Test
@@ -1586,10 +1577,8 @@ class ShipmentTrackingServiceTest {
     );
     assertThat(cached.path("cacheSource").asText()).isEqualTo("MYSQL");
     assertThat(cached.path("snapshot").path("route")).hasSize(2);
-    assertThat(jdbcTemplate.queryForObject(
-        "SELECT match_reason FROM cp_shipment_client_match_queue WHERE match_status = 'PENDING'",
-        String.class
-    )).isEqualTo("NO_MATCH");
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_shipment_client_match_queue", Integer.class)).isZero();
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access", Integer.class)).isZero();
   }
 
   @Test
@@ -2791,6 +2780,7 @@ class ShipmentTrackingServiceTest {
           PRIMARY KEY (shipment_id, user_id)
         )
         """);
+    jdbcTemplate.execute("CREATE TABLE cp_customer_employee_assignments (customer_id BIGINT, employee_user_id BIGINT)");
     jdbcTemplate.execute("""
         CREATE TABLE cp_customers (
           id BIGINT AUTO_INCREMENT PRIMARY KEY,

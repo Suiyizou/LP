@@ -3,15 +3,22 @@ import { shipmentTaskRetryBody } from "./shipmentTaskRetry.js";
 
 const configuredBase = import.meta.env.VITE_API_BASE_URL;
 
-export function interpretShipmentAssignments(instruction, count, customers) {
-  return request("/business/shipments/assistant/interpret", { method: "POST", body: { instruction, count, customers } });
+export function readAssistantShipments({page}) {
+  if (!Number.isSafeInteger(page) || page<1 || page>999999) throw Error("Invalid page");
+  return request("/business/shipments/assistant/tools/shipments?page="+page);
 }
-export function previewShipmentAssignments(plan) {
-  return request("/business/shipments/assistant/preview", { method: "POST", body: plan });
+export function readAssistantCustomers() {
+  return request("/business/shipments/assistant/tools/customers");
 }
-export function confirmShipmentAssignments(plan) {
-  return request("/business/shipments/assistant/confirm", { method: "POST", body: plan });
-}
+
+export const assignmentTransport = Object.freeze({
+  interpret(instruction, count, customers) {
+    return request("/business/shipments/assistant/interpret", {method:"POST",body:{instruction,count,customers}});
+  },
+  preview: body => request("/business/shipments/assistant/preview",{method:"POST",body}),
+  cancel: body => request("/business/shipments/assistant/cancel",{method:"POST",body}),
+  confirm: body => request("/business/shipments/assistant/confirm",{method:"POST",body})
+});
 
 export async function fetchBusinessCustomers() {
   const { readCustomerDirectory } = await import("./customerDirectoryContract");

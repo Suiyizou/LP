@@ -35,6 +35,7 @@
             </el-button-group>
           </div>
           <div class="toolbar-right">
+            <slot name="twin" />
             <el-button
               :icon="DataAnalysis"
               :type="analysisOpen ? 'primary' : 'default'"

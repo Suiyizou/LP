@@ -255,7 +255,7 @@ test("manual submission fixes its payload and remains unassigned across conflict
   openManual(h);
   const saving = w.createShipment();
   w.shipmentCreateCustomerId.value = "B";
-  w.shipmentCreatePublishToCustomer.value = false;
+  assert.equal(w.shipmentCreatePublishToCustomer, undefined);
   w.shipmentCreateForm.referenceNo = "999999";
   h.calls.conflicts[0].resolve({ conflicts: [] });
   await flush();
@@ -377,7 +377,7 @@ test("Excel imports store unassigned items and preserve mixed per-row outcomes",
     w = h.workflow;
   await ready(h, 5);
   w.shipmentExcelCustomerId.value = "B";
-  w.shipmentExcelPublishToCustomer.value = false;
+  assert.equal(w.shipmentExcelPublishToCustomer, undefined);
   const importing = w.startShipmentExcelImport();
   w.shipmentExcelImportPreview.value.items[0].payload.referenceNo = "MUTATED";
   h.calls.conflicts[0].resolve({ conflicts: [] });
@@ -516,6 +516,22 @@ test("manual entry switches and clears internal identifiers with the selected cu
     h.workflow.selectCreateCustomer(id);
     assert.equal(h.workflow.shipmentCreateForm.clientNameCode, expected);
   }
+});
+
+test("Excel uses an exact business code only and clears ambiguous matches", async (t) => {
+  const h = harness(t);
+  const client = { id: "X", username: "HAYDEN", clientCode: "OTHER", partyRole: "SHIPPER", status: "ACTIVE" };
+  h.customers.value = [client];
+  h.workflow.openShipmentExcelImport();
+  await h.workflow.parseShipmentExcelImportFile(file("login.xlsx", "HAYDEN"));
+  const first = h.workflow.shipmentExcelImportPreview.value.items[0];
+  assert.equal(first.matchStatus, "unmatched");
+  assert.ok(!first.customerId);
+  h.customers.value = [{ ...client, clientCode: "HAYDEN" }, { ...client, id: "Y", username: "x", clientCode: "hayden" }];
+  await h.workflow.parseShipmentExcelImportFile(file("ambiguous.xlsx", "HAYDEN"));
+  const second = h.workflow.shipmentExcelImportPreview.value.items[0];
+  assert.equal(second.matchStatus, "ambiguous");
+  assert.ok(!second.customerId);
 });
 
 test("Excel rows with matched client code let the server auto-match and report pending conflicts", async (t) => {

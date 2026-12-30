@@ -47,10 +47,10 @@
                   <small class="customer-field-rule">{{ t("customers.usernameRule") }}</small>
                 </label>
                 <label v-if="!isEditMode">
-                  <span>{{ locale === "en" ? "Business CODE" : "业务 CODE" }}</span>
+                  <span>{{ codeText.label }}</span>
                   <input v-model.trim="createForm.clientCode" maxlength="64" pattern="[A-Za-z0-9._\-]{1,64}"
-                    :placeholder="locale.startsWith('en') ? 'Auto-generated if blank' : '选填，留空自动生成'" />
-                  <small class="customer-field-rule">{{ locale.startsWith('en') ? 'For Tracking assignments only' : '用于 Tracking 自动分票，登录无需填写' }}</small>
+                    :placeholder="codeText.placeholder" />
+                  <small class="customer-field-rule">{{ codeText.usage }}</small>
                 </label>
                 <label v-if="!isEditMode">
                   <span>{{ t("customers.createPassword") }} <i class="required-star">*</i></span>
@@ -124,10 +124,13 @@
 import WorkspaceDialogFeedback from "../../../components/workspace/WorkspaceDialogFeedback.vue";
 import WorkspaceDialogTransition from "../../../components/workspace/WorkspaceDialogTransition.vue";
 import { toRefs, ref } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { businessCodeText } from "../../../i18n/businessCode.js";
 import { useModulePages } from "../../moduleContext.js";
 import { useDialogFocus } from "../../../composables/useDialogFocus.js";
 const { t, locale } = useI18n();
+const codeText = computed(() => businessCodeText(locale.value));
 const workspace = useModulePages("customers").formDialog;
 const { createDialogOpen, createForm, creating, isEditMode } = toRefs(workspace.state);
 const actions = workspace.actions;

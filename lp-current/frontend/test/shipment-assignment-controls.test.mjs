@@ -79,9 +79,9 @@ test("loading, empty results and changed filters invalidate open and pending ass
   assert.deepEqual(calls, []);
   state.open([{ shipmentId: "current" }]);
   state.target.value = "customer";
-  state.publish.value = false;
+  assert.equal(state.publish, undefined);
   await state.submit();
-  assert.deepEqual(calls, [["customer", ["current"], false]]);
+  assert.deepEqual(calls, [["customer", ["current"], true]]);
   assert.equal(state.notice.value, "shipmentAssignment.assignedVisible");
 });
 

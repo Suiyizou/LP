@@ -224,14 +224,14 @@ class PublishedShipmentTaskService {
     boolean direct = Boolean.TRUE.equals(input.bindOnSuccess());
     String target = direct && input.customerId() != null ? input.customerId().strip() : null;
     if (direct && (!"IMPORT".equals(mode) || target == null || target.isBlank() || target.length() > 64
-        || Boolean.TRUE.equals(input.noCustomer()) || Boolean.FALSE.equals(input.publishToCustomer()))) {
+        || Boolean.TRUE.equals(input.noCustomer()))) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TASK_CUSTOMER", "Select a valid customer for import");
     }
     // Never accept a client-supplied CODE -> customer id map. Pin the server's resolution on save.
     // On publish only the previously persisted resolution may be used, including for retries.
     boolean byCode = Boolean.TRUE.equals(input.bindByCode());
     if (byCode && (direct || !"IMPORT".equals(mode) || input.customerId() != null
-        || Boolean.TRUE.equals(input.noCustomer()) || !Boolean.TRUE.equals(input.publishToCustomer()))) {
+        || Boolean.TRUE.equals(input.noCustomer()))) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CODE_MODE", "Choose a single assignment mode");
     }
     Map<String, String> pins = !byCode ? null : savingOwner == null

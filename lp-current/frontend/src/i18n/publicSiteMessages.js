@@ -46,6 +46,7 @@ export const publicSiteMessages = {
       heroDescriptionSecond: "为运输中的每一个角色，提供清晰的下一步。",
       heroTrack: "追踪我的货物",
       heroExplore: "探索平台能力",
+      heroGuide: "操作指引",
       homeSectionEyebrow: "ONE PLATFORM. CLEAR NEXT STEPS.",
       homeSectionTitle: "围绕每一票货物，连接日常工作",
       homeSectionDescription:
@@ -483,6 +484,7 @@ export const publicSiteMessages = {
       heroDescriptionSecond: "Clearer information for everyone behind your shipment.",
       heroTrack: "Track my shipment",
       heroExplore: "Explore the platform",
+      heroGuide: "Guide",
       homeSectionEyebrow: "ONE PLATFORM. CLEAR NEXT STEPS.",
       homeSectionTitle: "Connect the everyday work around your cargo",
       homeSectionDescription:

@@ -93,10 +93,9 @@ public class CustomerClientMatchService {
     if (!match.equals(pendingMatch(matchId, actor, true))) {
       throw new ApiException(HttpStatus.CONFLICT, "Client Code match changed. Please review it again");
     }
-    // The standard draft assignment preserves an existing grant and all publication metadata.
     bindings.assignShipments(
         new ShipmentAssignmentRequest(
-            List.of(match.shipmentPublicId()), customerId, Boolean.TRUE.equals(request.publishToCustomer())),
+            List.of(match.shipmentPublicId()), customerId, true),
         actor, ipAddress);
     Instant now = Instant.now();
     int changed = jdbcTemplate.update(

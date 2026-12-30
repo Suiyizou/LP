@@ -7,7 +7,7 @@
 #app .lp-walk-trigger:hover,#app .lp-walk-trigger[aria-expanded=true]{background:#e6f1ff;border-color:#5a91e1}
 .lp-walk__frame{position:fixed;z-index:2147483500;pointer-events:none;box-sizing:border-box;
   outline:3px solid #ff9f14;border-radius:4px;box-shadow:0 0 0 5px #fff,0 0 0 200vmax rgb(12 33 61 / 27%)}
-.lp-walk{position:fixed;z-index:2147483501;width:min(322px,calc(100vw - 20px));box-sizing:border-box;
+.lp-walk{position:fixed;z-index:2147483501;width:min(356px,calc(100vw - 20px));box-sizing:border-box;
   max-height:calc(100dvh - 24px);overflow:auto;background:white;color:#122b4c;
   font:14px/1.6 var(--font-ui,"Microsoft YaHei",sans-serif);border:1px solid #c7d7eb;
   border-top:3px solid #0a63d4;border-radius:4px;box-shadow:0 10px 38px #06265630;padding:12px 16px 14px;
@@ -20,7 +20,7 @@
 .lp-walk .lp-walk__close{font:22px/1 sans-serif;padding:2px 6px;color:#496686;margin-right:-6px}
 .lp-walk header strong{font-size:13px;color:#175495}
 .lp-walk .lp-walk__choice{margin-top:6px;border:1px solid #d5e2f1;width:100%;padding:9px 12px;color:#173d69}
-.lp-walk .lp-walk__choice span{color:#0a63d4;font-size:17px}
+.lp-walk .lp-walk__choice span{color:#0a63d4;font-size:12px;white-space:nowrap;margin-left:5px}
 .lp-walk small{display:block;color:#596e88;font-size:12px;margin-top:12px}
 .lp-walk__progress{display:flex;gap:4px;margin:10px 0 12px}
 .lp-walk__progress i{flex:1;background:#e2ebf6;height:3px}
@@ -36,3 +36,20 @@
 .lp-walk .lp-walk__next:hover{background:#084fa7}
 @media(max-width:1050px){#app button.lp-walk-trigger{padding:0;width:32px}#app .lp-walk-trigger span{display:none}}
 @media(max-width:600px){.lp-walk{padding:9px 12px}.lp-walk p{font-size:13px}.lp-walk footer{margin-top:8px;padding-top:6px}}
+
+.lp-walk a{color:#0859b5;text-decoration:none}
+.lp-walk a:hover,.lp-walk a:focus-visible{text-decoration:underline}
+.lp-walk .lp-walk__demo,.lp-walk .lp-walk__links{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.lp-walk .lp-walk__demo{margin:10px 0;padding:10px 12px;background:#eaf4ff;border-left:3px solid #1469d4}
+.lp-walk__demo small{margin:0;color:#305784}
+.lp-walk .lp-walk__links{margin-top:9px;font-size:13px}
+.lp-walk__links button{padding:2px 0}
+.lp-walk__links + footer{margin-top:6px}
+.lp-walk .lp-walk__choice{text-align:left}
+@media (prefers-reduced-motion:no-preference){
+  .lp-walk,.lp-walk__instruction{animation:lp-instruction-in .24s ease-out}
+  .lp-walk__progress i,.lp-walk__choice{transition:background-color .25s}
+  .lp-walk__frame{animation:lp-outline .7s ease-out}
+}
+@keyframes lp-instruction-in{from{opacity:.4;transform:translateY(4px)}}
+@keyframes lp-outline{from{outline-offset:6px;outline-color:white}to{outline-offset:0;outline-color:#ff9f14}}

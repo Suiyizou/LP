@@ -2,9 +2,7 @@
 import { computed, onMounted, onScopeDispose, reactive, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { ChatDotRound } from "@element-plus/icons-vue";
-import { copilot } from "../../i18n/copilot.js";
 import { stageTickets } from "../businessAssistant/handoff";
-import ShipmentAssignmentAssistant from "./ShipmentAssignmentAssistant.vue";
 import { useI18n } from "vue-i18n";
 import { wt } from "../../components/workspace/workspaceCopy";
 import { assignBusinessShipments, fetchAvailableBusinessShipments, fetchPendingClientMatches, fetchShipmentBatchTaskSummaries, resolvePendingClientMatch } from "../../services/businessCustomerApi.js";
@@ -29,6 +27,7 @@ const emit = defineEmits(["update:createdFrom", "update:createdTo", "update:batc
 const { t, locale } = useI18n();
 const navigator = useRouter();
 function openChat() {
+  if (!canAssign.value || !props.selected.length || props.selected.length > 20) return;
   stageTickets(props.selected);
   navigator.push({name:"business-assistant"});
 }
@@ -40,7 +39,6 @@ const saving = ref(false);
 const dialog = ref(false);
 const rows = ref([]);
 const target = ref("");
-const publish = ref(true);
 const error = ref("");
 const notice = ref("");
 const pendingMatches = ref([]);
@@ -48,7 +46,6 @@ const pendingDialog = ref(false);
 const pendingLoading = ref(false);
 const pendingTargets = reactive({});
 const pendingSaving = ref("");
-const pendingPublish = ref(true);
 const pendingFeedback = ref(false);
 let disposed = false;
 let scopeVersion = 0;
@@ -91,7 +88,6 @@ function presentSelection(selection) {
   if (!rows.value.length || rows.value.length > props.total) return;
   dialogVersion = scopeVersion;
   target.value = "";
-  publish.value = true;
   error.value = "";
   notice.value = "";
   dialog.value = true;
@@ -129,14 +125,13 @@ async function submit() {
   if (!ready.value || !dialog.value || dialogVersion !== scopeVersion ||
       !target.value || !rows.value.length || saving.value || disposed) return;
   const ids = rows.value.map((row) => row.shipmentId);
-  const makeVisible = publish.value;
   saving.value = true;
   error.value = "";
   try {
-    const result = await assignBusinessShipments(target.value, ids, makeVisible);
+    const result = await assignBusinessShipments(target.value, ids, true);
     if (disposed) return;
     dialog.value = false;
-    const [key, params] = shipmentAssignmentNotice(result, ids.length, makeVisible);
+    const [key, params] = shipmentAssignmentNotice(result, ids.length, true);
     notice.value = copy(key, params);
     emit("assigned");
     void loadPendingMatches();
@@ -182,7 +177,7 @@ async function submitPendingMatch(match) {
   pendingFeedback.value = false;
   error.value = "";
   try {
-    await resolvePendingClientMatch(match.id, String(customerId), pendingPublish.value);
+    await resolvePendingClientMatch(match.id, String(customerId), true);
     if (disposed) return;
     pendingMatches.value = pendingMatches.value.filter((item) => String(item.id) !== String(match.id));
     delete pendingTargets[match.id];
@@ -229,6 +224,10 @@ defineExpose({ open, openPendingMatches, canAssign });
         :label="`${shipmentTaskName(task)} · ${task.taskId}`"
       />
     </el-select>
+    <el-button v-if="selected.length" :icon="ChatDotRound" :disabled="!canAssign || selected.length > 20"
+      @click="openChat">
+      {{ t(selected.length > 20 ? "lpAssistant.assistantLimit" : "lpAssistant.goAssistant") }}
+    </el-button>
     <el-button :loading="preparing" :disabled="!canAssign" @click="selectFiltered">
       {{ copy("filtered", { count: total }) }}
     </el-button>
@@ -267,7 +266,7 @@ defineExpose({ open, openPendingMatches, canAssign });
           />
         </el-select>
       </label>
-      <el-checkbox data-guide="assign-publish" v-model="publish" :disabled="saving">{{ copy("publish") }}</el-checkbox>
+      <p data-guide="assign-publish" class="assignment-reference-preview">{{ copy("visibleHint") }}</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <template #footer>
         <el-button :disabled="saving" @click="dialog = false">{{ copy("cancel") }}</el-button>
@@ -285,9 +284,7 @@ defineExpose({ open, openPendingMatches, canAssign });
       align-center
       class="workspace-el-dialog business-comp-dialog shipment-assign-dialog"
     >
-      <el-checkbox v-if="pendingMatches.length" v-model="pendingPublish" class="pending-publish-toggle">
-        {{ copy("pendingPublish") }}
-      </el-checkbox>
+      <p v-if="pendingMatches.length">{{ copy("visibleHint") }}</p>
       <el-table
         :data="pendingMatches"
         v-loading="pendingLoading"

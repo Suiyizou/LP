@@ -9,7 +9,7 @@ function time(...values) {
 }
 
 export function actualEvidence(event) {
-  return event && event.actual !== false && event.estimated !== true &&
+  return event && event.actual !== false && event.estimated !== true && event.planned !== true &&
     !/^(REPORTED|ESTIMATED|PLANNED|SCHEDULED)$/.test(key(event.timeType)) &&
     !((event.reportedTime || event.estimatedAt) && !event.occurredAt && !event.actualTime) &&
     event.semanticKind !== "CARRIER_REPORTED";
@@ -21,7 +21,9 @@ export function actualEvidence(event) {
 export function milestoneEvidence(event) {
   if (!event) return false;
   if (typeof event === "string") return true;
-  if (event.actual === false || event.estimated === true) return false;
+  if (event.actual === false || event.estimated === true || event.planned === true) return false;
+  if ((event.estimatedAt || event.estimatedTime || event.plannedAt || event.plannedTime) &&
+      !time(event.occurredAt, event.actualTime, event.actualEventDateTime, event.reportedTime, event.sourceTime)) return false;
   if (/^(ESTIMATED|PLANNED|SCHEDULED)$/.test(key(event.timeType))) return false;
   return true;
 }
@@ -70,6 +72,61 @@ function normalizeTransportLeg(leg, index) {
   };
 }
 
+// Some ONE snapshots only include the carrier's event log. Build a route
+// per box, and only use it when the reported endpoints are unambiguous.
+// Reported events establish the order of stops, not an official ATD or ATA.
+function eventRoute(snapshot) {
+  if (key(snapshot.provider?.code) !== "ONE" || rows(snapshot.route).length ||
+      rows(snapshot.routingLegs).length || rows(snapshot.sailingSchedule).length) return [];
+  const boxes = new Map();
+  const collect = (e, number) => {
+    const name = eventName(e);
+    const city = text(e.location, e.eventLocation, e.city);
+    if (!city || !milestoneEvidence(e) || !time(e.actualTime, e.occurredAt, e.reportedTime, e.sourceTime)) return;
+    let kind;
+    if (/^(VESSEL DEPARTURE FROM|LOADED ON VESSEL AT) PORT OF LOADING$/.test(name)) kind = "load";
+    else if (/^(VESSEL ARRIVAL AT|UNLOADED FROM VESSEL AT) PORT OF DISCHARG(E|ING)$/.test(name)) kind = "discharge";
+    else if (/^(VESSEL ARRIVAL AT|UNLOADED FROM VESSEL AT|LOADED ON VESSEL AT|DEPARTURE FROM) (T S|TRANSSHIPMENT) PORT$/.test(name)) kind = "transfer";
+    else if (/^(INBOUND RAIL DEPARTURE|LOADED ON RAIL AT INBOUND RAIL ORIGIN)$/.test(name)) kind = "railFrom";
+    else if (/^(INBOUND RAIL ARRIVAL|UNLOADED FROM RAIL AT INBOUND RAIL DESTINATION)$/.test(name)) kind = "railTo";
+    else return;
+    const id = text(number, e.containerNumber);
+    if (!boxes.has(id)) boxes.set(id, []);
+    boxes.get(id).push({kind, city, when:Date.parse(time(e.actualTime, e.occurredAt, e.reportedTime, e.sourceTime))});
+  };
+  for (const e of rows(snapshot.events)) collect(e);
+  for (const box of rows(snapshot.containers)) for (const e of rows(box.milestones)) collect(e, box.number);
+  let result = [];
+  for (const events of boxes.values()) {
+    events.sort((a,b) => a.when - b.when);
+    const places = kind => {
+      const stops = [];
+      for (const e of events) if (e.kind === kind && !stops.some(s => samePlace(e.city, s.city))) stops.push(e);
+      return stops;
+    };
+    const start = places("load"), end = places("discharge");
+    if (start.length > 1 || end.length > 1) return [];
+    if (!end.length) continue;
+    const origin = start[0]?.city || text(snapshot.summary?.origin?.name);
+    if (!origin || samePlace(origin, end[0].city)) continue;
+    const transit = places("transfer").filter(t => !samePlace(t.city, origin) && !samePlace(t.city, end[0].city));
+    const stops = [origin, ...transit.map(t => t.city), end[0].city];
+    const legs = stops.slice(1).map((to, i) => ({
+      sequence: i + 1, mode: "SEA", loadPort: stops[i], dischargePort: to
+    }));
+    const from = places("railFrom"), to = places("railTo");
+    if (from.length === 1 && to.length === 1 && samePlace(from[0].city, end[0].city)
+        && !samePlace(from[0].city, to[0].city) && from[0].when <= to[0].when) {
+      legs.push({sequence: legs.length + 1, mode: "RAIL", loadPort: from[0].city, dischargePort: to[0].city});
+    }
+    if (result.length && (result.length !== legs.length || result.some((leg,i) =>
+      leg.mode !== legs[i].mode || !samePlace(leg.loadPort,legs[i].loadPort) ||
+      !samePlace(leg.dischargePort,legs[i].dischargePort)))) return [];
+    result = legs;
+  }
+  return result;
+}
+
 // All announced transport legs (sea, rail, truck, ...), preserving the sea-only
 // helpers above for arrival/departure semantics. Falls back to route call nodes
 // when carriers only provide an ordered chain of calls.
@@ -79,6 +136,9 @@ export function transportLegs(snapshot = {}) {
   if (!sourceLegs.length) {
     sourceLegs = rows(snapshot.sailingSchedule).filter((leg) =>
       leg && (text(leg.loadPort, leg.polPort, leg.origin) || text(leg.dischargePort, leg.podPort, leg.destination)));
+  }
+  if (!sourceLegs.length) {
+    sourceLegs = eventRoute(snapshot);
   }
   if (!sourceLegs.length) {
     const nodes = rows(snapshot.route)
@@ -172,6 +232,7 @@ function buildRouteNodes(legs, origin, seaDestination, finalDestination, route) 
 
 export function oceanLegs(snapshot) {
   const legs = rows(snapshot.routingLegs);
+  if (!legs.length && !rows(snapshot.sailingSchedule).length) return eventRoute(snapshot).filter(l => l.mode === "SEA");
   const sea = legs.filter((l) => transportMode(l.mode) === "sea");
   const sailings = rows(snapshot.sailingSchedule);
   // Manual records can omit the mode. Never substitute a truck or rail leg.
@@ -207,7 +268,8 @@ export function seaJourney(snapshot = {}, containers = rows(snapshot.containers)
   let finalDestination = destination;
   if (lastLeg?.to) {
     const seaOnly = allLegs.every((leg) => leg.mode === "sea");
-    if (seaOnly && summaryFinal && !samePlace(summaryFinal, lastLeg.to)) finalDestination = summaryFinal;
+    const summaryIsTransfer = allLegs.slice(0, -1).some(leg => samePlace(leg.to, summaryFinal));
+    if (seaOnly && summaryFinal && !summaryIsTransfer && !samePlace(summaryFinal, lastLeg.to)) finalDestination = summaryFinal;
     else if (!samePlace(lastLeg.to, lastLeg.from)) finalDestination = lastLeg.to;
     if (summaryFinal && samePlace(summaryFinal, finalDestination)) finalDestination = summaryFinal;
   } else if (summaryFinal) {
@@ -226,7 +288,7 @@ export function seaJourney(snapshot = {}, containers = rows(snapshot.containers)
     if (!actualEvidence(record)) return null;
     if (record?.location && port) {
       if (key(record.location) !== key(port)) return null;
-    } else if (Math.max(legs.length, ocean.length) > 1) return null;
+    } else if (Math.max(legs.length, ocean.length, allLegs.length) > 1) return null;
     return time(record.time, record.actualTime, record.value, record);
   }
   // CMA builds one leg from event names. Its inferred ATA/ATD can refer to
@@ -256,8 +318,13 @@ export function seaJourney(snapshot = {}, containers = rows(snapshot.containers)
       estimate(times.estimatedArrival, destination), discharge?.estimatedTime, single?.etaAtLastPod,
       field("ETA")?.value, extra("estimatedArrival"))
   };
-  const finalArrival = lastLeg && lastLeg.mode !== "sea" && (lastLeg.arrival.actual || lastLeg.arrival.estimated)
-    ? { actual: lastLeg.arrival.actual, estimated: lastLeg.arrival.estimated } : arrival;
+  // A discharged container may still have a rail or road leg ahead of it.
+  // Never substitute the ocean ATA for an unreported final delivery.
+  const onward = lastLeg && lastLeg.mode !== "sea";
+  const finalArrival = onward || (finalDestination && !samePlace(finalDestination, destination))
+    ? { actual: onward ? time(lastLeg.arrival.actual) : null,
+        estimated: time(onward && lastLeg.arrival.estimated, estimate(times.estimatedFinalArrival, finalDestination)) }
+    : arrival;
   return {
     origin, destination, seaDestination: destination, finalDestination, routeNodes,
     departure, arrival, finalArrival, transportLegs: allLegs,

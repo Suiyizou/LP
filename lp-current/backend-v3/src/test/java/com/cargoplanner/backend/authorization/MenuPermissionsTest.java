@@ -130,6 +130,20 @@ class MenuPermissionsTest {
     assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_admin_audit_log",Integer.class)).isZero();
   }
 
+  @Test void onlyActiveAdministratorsCanManageEmployeeAgents() {
+    String root = "/api/business/customers/oversea-agents";
+    for (String rule : List.of("POST " + root, "POST " + root + "/batch", "PATCH " + root + "/{userId}",
+        "POST " + root + "/{userId}/reset-password", "DELETE " + root + "/{userId}")) {
+      String[] a = rule.split(" ");
+      assertThat(check(a[1],admin,a[0])).isTrue();
+      for (Object actor : List.of(sales, client, new AuthenticatedUser(4,"agent","A","OVERSEA_AGENT","ACTIVE"),
+          new AuthenticatedUser(1,"disabled","D","ADMIN","DISABLED"))) {
+        assertThatThrownBy(() -> check(a[1],actor,a[0])).isInstanceOf(ApiException.class);
+      }
+    }
+    assertThatThrownBy(() -> check(root+"/other",admin,"POST")).isInstanceOf(ApiException.class);
+  }
+
   @Test void bookingDefaultsOnAndBusinessIsIndependent() {
     assertThat(check("/api/customer/booking/quotes",client)).isTrue();
     assertThat(check("/api/customer/shipments",client)).isTrue();

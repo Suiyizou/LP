@@ -117,6 +117,14 @@ export function buildOceanRoute(snapshot) {
         };
       })
     : segments.map((segment) => ({ ...segment, mode: "sea" }));
+  // A carrier may report the sea discharge and an inland delivery city, but
+  // omit the mode. Only connect known inland hubs. Do not invent a train.
+  const final = resolvePort(journey.finalDestination);
+  const last = transportSegments.at(-1);
+  if (final?.kind === "inland" && last?.mode === "sea" && last.to.code && last.to.code !== final.id) {
+    transportSegments.push({ mode: "inland", from: last.to, to: endpoint(journey.finalDestination),
+      departure: { actual: null, estimated: null }, arrival: journey.finalArrival, vessel: "", voyage: "" });
+  }
   return { version: 1, segments, transportSegments };
 }
 

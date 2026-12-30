@@ -13,6 +13,9 @@
               clearable
             />
           </div>
+          <el-button v-if="isManager" :disabled="mutatingCustomer" @click="actions.openBatchImport()">
+            {{ t("customers.batchImport") }}
+          </el-button>
           <el-button
             class="customer-directory-refresh"
             :aria-label="t('customers.refresh')"
@@ -48,7 +51,9 @@
           <el-table-column :label="t('customers.crmCustomerColumn')" min-width="320">
             <template #default="{ row }">
               <div class="customer-name-cell">
-                <b :title="row.displayName || row.username">{{ row.displayName || row.username }}</b>
+                <button v-if="isManager" type="button" class="crm-name-link"
+                  :title="row.displayName || row.username" @click="openCustomer(row.id)">{{ row.displayName || row.username }}</button>
+                <b v-else :title="row.displayName || row.username">{{ row.displayName || row.username }}</b>
                 <span class="customer-code" :title="row.username">{{ row.username || "—" }}</span>
               </div>
             </template>
@@ -58,7 +63,7 @@
               <div v-if="row.partyRole !== 'OVERSEA_AGENT'" class="crm-business-code">
                 <span :title="row.clientCode">{{ row.clientCode || '—' }}</span>
                 <el-button link type="primary" :disabled="mutatingCustomer || savingCode"
-                  @click.stop="editBusinessCode(row.id, row.clientCode, row.displayName || row.username)">{{ locale.startsWith('en') ? 'Edit' : '修改' }}</el-button>
+                  @click.stop="editBusinessCode(row.id, row.clientCode, row.displayName || row.username)">{{ codeText.edit }}</el-button>
               </div>
             </template>
           </el-table-column>
@@ -139,6 +144,7 @@ import { computed, ref, toRefs } from "vue";
 import { commercialText } from "../../../i18n/commercialWorkspaceMessages";
 import WorkspaceEmptyState from "../../../components/workspace/WorkspaceEmptyState.vue";
 import { useI18n } from "vue-i18n";
+import { businessCodeText } from "../../../i18n/businessCode.js";
 import { useModulePages } from "../../moduleContext.js";
 import { Refresh, Search } from "@element-plus/icons-vue";
 
@@ -147,7 +153,8 @@ import "element-plus/es/components/message/style/css";
 import { updateBusinessCustomer } from "../../../services/businessCustomerApi.js";
 import { markApiErrorHandled } from "../../../services/apiClient";
 const { t, locale } = useI18n();
-const businessCodeLabel = computed(() => locale.value.startsWith("en") ? "Business CODE" : "业务 CODE");
+const codeText = computed(() => businessCodeText(locale.value));
+const businessCodeLabel = computed(() => codeText.value.label);
 const savingCode = ref(false);
 const pages = useModulePages("customers");
 const workspace = pages.directory;
@@ -167,30 +174,34 @@ const actions = workspace.actions;
 const { changeCustomerPage, refreshCustomers, openCustomerTransfer } = actions;
 const { isTransferableCustomer } = workspace.formatters;
 
+function openCustomer(id: string) {
+  const customer = paginatedCustomers.value.find(item => item.id === id);
+  if (customer && isManager.value) actions.selectCustomerFromList(customer);
+}
+
 async function editBusinessCode(id: string, current: string | null, name: string) {
   if (!isManager.value || savingCode.value || !id) return;
-  const en = locale.value.startsWith("en");
-  const rule = en ? "Use 1–64 letters, digits, dots, underscores or hyphens." : "请输入 1–64 位英文字母、数字、点、下划线或连字符。";
+  const copy = codeText.value;
+  const rule = copy.rule;
   savingCode.value = true;
   try {
     const { value } = await ElMessageBox.prompt(
-      en ? "Use this unique CODE in the Tracking spreadsheet. Sign-in and existing assignments stay unchanged."
-         : "Tracking 按 Excel 中的 CODE 自动分票。修改后，登录方式和已分配的票单保持不变。",
+      copy.hint,
       businessCodeLabel.value + " · " + name, {
-        inputValue: current || "", confirmButtonText: en ? "Save" : "保存",
-        cancelButtonText: en ? "Cancel" : "取消", closeOnClickModal: false,
+        inputValue: current || "", confirmButtonText: copy.save,
+        cancelButtonText: copy.cancel, closeOnClickModal: false,
         inputValidator: (input: string) => /^[A-Za-z0-9._-]{1,64}$/.test((input || "").trim()) || rule
       });
     const clientCode = value.trim().toUpperCase();
     if (clientCode === current) return;
     await updateBusinessCustomer(id, { clientCode });
     await refreshCustomers();
-    ElMessage.success(en ? "Business CODE saved" : "业务 CODE 已保存");
+    ElMessage.success(copy.saved);
   } catch (error: any) {
     if (error === "cancel" || error === "close") return;
     markApiErrorHandled(error);
     ElMessage.error(error?.status === 409
-      ? (en ? "This CODE is already in use." : "该业务 CODE 已被使用，请换一个。")
+      ? copy.conflict
       : t("customers.saveFailed"));
   } finally {
     savingCode.value = false;
@@ -199,6 +210,9 @@ async function editBusinessCode(id: string, current: string | null, name: string
 </script>
 
 <style scoped>
+.crm-name-link { display:block; max-width:100%; padding:0; font:inherit; font-weight:600; text-align:left;
+  color:var(--color-accent); border:none; background:none; cursor:pointer; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.crm-name-link:hover, .crm-name-link:focus-visible { text-decoration:underline; }
 .crm-business-code { display:flex; gap:10px; align-items:center; }
 .crm-business-code span { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 </style>

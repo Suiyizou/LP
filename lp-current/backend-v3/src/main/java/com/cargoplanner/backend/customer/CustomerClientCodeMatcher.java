@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Shared client-code matcher used by manual Excel imports and batch materialization.
- * Matching order: active SHIPPER/CONSIGNEE customer code first, then username fallback.
+ * Only an exact, active business code in the actor's scope can grant access.
  */
 @Service
 public class CustomerClientCodeMatcher {
@@ -33,37 +33,21 @@ public class CustomerClientCodeMatcher {
     Object[] codeArgs = admin
         ? new Object[] {normalized}
         : new Object[] {normalized, actor == null ? -1L : actor.id()};
-    List<Match> matches = jdbcTemplate.query(
-        scoped,
+    return jdbcTemplate.query(
+        scoped + " FOR UPDATE",
         (rs, rowNumber) -> new Match(
             rs.getLong("id"), rs.getString("public_id"), rs.getString("party_role")),
         codeArgs
     );
-    if (!matches.isEmpty()) return matches;
-    String byUsername = """
-        SELECT id, public_id, party_role FROM cp_customers
-        WHERE UPPER(username) = ? AND status = 'ACTIVE'
-          AND party_role IN ('SHIPPER', 'CONSIGNEE')
-        """;
-    String usernameSql = admin ? byUsername : byUsername + " AND responsible_agent_id = ?";
-    Object[] usernameArgs = admin
-        ? new Object[] {normalized}
-        : new Object[] {normalized, actor == null ? -1L : actor.id()};
-    return jdbcTemplate.query(
-        usernameSql,
-        (rs, rowNumber) -> new Match(
-            rs.getLong("id"), rs.getString("public_id"), rs.getString("party_role")),
-        usernameArgs
-    );
   }
 
-  public boolean hasRoleConflict(long shipmentId, String partyRole, long customerId) {
+  public boolean hasDifferentCustomer(long shipmentId, long customerId) {
     Integer conflicts = jdbcTemplate.queryForObject(
         """
         SELECT COUNT(*) FROM cp_customer_shipment_access
-        WHERE shipment_id = ? AND relationship_role = ? AND customer_id <> ?
+        WHERE shipment_id = ? AND customer_id <> ?
         """,
-        Integer.class, shipmentId, partyRole, customerId);
+        Integer.class, shipmentId, customerId);
     return conflicts != null && conflicts > 0;
   }
 }

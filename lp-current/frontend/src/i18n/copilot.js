@@ -16,8 +16,8 @@ export const copilot = {
   local:"本地助手",data:"LP 票单",rules:"本地校验",draft:"待核对",draftMessage:"已生成分配建议，尚未写入。可以继续说「把第二票改给 B」，或核对后预览。",
   swapped:"已按要求调整这一票，其他票保持不变。",invalidChange:"请核对票序与客户字母，每家至少保留一票。",incomplete:"请明确每票分给谁，不要重复或遗漏。",
   invalid:"没有可调整的分配建议。请先描述完整分配要求。",status:"跟踪状态",number:"票单 / 船司",target:"接收客户",recipient:"登录账号",progress:"进度",newScope:"重新选择后，原方案与预览会失效。",
-  review:"核对分配",reviewHint:"提交前核对每一票及客户登录名。预览 5 分钟内有效，聊天消息不能代替确认。",confirm:"确认分配并发布",saveDraft:"确认保存草稿",
-  publish:"同时发布", publishNote:"客户还需开通货物追踪权限。",draftNote:"新分配先存为草稿，客户暂不可见。已发布的票请勿重复存为草稿。",
+  review:"核对分配",reviewHint:"逐票核对客户登录名和关联代理。预览 5 分钟内有效，聊天消息不能代替确认。",confirm:"确认分配",saveDraft:"确认保存草稿",
+  publish:"同时发布", publishNote:"确认分配后，已开通追踪权限的客户及其关联代理立即可见。",draftNote:"客户和代理均看不到草稿。已发布或重复保存的票将使整批停止。",
   done:"已处理",units:"票",orgs:"家客户",released:"已发布",doneDraft:"已存为草稿",preview:"预览分配",readOnly:"只读记录",old:"历史方案已失效，请重新核对。",scopeChanged:"所选资料已变化，请重新选择。",noAction:"请在预览中点击确认按钮，聊天不会直接提交。",use:"使用这条指令",saved:"本次登录可切换对话。刷新后仅保留本标签页的票单范围，打开时重新鉴权。",track:"查看货踪",link:"打开资料",replace:"已调整",fresh:"清空选择",msg:"对话消息",question:"我",page:"页",prev:"上一页",next:"下一页",assistant:"业务助手",
  },
  en:{
@@ -31,19 +31,20 @@ export const copilot = {
   local:"Local assistant",data:"LP records",rules:"Local checks",draft:"Review required",draftMessage:"Nothing has been saved. Ask to change a recipient or review the plan before confirming.",
   swapped:"One shipment changed. The others remain as before.",invalidChange:"Check the row and recipient. Keep one shipment per customer.",incomplete:"Name one recipient per shipment with no duplicates.",
   invalid:"Create a complete allocation first.",status:"Tracking status",number:"Reference / carrier",target:"Recipient",recipient:"Login",progress:"Progress",newScope:"New selections invalidate prior previews.",
-  review:"Review assignments",reviewHint:"Review each row and login. Previews expire in five minutes. A message cannot submit the plan.",confirm:"Confirm and publish",saveDraft:"Confirm draft",
-  publish:"Publish now",publishNote:"Customers need shipment tracking access.",draftNote:"Drafts stay hidden. Previously published shipments cannot be saved as drafts.",done:"Processed",units:"shipments",orgs:"customers",released:"Published",doneDraft:"Saved as draft",preview:"Preview",readOnly:"Previous plan",old:"Preview expired. Review again.",scopeChanged:"Records changed. Reselect records.",noAction:"Use the confirmation button on the review screen. Chat cannot submit changes.",use:"Reuse instruction",saved:"Reloading restores shipment selections only, after access checks.",track:"Track shipments",link:"Open records",replace:"Revised",fresh:"Clear selection",msg:"Conversation",question:"You",page:"page",prev:"Previous",next:"Next",assistant:"Business assistant"
+  review:"Review assignments",reviewHint:"Check the customer login and linked agent for every row. Previews expire in five minutes. A message cannot submit the plan.",confirm:"Confirm assignment",saveDraft:"Confirm draft",
+  publish:"Publish now",publishNote:"Customers and linked agents with tracking access can see published shipments.",draftNote:"Drafts stay hidden from customers and agents. A repeat save or an existing publication stops the batch.",done:"Processed",units:"shipments",orgs:"customers",released:"Published",doneDraft:"Saved as draft",preview:"Preview",readOnly:"Previous plan",old:"Preview expired. Review again.",scopeChanged:"Records changed. Reselect records.",noAction:"Use the confirmation button on the review screen. Chat cannot submit changes.",use:"Reuse instruction",saved:"Reloading restores shipment selections only, after access checks.",track:"Track shipments",link:"Open records",replace:"Revised",fresh:"Clear selection",msg:"Conversation",question:"You",page:"page",prev:"Previous",next:"Next",assistant:"Business assistant"
  }
 };
 export const letter = i => String.fromCharCode(65 + i);
 export const bill = row => row.referenceNo || row.originalBillOfLading || row.forwarderJobNumber || row.shipmentId;
-export function allocationExample(tickets, clients) {
+export function allocationExample(tickets, clients, locale = "zh") {
+ const english = locale.startsWith("en");
  if (!clients.length || tickets.length < clients.length) return "";
  return clients.map((_,i) => {
    const a=Math.floor(i*tickets.length/clients.length)+1;
    const b=Math.floor((i+1)*tickets.length/clients.length);
-   return "T"+a + (a===b ? "" : (b===a+1?"、T":"-T")+b) + " 给 " + letter(i);
- }).join("，");
+   return "T"+a + (a===b ? "" : (b===a+1?"、T":"-T")+b) + (english ? " → " : " 给 ") + letter(i);
+ }).join(english ? ", " : "，");
 }
 export function classify(input) {
  const s=input.normalize("NFKC").trim().replace(/[。.!！]$/,"");

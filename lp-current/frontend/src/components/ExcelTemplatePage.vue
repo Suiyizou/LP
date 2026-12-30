@@ -1252,6 +1252,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { EditPen, UploadFilled } from "@element-plus/icons-vue";
 import { aggregateCargos, validateCargo } from "../services/excelImport";
 import { recognizedHandling } from "../services/importHandling.js";
+import { isDirectCargoWorkbook } from "../services/unifiedSmartImport.js";
 import { buildPreviewInWorker, readWorkbookInWorker } from "../services/excelImportClient";
 import {
   createTextRecognitionTask,
@@ -1295,7 +1296,7 @@ import {
   supportsCreatedRecognitionTask
 } from "../services/packingReconciliation";
 
-const emit = defineEmits(["import-cargos", "review-change", "update:sourceText"]);
+const emit = defineEmits(["local-workbook", "import-cargos", "review-change", "update:sourceText"]);
 const props = defineProps({
   currentCargoCount: {
     type: Number,
@@ -2205,7 +2206,7 @@ async function loadWorkbookFileForRecognition(file, context = {}) {
   resetRecognitionResult();
   startRecognitionTimer();
   try {
-    // Local parsing is only for the source preview. The original workbook is always uploaded.
+    // Reuse the worker result for flat tables. Only complex workbooks need server recognition.
     try {
       const nextWorkbook = await readWorkbookInWorker(file);
       if (!shouldApply()) return false;
@@ -2213,6 +2214,17 @@ async function loadWorkbookFileForRecognition(file, context = {}) {
     } catch {
       if (!shouldApply()) return false;
       recognitionWorkbook.value = null;
+    }
+    if (props.coordinated && !props.reviewSource && !props.externalImportBlocked &&
+        isDirectCargoWorkbook(recognitionWorkbook.value)) {
+      const parsed = recognitionWorkbook.value;
+      emit("local-workbook");
+      excelMode.value = "manual";
+      manualSourceWorkbookFile.value = file;
+      sourceWorkbookFile.value = null;
+      recognitionWorkbook.value = null;
+      await loadWorkbookFileLocally(file, null, parsed);
+      return shouldApply();
     }
     excelMode.value = "recognition";
     const applied = await submitTextRecognitionTask({
@@ -2235,14 +2247,14 @@ async function loadWorkbookFileForRecognition(file, context = {}) {
   }
 }
 
-async function loadWorkbookFileLocally(file, backendError) {
+async function loadWorkbookFileLocally(file, backendError, parsed = null) {
   setManualImportStatus(
     backendError ? "warning" : "info",
     backendError ? "excel.localParseFallback" : "excel.localParsing",
     backendError ? { message: backendError.message } : {}
   );
   try {
-    workbook.value = await readWorkbookInWorker(file);
+    workbook.value = parsed || await readWorkbookInWorker(file);
     workbookVersion += 1;
     lastPreviewSignature = "";
     pendingPreviewSignature = "";
@@ -2486,7 +2498,7 @@ async function submitTextRecognitionTask(options = {}) {
     }
     if (recognitionAgentTask.value.status === "FAILED") {
       closeRecognitionReviewDialog();
-    } else {
+    } else if (!props.coordinated || recognitionPartial) {
       openRecognitionReviewDialog();
     }
     return true;
@@ -3011,6 +3023,12 @@ function editRecognitionReviewCargo(finding) {
 }
 
 function issueMessages(issue) {
+  if (issue?.code === "TEXT_FIELD_MISSING" &&
+      [issue.message, ...(Array.isArray(issue.errors) ? issue.errors : [])].includes("Physical package type is unknown")) {
+    const rows = Array.isArray(issue.sourceRows) ? issue.sourceRows.join(", ") : "";
+    const where = rows ? textCopy.value.line.replace("{rows}", rows) + " · " : "";
+    return [where + textCopy.value.missingType];
+  }
   const codedMessageKey = {
     AGENT_OUTPUT_LIMIT: "excel.recognitionIssueOutputLimit",
     AGENT_ROW_COVERAGE: "excel.recognitionIssueRowCoverage",
@@ -3938,7 +3956,7 @@ function cargoKey(cargo, index = "") {
 }
 .recognition-review-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(280px, 3fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   align-items: start;
   min-width: 0;
@@ -4023,13 +4041,21 @@ function cargoKey(cargo, index = "") {
   color: #0866e8;
   border-color: #d5e2f5;
 }
-.recognition-result-table {
+.recognition-review-workspace .recognition-result-table {
+  table-layout: auto;
+  width: 100%;
+  min-width: 900px;
   display: table;
   align-self: start;
   height: auto;
   min-height: 0;
   font-size: 14px;
 }
+.recognition-result-table-wrap .recognition-result-table th:nth-child(n) {
+  width: auto;
+  white-space: nowrap;
+}
+.recognition-result-table-wrap .recognition-result-table td:nth-child(4) { white-space: nowrap; }
 .recognition-result-table thead,
 .recognition-result-table tbody {
   height: auto;
@@ -4073,8 +4099,8 @@ function cargoKey(cargo, index = "") {
   background: #f7faff;
 }
 .recognition-review-workspace > .recognition-check-sidebar {
-  grid-column: 2;
-  grid-row: 1 / span 4;
+  grid-column: 1;
+  grid-row: 4;
   margin: 0;
   padding: 12px;
   border: 1px solid #e2e9f3;
@@ -4099,14 +4125,14 @@ function cargoKey(cargo, index = "") {
   font-weight: 400;
 }
 .recognition-check-sidebar :deep(.packing-check-metrics) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   padding: 10px 0;
   border-color: #e2e9f3;
 }
 .recognition-check-sidebar :deep(.packing-check-metrics strong) {
-  color: #0866e8;
-  font-size: 25px;
+  color: #0c1c3a;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -4126,6 +4152,15 @@ function cargoKey(cargo, index = "") {
   font-size: 13px;
   line-height: 1.75;
 }
+.recognition-check-sidebar :deep(.packing-volume-review.is-source-check) {
+  background: #f5f8fb;
+  color: #304c64;
+  border-color: #d8e4ef;
+}
+.recognition-check-sidebar :deep(.packing-volume-review.is-source-check label) {
+  color: #173c60;
+  font-weight: 500;
+}
 .recognition-check-sidebar :deep(.packing-check-matched) {
   padding: 8px 10px;
   border: 1px solid #bde7d8;
@@ -4140,7 +4175,7 @@ function cargoKey(cargo, index = "") {
 }
 .recognition-review-workspace > .recognition-import-row {
   grid-column: 1 / -1;
-  grid-row: 5;
+  grid-row: 6;
   margin: 2px 0 0;
   border: 1px solid #e2e9f3;
   border-radius: 10px;
@@ -4153,7 +4188,7 @@ function cargoKey(cargo, index = "") {
 }
 .recognition-review-workspace > .template-table-wrap:not(.recognition-result-table-wrap) {
   grid-column: 1;
-  grid-row: 4;
+  grid-row: 5;
 }
 .excel-template-page :deep(.el-input__wrapper),
 .excel-template-page :deep(.el-select__wrapper) {
@@ -4166,24 +4201,6 @@ function cargoKey(cargo, index = "") {
   .is-coordinated.has-recognition-result .source-workbook-actions .el-button,
   .recognition-result-table td .el-button {
     min-height: 44px;
-  }
-}
-@media (max-width: 1020px) {
-  .recognition-review-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .recognition-review-workspace > .recognition-check-sidebar {
-    grid-column: 1;
-    grid-row: 4;
-  }
-  .recognition-review-workspace > .template-table-wrap:not(.recognition-result-table-wrap) {
-    grid-row: 5;
-  }
-  .recognition-review-workspace > .recognition-import-row {
-    grid-row: 6;
-  }
-  .recognition-check-sidebar :deep(.packing-check-metrics) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (max-width: 680px) {

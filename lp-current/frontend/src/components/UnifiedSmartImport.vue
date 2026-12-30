@@ -33,54 +33,31 @@
         </div>
       </li>
     </ol>
-    <div class="import-source-card">
-      <label
-        class="unified-source-picker"
-        :class="{ 'has-file': primaryFile }"
-        @dragover.prevent
-        @drop.prevent="selectPrimaryDrop"
-      >
-        <svg
-          class="import-source-icon"
-          viewBox="0 0 40 40"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M30 18v-7l-8-8H7a2 2 0 0 0-2 2v30a2 2 0 0 0 2 2h14M22 3v9h8" />
-          <path d="M11 17h11m-11 5h8m-8 5h6" />
-          <path d="M29 36V23m-6 6 6-6 6 6" stroke="#0e716e" stroke-width="2.5" />
-        </svg>
-        <span class="import-source-copy"
-          ><strong>{{ primaryFile?.name || copy.choose }}</strong
-          ><span>{{ primaryFile ? copy.replaceSource : copy.support }}</span></span
-        >
-        <span class="import-source-action">{{
-          primaryFile ? copy.changeSource : copy.browse
-        }}</span>
-        <input
-          type="file"
-          accept=".xlsx,.xls,.csv,.tsv,.png,.jpg,.jpeg,image/png,image/jpeg"
-          :aria-label="copy.choose"
-          @change="selectPrimary"
-        />
-      </label>
-      <div class="import-source-options">
-        <button type="button" @click="downloadTaggedTemplate(currentLocale)">{{ copy.taggedDownload }}</button>
-        <button type="button" @click="templateInput.click()">{{ copy.taggedUpload }}</button>
-        <input ref="templateInput" type="file" hidden data-cargo-template accept=".xlsx,.xls,.csv,.tsv" @change="selectTemplate" />
-        <span>{{ copy.orText }}</span>
-        <button type="button" :aria-pressed="kind === 'text'" @click="useTextSource">
-          {{ kind === 'text' ? copy.textActive : copy.useText }}
+    <div class="import-source-card" @dragover.prevent @drop.prevent="selectPrimaryDrop">
+      <div class="source-grid">
+        <button type="button" data-source="text" :aria-pressed="kind === 'text'" @click="focusText">
+          <span class="source-icon"><Document /></span>
+          <span><strong>{{ copy.sourceText }}</strong><small>{{ copy.textHint }}</small></span>
         </button>
+        <button type="button" data-source="image" :aria-pressed="kind === 'image'" @click="imageInput.click()">
+          <span class="source-icon"><Picture /></span>
+          <span><strong>{{ copy.sourceImage }}</strong><small>{{ copy.imageHint }}</small></span>
+        </button>
+        <button type="button" data-source="excel" :aria-pressed="kind === 'workbook' && !!primaryFile" @click="sheetInput.click()">
+          <span class="source-icon"><Grid /></span>
+          <span><strong>{{ copy.sourceWorkbook }}</strong><small>{{ copy.workbookHint }}</small></span>
+        </button>
+      </div>
+      <input ref="imageInput" type="file" hidden data-import-file="image" accept=".png,.jpg,.jpeg,image/png,image/jpeg" @change="selectPrimary" />
+      <input ref="sheetInput" type="file" hidden data-import-file="excel" accept=".xlsx,.xls,.csv,.tsv" @change="selectPrimary" />
+      <div class="import-source-options">
+        <span v-if="primaryFile" class="import-filename" :title="primaryFile.name">{{ primaryFile.name }}</span>
+        <span v-else>{{ copy.dropHint }}</span>
         <button v-if="kind === 'text' && savedFile" type="button" @click="activateFile(savedFile)">
           {{ copy.resumeFile }} · {{ savedFile.name }}
         </button>
         <small v-if="kind !== 'text' && textDraft">{{ copy.textSaved }}</small>
-        <small class="template-guide">{{ copy.taggedHelp }}</small>
+        <button type="button" class="sample-sheet" @click="downloadTaggedTemplate(currentLocale)">{{ copy.taggedDownload }}</button>
       </div>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -92,6 +69,7 @@
         recognition-input="excel"
         :source-file="primaryFile"
         :local-template="localTemplate"
+        @local-workbook="primaryHandlers.localWorkbook"
         :current-cargo-count="currentCargoCount"
         :review-source="sourceHandoff"
         :external-import-blocked="crossBlocked"
@@ -173,13 +151,11 @@
       @review-change="primaryHandlers.textReview"
       @import-cargos="primaryHandlers.textImport"
     />
-    <p v-if="kind !== 'text' && !primaryFile" class="import-source-guidance">
-      {{ copy.excelGuidance }}
-    </p>
   </section>
 </template>
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { Document, Picture, Grid } from "@element-plus/icons-vue";
 import { downloadTaggedTemplate } from "../services/excelImport.js";
 import { currentLocale } from "../i18n";
 import ExcelTemplatePage from "./ExcelTemplatePage.vue";
@@ -205,7 +181,7 @@ const emit = defineEmits(["import-cargos"]);
 const copy = computed(
   () => unifiedImportMessages[currentLocale.value] || unifiedImportMessages["zh-CN"]
 );
-const templateInput = ref(null);
+const imageInput = ref(null), sheetInput = ref(null);
 const localTemplate = ref(false);
 const hasReview = computed(() => !!(workbookReview.value?.task || imageReview.value?.task ||
   (kind.value === "workbook" && localTemplate.value && primaryFile.value)));
@@ -248,17 +224,34 @@ function selectPrimary(event) {
   }
   activateFile(files[0]);
 }
-function selectTemplate(event) {
-  const file = event.target.files?.[0];
-  event.target.value = "";
-  if (!file) return;
-  if (classifySmartImportFile(file) !== "workbook") {
-    error.value = copy.value.invalid;
+async function focusText() {
+  useTextSource();
+  await nextTick();
+  document.getElementById("smart-import-cargo-text")?.focus();
+}
+function pasteSource(event) {
+  if (event.defaultPrevented || event.target?.closest?.('[role="dialog"], input, [contenteditable="true"]') ||
+      Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(dialog => dialog.getClientRects().length)) return;
+  const files = Array.from(event.clipboardData?.files || []);
+  if (!files.length && kind.value === "text" && !textDraft.value && !hasReview.value &&
+      !event.target?.closest?.("textarea")) {
+    const text = event.clipboardData?.getData("text/plain");
+    const input = document.getElementById("smart-import-cargo-text");
+    if (input && !input.disabled && text?.trim()) {
+      event.preventDefault();
+      input.focus();
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     return;
   }
-  activateFile(file, true);
+  if (!files.length || !files.some((item) => item.type.startsWith("image/"))) return;
+  event.preventDefault();
+  selectPrimary({ target: { files, value: "" } });
 }
-function activateFile(file, local = false) {
+onMounted(() => document.addEventListener("paste", pasteSource));
+onBeforeUnmount(() => document.removeEventListener("paste", pasteSource));
+function activateFile(file) {
   const nextKind = classifySmartImportFile(file);
   if (
     !nextKind ||
@@ -273,9 +266,9 @@ function activateFile(file, local = false) {
   removeAuxiliary();
   workbookReview.value = null;
   sourceHandoff.value = null;
-  localTemplate.value = local;
+  localTemplate.value = false;
   primaryFile.value = file;
-  savedFile.value = local ? null : file;
+  savedFile.value = file;
   kind.value = nextKind;
   primaryRevision.value++;
 }
@@ -335,6 +328,7 @@ function forwardTextImport(payload) {
 }
 function useTextSource() {
   sourceInteracted.value = true;
+  error.value = "";
   if (kind.value === "text") return;
   changeSourceKind("text");
 }
@@ -353,6 +347,11 @@ const primaryHandlers = computed(() => {
   const revision = primaryRevision.value;
   const current = (expected) => revision === primaryRevision.value && kind.value === expected;
   return {
+    localWorkbook: () => {
+      if (!current("workbook")) return;
+      removeAuxiliary();
+      localTemplate.value = true;
+    },
     workbookReview: (review) => { if (current("workbook")) updateWorkbookReview(review); },
     workbookImport: (payload) => { if (current("workbook")) forwardWorkbookImport(payload); },
     imageReview: (review) => { if (current("image")) updateImageReview(review); },
@@ -383,7 +382,7 @@ watch(
     // A legacy URL hints at the first empty view; it never replaces user input
     // or a running/reviewed source when navigation only changes the query.
     if (sourceInteracted.value) return;
-    const nextKind = source === "excel" ? "workbook" : source === "image" ? "image" : "text";
+    const nextKind = source === "image" ? "image" : "text";
     if (nextKind !== kind.value) changeSourceKind(nextKind);
   },
   { flush: "sync", immediate: true }
@@ -446,7 +445,7 @@ p {
   gap: 10px;
   list-style: none;
   margin: 0;
-  padding: 14px 18px;
+  padding: 10px 16px;
   border-radius: 10px;
   border: 1px solid var(--planner-line);
   color: var(--import-muted);
@@ -502,128 +501,82 @@ p {
   border-color: var(--planner-accent);
 }
 .import-source-card {
-  padding: 14px 16px;
+  padding: 14px 16px 8px;
   border: 1px solid var(--planner-line);
   border-radius: 10px;
   background: #fff;
   box-shadow: 0 4px 18px #0c1c3a03;
 }
-.unified-source-picker {
-  position: relative;
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 20px;
-  min-height: 98px;
-  padding: 15px 24px;
-  border: 1px dashed #aec2d3;
-  border-radius: 7px;
-  background: #f9fbff;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 180ms,
-    background 180ms;
-}
-.unified-source-picker:hover {
-  border-color: var(--planner-accent);
-  background: #f4f8ff;
-}
-.unified-source-picker:focus-within {
-  outline: 2px solid var(--planner-accent);
-  outline-offset: 4px;
-}
-.import-source-icon {
-  width: 42px;
-  height: 42px;
-  flex: none;
-  color: var(--planner-accent);
-}
-.import-source-copy {
+.source-grid {
   display: grid;
-  flex: 1;
-  gap: 3px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.source-grid > button {
   min-width: 0;
+  padding: 16px;
+  gap: 14px;
+  text-align: start;
+  color: var(--import-ink);
+  border: 1px solid var(--planner-line);
+  border-radius: 8px;
+  transition: background 150ms ease-out, border-color 150ms ease-out;
 }
-.import-source-copy strong {
-  font-size: 17px;
-  font-weight: 650;
-  overflow-wrap: anywhere;
+.source-grid > button:hover, .source-grid > button[aria-pressed="true"] {
+  border-color: var(--planner-accent);
+  background: #f5faff;
 }
-.import-source-copy > span {
+.source-grid strong, .source-grid small { display: block; }
+.source-grid strong { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.source-grid small {
   color: var(--import-muted);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 3px;
 }
-.import-source-action {
+.source-icon {
   flex: none;
-  background: var(--planner-accent);
-  padding: 8px 16px;
-  border: 1px solid var(--planner-accent);
-  border-radius: 6px;
-  color: white;
-  font-size: 13px;
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #e8f1fb;
+  color: #225b96;
 }
-.unified-source-picker input,
+[data-source="image"] .source-icon { background: #f1edfc; color: #67499a; }
+[data-source="excel"] .source-icon { background: #e3f5ef; color: #126e53; }
+.source-icon svg { width: 22px; height: 22px; }
 .unified-file-button input {
   position: absolute;
   width: 1px;
   height: 1px;
-  overflow: hidden;
   clip-path: inset(50%);
-}
-.has-review .import-source-card {
-  padding: 6px;
 }
 .import-source-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 11px 2px 0;
+  margin-top: 8px;
+  font-size: 12px;
   color: var(--import-muted);
-  font-size: 13px;
-}
-.import-source-options button {
-  max-width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
   overflow-wrap: anywhere;
 }
-.import-source-options button[aria-pressed="true"] {
-  color: var(--color-primary, #0c1c3a);
-  background: var(--color-surface-subtle, #f4f7fc);
-  border-color: transparent;
-}
-.import-source-options .template-guide { flex-basis: 100%; }
-.import-source-options small {
+.import-source-options .import-filename { color: var(--import-ink); font-weight: 550; }
+.import-source-options button {
+  padding: 2px 0;
+  min-height: 26px;
   font-size: 12px;
+  color: var(--planner-accent);
+  border: none;
+  background: transparent;
+  overflow-wrap: anywhere;
 }
-.has-review .unified-source-picker {
-  flex-direction: row;
-  justify-content: flex-start;
-  min-height: 54px;
-  padding: 8px 12px;
-  gap: 10px;
-  box-sizing: border-box;
-  text-align: left;
-}
-.has-review .import-source-icon {
-  width: 32px;
-  height: 32px;
-}
-.has-review .import-source-copy {
-  gap: 2px;
-}
-.has-review .import-source-copy strong {
-  font-size: 14px;
-}
-.has-review .import-source-action {
-  margin-left: auto;
-  padding: 6px 10px;
-  white-space: nowrap;
-}
+.import-source-options .sample-sheet { margin-inline-start: auto; }
+.has-review .source-grid small { display: none; }
+.has-review .source-grid > button { padding: 7px 12px; }
+.has-review .source-grid .source-icon { width: 30px; height: 30px; }
 .unified-cross-check {
   padding: 8px 12px;
   border: 1px solid #e2e9f3;
@@ -710,9 +663,6 @@ th {
   margin-top: 4px;
   accent-color: var(--planner-accent);
 }
-.import-source-guidance {
-  padding: 0 3px;
-}
 [role="alert"] {
   color: #a33d36;
 }
@@ -753,33 +703,19 @@ th {
   .import-progress li::after {
     display: none;
   }
-  .unified-source-picker {
-    min-height: 94px;
-    padding: 8px 10px;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .import-source-copy {
-    flex-basis: calc(100% - 50px);
-  }
-  .import-source-action {
-    margin-left: 44px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-  .has-review .unified-source-picker {
-    flex-wrap: wrap;
-    padding: 8px 10px;
-  }
-  .has-review .import-source-copy {
-    flex: 1;
-    min-width: 130px;
-  }
   .import-source-card { padding: 10px; }
-  .import-source-icon { width: 34px; height: 34px; }
-  .import-source-copy strong { font-size: 14px; }
-  .import-source-action { justify-content: center; width: 100%; margin: 5px 0 0; }
+  .source-grid { gap: 6px; }
+  .source-grid > button, .has-review .source-grid > button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 2px;
+    text-align: center;
+  }
+  .source-grid strong { font-size: 12px; }
+  .source-grid .source-icon { width: 32px; height: 32px; }
+  .source-grid small { display: none; }
+  .import-source-options { margin-top: 4px; }
   .import-page-heading :deep(.workspace-page-header__actions) { display: none; }
 }
 @media (max-width: 760px), (pointer: coarse) {
@@ -795,11 +731,6 @@ th {
   .unified-smart-import {
     animation: none;
   }
-  .unified-source-picker {
-    transition: none;
-  }
-  .unified-source-picker:hover {
-    transform: none;
-  }
+  .source-grid > button { transition: none; }
 }
 </style>

@@ -1,3 +1,4 @@
+import { codeAliases, codeSheetNote } from "../i18n/businessCode.js";
 const MAX_CUSTOMER_IMPORT_ROWS = 500;
 
 const CUSTOMER_SHEET_NAMES = [
@@ -37,7 +38,7 @@ const CUSTOMER_COLUMNS = [
     "INITIAL PASSWORD"
   ]),
   column("clientCode", "CODE", [
-    "CODE", "业务CODE", "业务 CODE",
+    "CODE", ...codeAliases,
     "\u5ba2\u6237\u7801",
     "\u5ba2\u6237\u4ee3\u7801",
     "CLIENT CODE",
@@ -75,7 +76,7 @@ export function buildCustomerImportTemplate(xlsx) {
     ["4. \u663e\u793a\u540d\u79f0\u9009\u586b\uff1a1-80 \u4e2a\u5b57\u7b26\uff1b\u7559\u7a7a\u65f6\u4f7f\u7528\u7528\u6237\u540d\u3002"],
     ["5. \u5ba2\u6237\u89d2\u8272\u9009\u586b\uff1aSHIPPER \u6216 CONSIGNEE\uff1b\u7559\u7a7a\u9ed8\u8ba4 CONSIGNEE\u3002\u6d77\u5916\u4ee3\u7406\u8bf7\u7531\u7ba1\u7406\u5458\u521b\u5efa\u4e3a\u5185\u90e8\u5458\u5de5\u8d26\u53f7\u3002"],
     ["6. \u5907\u6ce8\u9009\u586b\uff0c\u6700\u591a 500 \u4e2a\u5b57\u7b26\uff1b\u5355\u6b21\u6700\u591a\u5bfc\u5165 500 \u4e2a\u5ba2\u6237\u3002"],
-    ["7. CODE 选填，用于 Tracking 分票。请填写唯一的业务标识，留空自动生成，登录时不用填。"]
+    [codeSheetNote]
   ], [104]);
   appendSheet(xlsx, workbook, "\u5ba2\u6237\u5bfc\u5165", [
     CUSTOMER_COLUMNS.map(item => item.header),

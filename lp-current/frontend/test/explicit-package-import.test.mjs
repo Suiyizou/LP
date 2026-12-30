@@ -15,7 +15,7 @@ import {
 const fixture = JSON.parse(
   readFileSync(
     new URL(
-      "../../backend/src/test/resources/packing-lists/mixed-package-source.json",
+      "../../backend-v3/src/test/resources/packing-lists/mixed-package-source.json",
       import.meta.url
     ),
     "utf8"

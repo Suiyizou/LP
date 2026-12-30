@@ -209,4 +209,79 @@ test("inland destination and transshipment chain fallback from route nodes", () 
   assert.deepEqual(p.routeNodes.map(n => [n.name, n.role]), [["Yantian", "origin"], ["Busan", "transit"], ["Savannah", "transit"], ["Atlanta", "destination"]]);
   assert.equal(p.seaDestination, "Savannah");
   assert.equal(p.finalDestination, "Atlanta, US");
+  const customer = customerTracking({ shipmentId: "shipment", snapshot: s });
+  assert.deepEqual(customer.route.map(n => n.name), p.routeNodes.map(n => n.name));
+  assert.equal(customer.arrival, "");
 });
+
+test("customer view keeps rail arrival separate from port ATA and ignores planned returns", () => {
+  const s = structuredClone(multimodal);
+  const customer = () => customerTracking({ shipmentId: "s", snapshot: s });
+  assert.equal(customer().arrival, s.routingLegs[1].actualArrival);
+  delete s.routingLegs[1].actualArrival;
+  assert.equal(customer().arrival, "");
+  s.routingLegs[1].estimatedArrival = "2026-09-27T17:00";
+  assert.equal(customer().eta, s.routingLegs[1].estimatedArrival);
+  s.containers = [{ number: "B1", milestones: [{ name: "Empty Returned", planned: true, occurredAt: "2026-10-10T10:00" }] }];
+  delete s.summary.latestEvent;
+  assert.equal(shipmentMilestones(customer().ocean.snapshot).returned.count, 0);
+});
+
+test("plans and estimate-only timestamps cannot be promoted through the latest-event fallback", () => {
+  for (const name of ["Empty Returned", "Gate Out for Delivery"]) {
+    for (const fields of [{ planned: true }, { estimatedAt: "2026-10-01T09:00" },
+      { plannedTime: "2026-10-01T09:00", timeType: "REPORTED" }]) {
+      const p = statusOf({ number: "B1", milestones: [{ name, ...fields }], latestEvent: name });
+      assert.equal(p.stage, "arrived");
+      assert.equal(p.returned.count + p.pickup.count, 0);
+    }
+  }
+});
+
+const oneEventsOnly = () => ({
+  schemaVersion: "tracking.v1", provider: {code: "ONE"}, tracking: {number: "TEST"},
+  routingLegs: [], route: [], summary: {origin:{name:"Shanghai"},destination:{name:"Pusan"}},
+  events: [
+    ["Vessel Departure from Port of Loading", "SHANGHAI, SHANGHAI, CHINA"],
+    ["Vessel Arrival at T/S Port", "PUSAN, REPUBLIC OF KOREA"],
+    ["Departure from Transshipment Port", "PUSAN, REPUBLIC OF KOREA"],
+    ["Vessel Arrival at Port of Discharge", "SAVANNAH, GA, UNITED STATES"],
+    ["Inbound Rail Departure", "SAVANNAH, GA, UNITED STATES"],
+    ["Inbound Rail Arrival", "ATLANTA, GA, UNITED STATES"]
+  ].map(([name, location], i) => ({name, location, containerNumber: "BOX", timeType: "REPORTED",
+    reportedTime: "2026-08-0" + (i + 1) + "T12:00:00", raw: "DO NOT EXPOSE"})).reverse()
+});
+test("ONE event-only itineraries include T/S, sea discharge and a verified rail pair on both surfaces", () => {
+  const s = oneEventsOnly();
+  const item = customerTracking({shipmentId:"t1", carrier:"ONE",snapshot:s});
+  assert.ok(item.ocean);
+  assert.ok(!JSON.stringify(item).includes("DO NOT EXPOSE"));
+  for (const data of [s,item.ocean.snapshot]) {
+    const p = shipmentMilestones(data);
+    assert.match(p.finalDestination,/ATLANTA/);
+    assert.match(p.seaDestination,/SAVANNAH/);
+    assert.equal(p.finalArrival.actual,null);
+    const route = buildOceanRoute(data);
+    assert.deepEqual(route.transportSegments.map(s => s.to.code), ["KRPUS","USSAV","USATL"]);
+    assert.deepEqual(route.transportSegments.map(s => s.mode), ["sea","sea","rail"]);
+  }
+});
+test("ONE routing cannot join mixed containers, create rail legs from plans or promote a transfer to delivery",()=>{
+  for (const flag of [{containerNumber:"OTHER"}, {planned:true}, {timeType:"ESTIMATED"}, {location:""}]) {
+    const s = oneEventsOnly();
+    Object.assign(s.events[0],flag);
+    const p = shipmentMilestones(s);
+    assert.match(p.finalDestination,/SAVANNAH/);
+    assert.deepEqual(buildOceanRoute(s).transportSegments.map(s=>s.mode),["sea","sea"]);
+  }
+});
+test("a known inland city beyond the sea leg is shown without assigning a mode or reusing sea ATA",()=>{
+  const s = structuredClone(multimodal);
+  s.routingLegs.pop();
+  const end = buildOceanRoute(s).transportSegments.at(-1);
+  assert.equal(end.to.code,"USATL");
+  assert.equal(end.mode,"inland");
+  assert.equal(end.arrival.actual,null);
+});
+
+

@@ -1,0 +1,95 @@
+.lp-assistant-page,.lp-copilot,.lp-copilot.in-chat{
+  --desk-line:#dfe4ec;--desk-ink:#151e2c;--desk-accent:#1e55ac;
+  --ink:var(--desk-ink);--line:var(--desk-line);--gloss:#1a4e9f;
+  --accent:var(--desk-accent);--muted:#546174;--content:1050px;
+  background:#fff;color:var(--desk-ink);--radius-card:6px
+}
+.lp-assistant-page{max-width:none;gap:18px;padding:0 28px 20px}
+.lp-copilot .copilot-top,.lp-assistant-page .lp-head{
+  min-height:64px;padding:10px 0;border-bottom:1px solid var(--desk-line);box-sizing:border-box;flex-wrap:wrap;gap:10px
+}
+.lp-copilot .copilot-top{margin-inline:28px}
+.lp-copilot .copilot-top button,.lp-assistant-page .lp-refresh,.lp-copilot .compose-tools .tool{
+  border-radius:5px;box-shadow:none;border:1px solid var(--desk-line);color:#273651;background:#fff
+}
+.lp-copilot .copilot-top .ops-launch,.lp-copilot .compose-tools .tool.attached{color:#174eaa;background:#eff5ff;border-color:#c8dafa}
+.lp-assistant-page .lp-status{border:none;background:none}
+.lp-assistant-page .lp-messages.is-empty{overflow:auto;padding:0}
+.lp-chat-card{border:0;backdrop-filter:none}
+.lp-assistant-page .lp-layout{gap:26px}
+.lp-hero{width:100%;box-sizing:border-box}
+.desk-banner{
+  padding:26px;box-sizing:border-box;border-bottom:1px solid var(--desk-line);text-align:left;
+  min-height:166px;display:flex;flex-direction:column;justify-content:center;
+  background:linear-gradient(90deg,#f6f8fb 0%,#f6f8fb 42%,rgba(246,248,251,.88) 54%,transparent 86%),
+    url("/brand/v4/open-voyage.webp") right 46% / 62% auto no-repeat
+}
+.desk-banner h1,.lp-copilot .intro .desk-banner h1{color:var(--desk-ink);font-size:clamp(23px,2vw,34px);
+  font-weight:680;margin:0;max-width:65%;line-height:1.28;letter-spacing:-.03em}
+.desk-banner p,.lp-copilot .intro .desk-banner p{font-size:14px;line-height:1.65;margin:10px 0 0;color:#48576b;max-width:58%}
+.desk-links{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:16px 0}
+.desk-links button{background:#f0f5ff;border:1px solid #d2e1fd;padding:8px 14px;border-radius:5px;color:#174eaa;cursor:pointer;font-size:13px}
+.desk-links button:hover,.lp-copilot .copilot-top button:hover{background:#e4eeff}
+.lp-assistant-page .lp-suggestions-grid{width:100%;max-width:none;margin:2px 0;gap:0 20px;border-top:1px solid var(--desk-line)}
+.lp-suggestions-grid .lp-suggestion-card,.lp-copilot .starters button{background:#fff;padding:20px 6px;
+  border:0;border-bottom:1px solid var(--desk-line);border-radius:0;box-shadow:none;min-height:94px}
+.lp-suggestions-grid .lp-suggestion-card:hover:not(:disabled),.lp-copilot .starters button:hover{background:#f6f9fe;box-shadow:none;transform:none}
+.lp-suggestions-grid .lp-suggestion-icon,.lp-assistant-page .lp-quick-icon,.lp-copilot .starters button .starter-symbol{
+  border-radius:5px;background:#edf3fc;color:#213d62}
+.lp-assistant-page .lp-composer{padding:14px 0 0;border:none}
+.lp-assistant-page .lp-composer-box,.lp-copilot .compose-rim{border:1px solid #aebfd7;border-radius:7px;background:#fff;box-shadow:0 3px 12px #12274908}
+.lp-assistant-page .lp-composer-box:focus-within,.lp-copilot .compose-rim:focus-within{border-color:#3264ad;box-shadow:0 0 0 3px #3168ad11}
+.lp-assistant-page .lp-send,.lp-copilot .composer .send{border-radius:5px}
+.limited{font-size:13px;color:#8e4f0a}
+.lp-assistant-page .lp-side-card{border-radius:6px;border:1px solid var(--desk-line);box-shadow:none}
+.lp-assistant-page .lp-overview{background:#f2f6fc;color:var(--desk-ink);border-color:#d9e3f2}
+.lp-overview header h2,.lp-overview-grid a b{color:var(--desk-ink)}
+.lp-overview header small,.lp-overview-grid a span{color:#42546f}
+.lp-overview-grid a:hover{background:#e4edfc}
+.lp-assistant-page .lp-quick-grid a,.lp-assistant-page .lp-recent-status{border-radius:4px}
+.lp-assistant-page .lp-recent-row small{font-size:12px;line-height:1.5}
+.lp-copilot .chat-surface .intro{box-sizing:border-box;width:min(var(--content),calc(100% - 88px));max-width:none;padding:0;margin:clamp(18px,4vh,52px) auto 0}
+.lp-copilot .composer-zone{margin-top:24px;padding-bottom:16px}
+.lp-copilot.in-chat .composer-zone{margin-top:8px}
+.lp-copilot .composer{border-radius:7px}
+.lp-copilot .starters{margin-top:15px;border-top:1px solid var(--desk-line)}
+.lp-copilot .ops-quick{justify-content:start}
+.lp-copilot .avatar{border-radius:5px;box-shadow:none}
+@media(max-width:1000px){
+  .lp-assistant-page{padding:0 16px 20px;gap:14px}
+  .lp-copilot .copilot-top{margin-inline:16px}
+  .lp-copilot .chat-surface .intro,.lp-copilot .composer-zone{width:calc(100% - 32px)}
+  .lp-assistant-page .lp-messages.is-empty{overflow:visible}
+  .lp-assistant-page .lp-chat-card{min-height:0;overflow:visible}
+  .lp-assistant-page.is-started .lp-chat-card{min-height:490px;max-height:75dvh}
+  .lp-copilot .starters{grid-template-columns:1fr}
+  .lp-copilot .starters button{min-height:70px;padding:12px 4px}
+}
+@media(max-width:650px){
+  .desk-banner{padding:16px;min-height:132px;background-size:100% 100%,auto 100%;background-position:0 0,center right}
+  .desk-banner p,.lp-copilot .intro .desk-banner p{max-width:69%;font-size:12px;line-height:1.5}
+  .lp-assistant-page .lp-suggestions-grid{grid-template-columns:1fr}
+  .lp-suggestions-grid .lp-suggestion-card{padding:14px 0;min-height:72px}
+  .lp-copilot .copilot-top,.lp-assistant-page .lp-head{justify-content:center;padding-block:8px}
+  .lp-copilot .copilot-top button{min-height:32px;padding:5px 10px}
+  .lp-assistant-page .lp-head-actions{width:100%;justify-content:space-between}
+  .lp-copilot .compose-tools .tool{padding:5px 8px}
+  .lp-copilot .composer{padding:12px}
+}
+
+.lp-layout,.lp-side,.lp-chat-card,.lp-messages,.lp-composer,.lp-hero,.lp-composer-box,.lp-suggestion-card,.lp-suggestion-copy,.lp-result-main { min-width:0 }
+.lp-suggestion-copy small,.lp-composer-meta span,.lp-result-main small{white-space:normal;overflow-wrap:anywhere}
+.lp-assistant-page .lp-composer-box input{min-width:0}
+@media(max-width:1000px){
+ .lp-assistant-page .lp-layout,.lp-assistant-page .lp-suggestions-grid{grid-template-columns:minmax(0,1fr)}
+ .lp-assistant-page .lp-composer-meta{align-items:flex-start}
+ .lp-assistant-page .lp-composer-meta span{flex:1;line-height:1.6}
+ .lp-assistant-page .lp-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .lp-assistant-page .lp-side-card,.lp-assistant-page .lp-quick-grid a{min-width:0}
+ .lp-assistant-page .lp-quick-grid a{white-space:normal}
+}
+@media(max-width:650px){
+ .lp-assistant-page .desk-links{gap:6px}
+ .lp-assistant-page .desk-links button{padding:8px;font-size:12px}
+ .desk-banner{background-size:100% 100%,100% auto}
+}

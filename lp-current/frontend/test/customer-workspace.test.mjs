@@ -297,7 +297,7 @@ test("create stays locked through directory refresh and links the returned custo
 test("failed customer form submission retains fields and can be retried", async (t) => {
   const { forms: f, queues: q, notices } = harness(t);
   f.openCreateCustomer();
-  f.createForm.displayName = "Keep me";
+  Object.assign(f.createForm, { displayName: "Keep me", username: "sample.user", password: "123456" });
   const failed = f.submitCustomerForm();
   q.create[0].reject(new Error("duplicate"));
   await failed;
@@ -305,6 +305,15 @@ test("failed customer form submission retains fields and can be retried", async 
   assert.equal(f.createForm.displayName, "Keep me");
   assert.equal(f.creating.value, false);
   assert.equal(notices[0].key, "customers.createFailed");
+  const retry = f.submitCustomerForm();
+  assert.equal(q.create.length, 2);
+  q.create[1].resolve({ customer: customer("retry") });
+  await flush();
+  q.directory[0].resolve({ items: [customer('retry')] });
+  await flush();
+  q.shipments[0].resolve({ items: [] });
+  await retry;
+  assert.equal(f.createDialogOpen.value, false);
 });
 
 test("selected profile save captures customer A and never overwrites or notifies customer B", async (t) => {

@@ -68,6 +68,7 @@ public class CopilotWorkflowService {
     return new ApiException(HttpStatus.CONFLICT,"WORKFLOW_STALE","预览已过期、已使用或业务数据发生了变化，请重新核对。");
   }
   private long authorize(AuthenticatedUser actor) {
+    if (actor==null || (!actor.isBusiness() && !actor.isAdmin())) throw MenuPermissions.denied();
     var grant = menus.current(actor);
     MenuPermissions.require(grant,"business");
     return grant.revision();

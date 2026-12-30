@@ -489,15 +489,6 @@
                       <RouterLink class="planner-import-return" to="/planner/cargos"
                         ><el-icon><ArrowLeft /></el-icon>{{ wt("backToCargos") }}</RouterLink
                       >
-                      <div class="planner-import-tabs">
-                        <RouterLink
-                          v-for="source in plannerImportSources"
-                          :key="source.mode"
-                          :to="`/smart-import/${source.mode}`"
-                          :aria-current="importMode === source.mode ? 'page' : undefined"
-                          >{{ source.label }}</RouterLink
-                        >
-                      </div>
                     </nav>
                     <Transition name="planner-import-source" mode="out-in">
                       <UnifiedSmartImport
@@ -567,15 +558,6 @@
                           </div></template
                         ></WorkspacePageHeader
                       >
-                      <el-alert
-                        v-if="cargoImportNoticeText"
-                        data-i18n-ignore
-                        class="cargo-import-check-notice"
-                        type="warning"
-                        show-icon
-                        :title="cargoImportNoticeText"
-                        @close="cargoImportNotice = null"
-                      />
                       <dl class="planner-metrics planner-manifest-metrics" v-if="cargos.length" data-i18n-ignore>
                         <div v-for="metric in manifestMetrics" :key="metric.key" class="planner-manifest-metric">
                           <dt>{{ metric.label }}<el-icon class="planner-metric-icon" aria-hidden="true"><component :is="metric.icon" /></el-icon></dt>
@@ -1135,6 +1117,10 @@
                         @export-zip="exportAllReportsZip"
                         @print="printCurrentPlan"
                       >
+                        <template #twin>
+                          <el-button type="primary" data-open-packing-twin :disabled="!selectedPlacements.length || visualBusy || sceneWaitingForResult"
+                            @click="twinOpen=true">{{twinText(currentLocale,'packing')}}</el-button>
+                        </template>
                         <template #box-switch>
                           <div
                             class="box-switch visual-box-switch visual-box-switch-bottom"
@@ -1162,6 +1148,10 @@
                           />
                         </template>
                       </ContainerScene>
+                      <PackingTwin v-if="twinOpen && selectedEvaluation && seaAccess"
+                        :box="selectedBox" :container="selectedContainer" :access="seaAccess"
+                        :evaluation="selectedEvaluation" :stale="accessStale" :busy="switchingBox"
+                        @switch="switchBox" @close="twinOpen=false" />
                     </section>
                     <Teleport to="body" v-if="printSequence && seaAccess">
                       <article class="sea-access-print" data-i18n-ignore>
@@ -1606,7 +1596,6 @@ import {
   Grid,
   House,
   InfoFilled,
-  Picture,
   MagicStick,
   Operation,
   Plus,
@@ -1649,6 +1638,7 @@ import {
   storedUser
 } from "./services/authSession";
 import { currentLocale, elementPlusLocale, t } from "./i18n";
+import { twinText } from "./i18n/twin.js";
 import LoadingAccessPrint from "./components/LoadingAccessPrint.vue";
 import LoadingAccessPanel from "./components/LoadingAccessPanel.vue";
 import { defaultAccessSettings, planLoadingAccess } from "./services/loadingAccess.js";
@@ -1705,6 +1695,8 @@ const ContainerReferencePage = defineAsyncComponent(
 );
 import PanelSectionSummary from "./components/PanelSectionSummary.vue";
 import UtilizationAdvice from "./components/UtilizationAdvice.vue";
+const twinOpen = ref(false);
+const PackingTwin = defineAsyncComponent(() => import("./features/twin/PackingTwin.vue"));
 const ContainerScene = defineAsyncComponent(() => import("./components/ContainerScene.vue"));
 
 import { draftKey, canUse } from "./services/identityCenter.js";
@@ -1928,6 +1920,7 @@ const seaAccess = computed(() => {
     balanceSeverity: selectedBox.value?.balanceValidation?.severity
   });
 });
+watch(activePage,()=>{twinOpen.value=false});
 function showLoadingSteps() {
   document.getElementById("loading-access-sea")?.scrollIntoView({ block:"start", behavior:"smooth" });
 }
@@ -1990,7 +1983,6 @@ const cargoTemplates = ref([]);
 const templateName = ref("");
 const exportingReport = ref(false);
 const toast = ref("");
-const cargoImportNotice = ref<{ key: string; params?: Record<string, unknown> } | null>(null);
 const apiStatus = ref("本机计算");
 const decisionLogs = ref<any[]>([]);
 const packingWorkerProgress = ref<any | null>(null);
@@ -2040,10 +2032,6 @@ const fewerContainers = computed(() => {
     .filter(e => e.fitStatus === "fit" && e.volumeUtilization && e.boxes < best.boxes &&
       (e.loadingStatus === "ready" || e.loadingStatus === "review"))
     .sort((a, b) => a.boxes - b.boxes || b.volumeUtilization.overallPercent - a.volumeUtilization.overallPercent)[0];
-});
-const cargoImportNoticeText = computed(() => {
-  if (!cargoImportNotice.value?.key) return "";
-  return ui(cargoImportNotice.value.key, cargoImportNotice.value.params || {});
 });
 const selectedEvaluation = computed(() => {
   if (!sortedEvaluations.value.length) return null;
@@ -2345,11 +2333,6 @@ const plannerWorkflowSteps = computed(() => [
   }
 ]);
 const plannerImportMenu = ref<{ handleClose: () => void } | null>(null);
-const plannerImportSources = computed(() => [
-  { mode: "excel", label: wt("importWorkbook"), icon: Grid },
-  { mode: "image", label: wt("importImage"), icon: Picture },
-  { mode: "text", label: wt("importText"), icon: Document }
-]);
 const manifestMetrics = computed(() => {
   const whole = new Intl.NumberFormat(currentLocale.value);
   const decimal = new Intl.NumberFormat(currentLocale.value, { maximumFractionDigits: 3 });
@@ -4735,7 +4718,6 @@ function importExcelCargos({
   cargos: importedCargos,
   mode,
   skippedRows = 0,
-  importKind = "",
   volumeConfirmed = false
 }) {
   if (!importedCargos?.length) return;
@@ -4756,10 +4738,6 @@ function importExcelCargos({
   result.value = null;
   selectedBoxIndex.value = 1;
   router.push("/planner/cargos");
-  cargoImportNotice.value =
-    importKind === "quick"
-      ? { key: "excel.quickImportPostCheck", params: { count: normalizedImported.length } }
-      : null;
   showToast(
     ui("app.importCargoSuccess", {
       action: ui(nextMode === "append" ? "app.importActionAppend" : "app.importActionReplace"),

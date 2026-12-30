@@ -16,6 +16,12 @@ class ShipmentIntentServiceTest {
   private static final String ORDINAL = "前两票给 C1，接下来两票给 C2，第5、6票给 C3，最后两票给 C4";
   private final ShipmentIntentService rules = new ShipmentIntentService(JSON,"","");
 
+  @Test void fixedToolsNeverAskAProvider() {
+    var strict=new ShipmentIntentService((text,count,clients)->{throw new AssertionError("Remote call");});
+    verify(strict.parseRules("T2给C1，T1给C2",2,2),"rules",2,1);
+    assertTrue(((java.util.List<?>) strict.parseRules("你看着分",2,2).get("assignments")).isEmpty());
+  }
+
   private void verify(Map<String,Object> result, String source, int... owners) {
     assertEquals(source, result.get("source"));
     List<?> rows = (List<?>) result.get("assignments");

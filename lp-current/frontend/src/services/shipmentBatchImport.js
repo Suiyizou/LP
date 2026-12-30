@@ -1,3 +1,4 @@
+import { codeAliases } from "../i18n/businessCode.js";
 import {
   ALL_TRACKING_CARRIERS,
   TRACKING_ADAPTER_MODE,
@@ -93,7 +94,7 @@ const FIELD_ALIASES = {
   estimatedArrival: ["ETA", "ESTIMATEDARRIVAL", "\u73b0ETA"],
   clientNameCode: [
     "CODE",
-    "业务CODE",
+    ...codeAliases,
     "CLIENTCODE",
     "CLIENTNAMECODE",
     "CUSTOMERCODE",

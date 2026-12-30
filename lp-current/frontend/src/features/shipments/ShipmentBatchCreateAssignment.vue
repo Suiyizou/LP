@@ -24,7 +24,6 @@ const statusFilter = ref("all");
 const selectedIds = ref([]);
 const fallbackCustomerId = ref("");
 const fallbackAgentId = ref("");
-const publish = ref(true);
 const agents = ref([]);
 const loadingAgents = ref(false);
 const busy = ref(false);
@@ -55,13 +54,9 @@ const activeCustomers = computed(() =>
 function matchCustomerByCode(code) {
   const normalized = normalizeCode(code);
   if (!normalized) return { status: "empty" };
-  let matches = activeCustomers.value.filter(
+  const matches = activeCustomers.value.filter(
     (customer) => normalizeCode(customer.clientCode) === normalized
   );
-  if (!matches.length)
-    matches = activeCustomers.value.filter(
-      (customer) => normalizeCode(customer.username) === normalized
-    );
   if (matches.length === 1) return { status: "matched", customer: matches[0] };
   if (matches.length > 1) return { status: "ambiguous", matches };
   return { status: "unmatched" };
@@ -103,8 +98,8 @@ function classificationOf(row) {
     const match = matchCustomerByCode(code);
     if (match.status === "matched")
       return { status: "matched", customer: match.customer, byCode: true };
-    if (match.status === "ambiguous") return { status: "pending", reason: "AMBIGUOUS" };
-    return { status: "pending", reason: "NO_MATCH" };
+    if (match.status === "ambiguous") return { status: "unassigned", reason: "AMBIGUOUS" };
+    return { status: "unassigned", reason: "NO_MATCH" };
   }
   if (outcome?.matchStatus === "MATCHED" && outcome.customerId) {
     const customer = (props.customers || []).find(
@@ -130,7 +125,7 @@ function classificationLabel(row) {
       : name;
     return agent ? `${base} · ${copy("rowMatchedAgent", { agent })}` : `${base} · ${copy("rowNoAgent")}`;
   }
-  if (result.status === "pending") {
+  if (result.status === "pending" || result.reason) {
     return result.reason === "AMBIGUOUS"
       ? copy("pendingReasonAmbiguous")
       : result.reason === "ROLE_CONFLICT"
@@ -157,7 +152,8 @@ const filteredRows = computed(() => {
     const classification = classificationWeight(row);
     if (statusFilter.value === "matched" && classification !== "matched") return false;
     else if (statusFilter.value === "pending" && classification !== "pending") return false;
-    else if (!["all", "matched", "pending"].includes(statusFilter.value) && status !== statusFilter.value)
+    else if (statusFilter.value === "unassigned" && classification !== "unassigned") return false;
+    else if (!["all", "matched", "pending", "unassigned"].includes(statusFilter.value) && status !== statusFilter.value)
       return false;
     if (!query) return true;
     const result = classificationOf(row);
@@ -313,7 +309,7 @@ async function generate() {
     const response = await generateShipmentBatchTask(props.task.taskId, {
       customerId: fallbackCustomerId.value ? String(fallbackCustomerId.value) : null,
       overseaAgentId: fallbackAgentToTransfer.value,
-      publishToCustomer: hasSourceCodes.value && publish.value,
+      publishToCustomer: true,
       itemIds: effectiveSelectedIds.value
     });
     outcomes.value = response?.generatedByItem || {};
@@ -363,6 +359,7 @@ onMounted(loadAgents);
       <select v-model="statusFilter" class="batch-create-status-filter" :aria-label="copy('filterAll')">
         <option value="all">{{ copy("filterAll") }}</option>
         <option value="matched">{{ copy("filterMatched") }}</option>
+        <option value="unassigned">{{ copy("unassignedStatus") }}</option>
         <option value="pending">{{ copy("filterPending") }}</option>
         <option value="ready">{{ copy("filterReady") }}</option>
         <option value="generated">{{ copy("filterGenerated") }}</option>
@@ -459,7 +456,7 @@ onMounted(loadAgents);
         </RouterLink>
       </div>
       <div v-if="!success || selectedCount > 0" class="batch-create-actions">
-        <el-checkbox v-if="hasSourceCodes" v-model="publish" :disabled="busy">{{ copy("publish") }}</el-checkbox>
+        <small>{{ copy("publish") }}</small>
         <span v-if="selectedCount" class="batch-create-summary">{{ autoSummary }}</span>
         <button
           type="button"

@@ -23,8 +23,22 @@ public class MenuPermissionInterceptor implements HandlerInterceptor {
     Object matched = req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
     if (matched == null) throw MenuPermissions.denied();
     String path = matched.toString();
-    if (under(path, "/api/business/customers/oversea-agents")
-        || (under(path, "/api/business/customers/transfer") && !"POST".equals(req.getMethod()))
+    // The user administration form manages employee agents. Keep the deprecated
+    // customer-to-customer bindings and all other agent-management routes closed.
+    if (under(path, "/api/business/customers/oversea-agents")) {
+      Object user = req.getAttribute(CURRENT_USER_ATTRIBUTE);
+      boolean mutation = switch (req.getMethod() + " " + path) {
+        case "POST /api/business/customers/oversea-agents",
+             "POST /api/business/customers/oversea-agents/batch",
+             "PATCH /api/business/customers/oversea-agents/{userId}",
+             "POST /api/business/customers/oversea-agents/{userId}/reset-password",
+             "DELETE /api/business/customers/oversea-agents/{userId}" -> true;
+        default -> false;
+      };
+      if (!mutation || !(user instanceof AuthenticatedUser actor) || !actor.isAdmin()
+          || !"ACTIVE".equals(actor.status())) throw MenuPermissions.denied();
+    }
+    if ((under(path, "/api/business/customers/transfer") && !"POST".equals(req.getMethod()))
         || path.endsWith("/linked-customers")) throw MenuPermissions.denied();
 
     if (path.endsWith("/menu-permissions")) res.setHeader("Cache-Control", "private, no-store");

@@ -211,14 +211,22 @@
   color: #58728b;
   font-size: 17px;
 }
-.planner-manifest-metric dd {
+.planner-manifest-metric dd:not(.planner-metric-hint) {
   margin: 0;
   color: var(--planner-ink);
-  font-size: clamp(21px, 2vw, 27px);
+  font-size: clamp(20px, 1.5vw, 24px);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.23;
   overflow-wrap: anywhere;
+}
+.planner-manifest-metric dd.planner-metric-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--planner-muted);
+  font-weight: 400;
+  text-wrap: pretty;
 }
 .planner-manifest-metric dd small, .planner-metric-context { color: var(--planner-muted); font-size: 12px; font-weight: 400; }
 
@@ -525,8 +533,7 @@ details[open] > summary > .planner-disclosure-chevron {
   line-height: 1.55;
 }
 
-.planner-empty-import-links,
-.planner-import-tabs {
+.planner-empty-import-links {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -549,7 +556,6 @@ details[open] > summary > .planner-disclosure-chevron {
 }
 
 .planner-empty-import-links a,
-.planner-import-tabs a,
 .planner-import-return {
   display: inline-flex;
   align-items: center;
@@ -567,9 +573,7 @@ details[open] > summary > .planner-disclosure-chevron {
 }
 
 .planner-empty-import-links a:hover,
-.planner-import-tabs a:hover,
-.planner-import-return:hover,
-.planner-import-tabs a[aria-current="page"] {
+.planner-import-return:hover {
   border-color: #b5d4ff;
   background: var(--planner-tint);
   color: var(--planner-accent);
@@ -645,7 +649,7 @@ details[open] > summary > .planner-disclosure-chevron {
   .planner-manifest-metric dt { padding-right: 0; }
   .planner-manifest-metric { grid-row: span 2; }
   .planner-manifest-metric dd { padding-right: 0; margin-top: 6px; }
-  .planner-metric-context { display: none; }
+  .planner-metric-context, .planner-manifest-metric .planner-metric-hint { display: none; }
 
   .planner-workflow-copy small,
   .planner-workflow-check {

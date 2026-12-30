@@ -129,7 +129,7 @@ class CustomerAccessFlowTest {
           business, "127.0.0.1"
       );
       assertThat(bound.get("shipmentId")).isEqualTo(created.get("shipmentId"));
-      assertThat(bound.get("publicationStatus")).isEqualTo("DRAFT");
+      assertThat(bound.get("publicationStatus")).isEqualTo("PUBLISHED");
       @SuppressWarnings("unchecked")
       List<Map<String, Object>> items = (List<Map<String, Object>>) customerService.listAvailableShipments(business).get("items");
       assertThat(items).anySatisfy(item -> assertThat(item)
@@ -743,7 +743,12 @@ class CustomerAccessFlowTest {
     assertThat(customerService.assignTrackingCode("empty-owned-shipment", rows.get(3), pins, false, business,
         "test").path("reason").asText()).isEqualTo("MISSING_CODE");
     assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access WHERE publication_status='PUBLISHED'",Integer.class)).isEqualTo(2);
-    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_shipment_client_match_queue WHERE match_status='PENDING'",Integer.class)).isEqualTo(2);
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_shipment_client_match_queue WHERE match_status='PENDING'",Integer.class)).isZero();
+    var noCode = customerService.assignTrackingCode("empty-owned-shipment", rows.get(3), pins, true, business, "test");
+    assertThat(noCode.path("codeAssignment").asText()).isEqualTo("UNASSIGNED");
+    var manual = customerService.assignTrackingCode("empty-owned-shipment", rows.get(0), pins, true, business, "test");
+    assertThat(manual.path("codeAssignment").asText()).isEqualTo("PUBLISHED");
+    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access WHERE publication_status='PUBLISHED' AND published_at IS NOT NULL", Integer.class)).isEqualTo(3);
   }
 
   @Test
@@ -844,11 +849,7 @@ class CustomerAccessFlowTest {
     );
     assertThat(binding.get("shipmentId")).isEqualTo("shipment-public-id");
     assertThat(binding.get("relationshipRole")).isEqualTo("SHIPPER");
-    assertThat(binding.get("publicationStatus")).isEqualTo("DRAFT");
-    jdbcTemplate.update(
-        "UPDATE cp_customer_shipment_access SET publication_status = 'PUBLISHED' WHERE customer_id = ? AND shipment_id = 10",
-        principal.id()
-    );
+    assertThat(binding.get("publicationStatus")).isEqualTo("PUBLISHED");
     assertThat(shipmentAccessService.requireCustomerAccess("shipment-public-id", principal).shipmentId())
         .isEqualTo(10L);
 
@@ -2122,7 +2123,7 @@ class CustomerAccessFlowTest {
   }
 
   @Test
-  void requiresExplicitPublicationAndInvalidatesBadSnapshots() {
+  void bindingPublishesImmediatelyAndInvalidationStillHidesBadSnapshots() {
     Map<String, Object> createdCustomer = customerService.create(
         new CreateCustomerRequest(
             "hayden-customer", "SecurePass!23", "Hayden", "SHIPPER", "HAYDEN"
@@ -2155,16 +2156,7 @@ class CustomerAccessFlowTest {
         business,
         "127.0.0.1"
     );
-    assertThat(binding.get("publicationStatus")).isEqualTo("DRAFT");
-    assertThatThrownBy(() -> shipmentAccessService.requireCustomerAccess(shipmentId, principal))
-        .isInstanceOfSatisfying(ApiException.class, error ->
-            assertThat(error.status()).isEqualTo(HttpStatus.FORBIDDEN)
-        );
-
-    Map<String, Object> published = customerService.setShipmentPublication(
-        customerId, shipmentId, new ShipmentPublicationRequest(true), business, "127.0.0.1"
-    );
-    assertThat(published.get("publicationStatus")).isEqualTo("PUBLISHED");
+    assertThat(binding.get("publicationStatus")).isEqualTo("PUBLISHED");
     assertThat(shipmentAccessService.requireCustomerAccess(shipmentId, principal).shipmentPublicId())
         .isEqualTo(shipmentId);
 
@@ -2189,7 +2181,7 @@ class CustomerAccessFlowTest {
   }
 
   @Test
-  void refusesToPublishPlaceholderOnlyShipmentData() {
+  void newPlaceholderIsVisibleButExplicitHistoricalRepublishStillChecksData() {
     String customerId = (String) customerService.create(
         new CreateCustomerRequest(
             "placeholder-customer", "SecurePass!23", "Placeholder Customer", "SHIPPER", "PLACEHOLD"
@@ -2213,7 +2205,8 @@ class CustomerAccessFlowTest {
         business,
         "127.0.0.1"
     );
-
+    assertThat(customerService.listShipments(customerId, business).get("total")).isEqualTo(1);
+    customerService.setShipmentPublication(customerId, shipmentId, new ShipmentPublicationRequest(false), business, "127.0.0.1");
     assertThatThrownBy(() -> customerService.setShipmentPublication(
         customerId, shipmentId, new ShipmentPublicationRequest(true), business, "127.0.0.1"
     )).isInstanceOfSatisfying(ApiException.class, error -> {
@@ -2401,7 +2394,7 @@ class CustomerAccessFlowTest {
     Map<String, Object> repeated = customerService.assignShipments(
         new ShipmentAssignmentRequest(List.of("shipment-public-id"), customerId, false), admin, "127.0.0.1");
     assertThat(repeated).containsEntry("assigned", 0).containsEntry("alreadyAssigned", 1)
-        .containsEntry("published", 0).containsEntry("visibleCount", 1).containsEntry("draftCount", 0);
+        .containsEntry("published", 1).containsEntry("visibleCount", 1).containsEntry("draftCount", 0);
     assertThat(customerService.bindShipment(customerId,
         new CustomerShipmentBindingRequest("shipment-public-id", null, null, null), admin, "127.0.0.1"))
         .containsEntry("publicationStatus", "PUBLISHED");
@@ -2451,10 +2444,10 @@ class CustomerAccessFlowTest {
         List.of("shipment-public-id", "empty-owned-shipment", "shipment-public-id"), customerId, false);
     assertThat(customerService.assignShipments(mixed, admin, "127.0.0.1"))
         .containsEntry("requested", 2).containsEntry("assigned", 1).containsEntry("alreadyAssigned", 1)
-        .containsEntry("published", 0).containsEntry("visibleCount", 1).containsEntry("draftCount", 1);
+        .containsEntry("published", 2).containsEntry("visibleCount", 2).containsEntry("draftCount", 0);
     assertThat(customerService.assignShipments(mixed, admin, "127.0.0.1"))
         .containsEntry("assigned", 0).containsEntry("alreadyAssigned", 2)
-        .containsEntry("visibleCount", 1).containsEntry("draftCount", 1);
+        .containsEntry("visibleCount", 2).containsEntry("draftCount", 0);
   }
 
   @Test
@@ -2468,9 +2461,9 @@ class CustomerAccessFlowTest {
     jdbcTemplate.update("UPDATE cp_tracking_snapshots SET snapshot_json = ? WHERE shipment_id = 10",
         "{\"summary\":{\"origin\":{\"name\":\"Shanghai\"},\"destination\":{\"name\":\"Hamburg\"}}}");
     assertThatThrownBy(() -> customerService.assignShipments(
-        new ShipmentAssignmentRequest(List.of("shipment-public-id", "empty-owned-shipment"), customerId, true),
+        new ShipmentAssignmentRequest(List.of("shipment-public-id", "missing-shipment"), customerId, true),
         business, "127.0.0.1"))
-        .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("SNAPSHOT_NOT_PUBLISHABLE"));
+        .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND));
     assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access", Integer.class)).isZero();
     assertThatThrownBy(() -> customerService.assignShipments(
         new ShipmentAssignmentRequest(List.of("shipment-public-id", "other-business-shipment"), customerId, false),
@@ -2517,6 +2510,8 @@ class CustomerAccessFlowTest {
         "{\"summary\":{\"origin\":{\"name\":\"Shanghai\"},\"destination\":{\"name\":\"Hamburg\"}}}");
     customerService.assignShipments(new ShipmentAssignmentRequest(List.of("shipment-public-id"), id, false),
         admin, "127.0.0.1");
+    assertThat(customerService.listShipments(id, employee).get("total")).isEqualTo(1);
+    customerService.setShipmentPublication(id, "shipment-public-id", new ShipmentPublicationRequest(false), admin, "127.0.0.1");
     jdbcTemplate.update("UPDATE cp_shipments SET responsible_agent_id = 3 WHERE id = 10");
     jdbcTemplate.update("DELETE FROM cp_shipment_participants WHERE shipment_id=10 AND user_id=3");
     jdbcTemplate.update("INSERT INTO cp_shipment_participants (shipment_id, user_id, participant_role) VALUES (10,3,'OPERATOR')");

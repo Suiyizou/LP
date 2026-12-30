@@ -3,14 +3,17 @@ import { computed, onScopeDispose, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { MagicStick } from "@element-plus/icons-vue";
 import { assignmentAssistant, toCustomerCodes } from "../../i18n/assignmentAssistant";
-import { interpretShipmentAssignments, previewShipmentAssignments, confirmShipmentAssignments } from "../../services/businessCustomerApi";
+import { allocationTools } from "../lpAssistant/tools.js";
+import { assignmentTransport } from "../../services/businessCustomerApi";
 import { markApiErrorHandled } from "../../services/apiClient";
 
 const props = defineProps({ selected: Array, customers: Array, disabled: Boolean, customerLabel: Function });
 const emit = defineEmits(["assigned"]);
-const { locale } = useI18n();
+const { locale, t } = useI18n();
+const tools=allocationTools(assignmentTransport);
+const reviewed=ref(false);
 const c = computed(() => locale.value.startsWith("en") ? assignmentAssistant.en : assignmentAssistant.zh);
-const dialog = ref(false), clients = ref([]), instruction = ref(""), publish = ref(false);
+const dialog = ref(false), clients = ref([]), instruction = ref("");
 const owners = ref([]), error = ref(""), source = ref(""), preview = ref(null), busy = ref("");
 const tickets = computed(() => [...props.selected].sort((a,b) =>
   (a.referenceNo || a.shipmentId).localeCompare(b.referenceNo || b.shipmentId, "en", {numeric:true})));
@@ -21,7 +24,16 @@ const complete = computed(() => options.value.length > 0 && owners.value.length 
 const letter = i => String.fromCharCode(65 + i);
 const account = x => x.displayName + " · " + x.username;
 let version = 0;
+function discard() {
+  reviewed.value=false;
+  const current=preview.value;
+  preview.value=null;
+  if(current && busy.value!=="save") tools.cancel(current).catch(e=>{
+    markApiErrorHandled(e);error.value=t("lpAssistant.cancelUnknown");
+  });
+}
 function reset() {
+  discard();
   version++;
   owners.value = [];
   error.value = source.value = "";
@@ -31,11 +43,10 @@ function open() {
   reset();
   clients.value = [];
   instruction.value = "";
-  publish.value = false;
   dialog.value = true;
 }
 // A change of the customer list can give a letter a new meaning.
-watch(clients, () => { instruction.value = ""; publish.value = false; reset(); }, {deep:true, flush:"sync"});
+watch(clients, () => { instruction.value = ""; reset(); }, {deep:true, flush:"sync"});
 watch(instruction, reset, {flush:"sync"});
 watch([() => props.disabled, () => JSON.stringify([tickets.value.map(t => [t.shipmentId,t.referenceNo]),
   props.customers.map(x => [x.id,x.displayName,x.username])])], () => {
@@ -45,7 +56,8 @@ watch([() => props.disabled, () => JSON.stringify([tickets.value.map(t => [t.shi
     error.value = c.value.expired;
   }
 });
-onScopeDispose(() => version++);
+onScopeDispose(() => { version++;discard() });
+watch(dialog, open => { if (!open) discard() },{flush:"sync"});
 async function perform(step, fn) {
   if (busy.value || !valid.value || !dialog.value) return;
   busy.value = step;
@@ -66,14 +78,14 @@ function interpret() {
   perform("parse", async () => {
     owners.value = [];
     source.value = "";
-    const result = await interpretShipmentAssignments(toCustomerCodes(instruction.value), tickets.value.length, clients.value.length);
+    const result = await tools.interpret(toCustomerCodes(instruction.value), tickets.value.length, clients.value.length);
     return () => {
       const mapped = tickets.value.map((_, i) => clients.value[result.assignments.find(x => x.ticket === i+1)?.customer - 1]);
       if (!mapped.every(Boolean) || new Set(mapped).size !== clients.value.length) {
         error.value = result.note?.replace(/\bC([1-8])\b/g, (_, n) => letter(Number(n)-1)) || c.value.invalid;
         return;
       }
-      source.value = result.source === "deepseek" ? "DeepSeek" : c.value.rules;
+      source.value = c.value.rules;
       owners.value = mapped;
     };
   });
@@ -81,18 +93,15 @@ function interpret() {
 function review() {
   if (!complete.value) return;
   perform("preview", async () => {
-    const body = { items:tickets.value.map((t,i) => ({shipmentId:t.shipmentId,customerId:owners.value[i]})), publish:publish.value };
-    const result = await previewShipmentAssignments(body);
-    if (!result.proof || result.publish !== body.publish || result.rows?.length !== body.items.length ||
-        result.rows.some((row,i) => row.customerId !== body.items[i].customerId || row.shipmentId !== body.items[i].shipmentId))
-      throw new Error(c.value.expired);
-    return () => { preview.value = { body:{...body,proof:result.proof}, rows:result.rows }; };
+    const body = { items:tickets.value.map((t,i) => ({shipmentId:t.shipmentId,customerId:owners.value[i]})), publish:true };
+    const result = await tools.preview(body);
+    return () => { reviewed.value=false;preview.value=result; };
   });
 }
 function save() {
-  if (!preview.value) return;
+  if (!preview.value || !reviewed.value) return;
   perform("save", async () => {
-    const r = await confirmShipmentAssignments(preview.value.body);
+    const r = await (preview.value.publish?tools.publish:tools.saveDraft)(preview.value,reviewed.value);
     return () => {
       dialog.value = false;
       reset();
@@ -149,21 +158,22 @@ function save() {
           <thead><tr><th>#</th><th>{{ c.ticket }}</th><th>{{ c.customer }}</th><th>{{ c.login }}</th><th>{{ c.status }}</th></tr></thead>
           <tbody><tr v-for="(x,i) in preview.rows" :key="x.shipmentId">
             <td><b>T{{ i+1 }}</b></td><td>{{ x.referenceNo }} · {{ x.carrier }}</td>
-            <td>{{ x.displayName }}</td><td><b>{{ x.username }}</b></td><td>{{ c[x.previous] }}</td>
+            <td>{{ x.displayName }}</td><td><b>{{ x.username }}</b><small>{{ t("lpAssistant.agentAccount") }} · {{ x.agentUsername || "—" }}</small></td><td>{{ c[x.previous] }}</td>
           </tr></tbody>
         </table>
       </div>
+      <el-checkbox v-if="preview" v-model="reviewed" :disabled="!!busy">
+        {{ t(preview.publish?'lpAssistant.checkPublish':'lpAssistant.checkDraft',{count:preview.rows.length}) }}
+      </el-checkbox>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <div class="target-mode">
-        <el-checkbox v-if="!preview" v-model="publish" :disabled="!!busy">{{ c.publish }}</el-checkbox>
-        <b v-else>{{ publish ? c.publish : c.draft }}</b>
-        <small v-if="!publish">{{ c.pending }}</small>
+        <b>{{ c.publish }}</b>
       </div>
     </div>
     <template #footer>
-      <el-button :disabled="!!busy" @click="preview ? preview=null : dialog=false">{{ preview ? c.back : c.cancel }}</el-button>
+      <el-button :disabled="!!busy" @click="preview ? discard() : dialog=false">{{ preview ? c.back : c.cancel }}</el-button>
       <el-button v-if="!preview" type="primary" :loading="busy==='preview'" :disabled="!!busy || !complete || !valid" @click="review">{{ c.next }}</el-button>
-      <el-button v-else type="primary" :disabled="!!busy || !valid" :loading="busy==='save'" @click="save">{{ publish ? c.release : c.save }}</el-button>
+      <el-button v-else type="primary" :disabled="!!busy || !valid || !reviewed" :loading="busy==='save'" @click="save">{{ c.release }}</el-button>
     </template>
   </el-dialog>
 </template>

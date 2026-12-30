@@ -1,14 +1,14 @@
-import { questions, guardReason, inspectInstruction, vaguePeriod, asksShipment, isReceiptQuestion, mailQuestion, cancelReply, safeToClarify, guidedLabel } from "../../i18n/copilotQuestions.js";
+import { questions, guardReason, inspectInstruction, vaguePeriod, asksShipment, isReceiptQuestion, mailQuestion, cancelReply, safeToClarify } from "../../i18n/copilotQuestions.js";
 import { answerChoice, continuation, purposeOptions, periodOptions } from "./clarifications";
 import { lex } from "../../i18n/copilotIntent.js";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useWorkspaceContext,workspaceSessionKey } from "../../modules/workspaceContext";
 import { canUse, identityView } from "../../services/identityCenter";
-import { fetchAvailableBusinessShipments, fetchBusinessShipmentSnapshot, interpretShipmentAssignments, previewShipmentAssignments, confirmShipmentAssignments, fetchBusinessCustomers } from "../../services/businessCustomerApi";
+import { fetchAvailableBusinessShipments, fetchBusinessShipmentSnapshot, assignmentTransport, readAssistantShipments, readAssistantCustomers, fetchBusinessCustomers } from "../../services/businessCustomerApi";
 import { requestJson, markApiErrorHandled } from "../../services/apiClient";
 import { normalizeBusinessShipment } from "../shipments/shipmentModel";
-import { copilot, classify, maskInput, bill, allocationExample } from "../../i18n/copilot";
+import { copilot, classify, bill, allocationExample } from "../../i18n/copilot";
 import { toCustomerCodes } from "../../i18n/assignmentAssistant";
 import { trackingCopy, wantsAttached, wantsSelectedClient, wantsSummary } from "../../i18n/customerTracking";
 import { taskText } from "./trackingRows";
@@ -22,14 +22,19 @@ import { bookmarks, remember } from "./sessionHistory";
 import { ticketTable, operate } from "./operations";
 import { takeTickets } from "./handoff";
 
+import { allocationTools, readTools } from "../lpAssistant/tools.js";
+import { isLookup, normalizeCustomer, normalizeShipment, summarize } from "../lpAssistant/lookup.js";
+
 const history = new WeakMap();
 let seq=0;
-const blank = () => ({id:++seq,messages:[],draft:"",file:null,tickets:[],clients:[],plan:null,publish:false});
+const blank = () => ({id:++seq,messages:[],draft:"",file:null,tickets:[],clients:[],plan:null,publish:true});
 const ordered = selected => selected.slice().sort((a,b)=>bill(a).localeCompare(bill(b),"en",{numeric:true}));
 
 export function useCopilot(){
  const { user }=useWorkspaceContext();
- const { locale }=useI18n();
+ const tools=allocationTools(assignmentTransport);
+ const reviewed=ref(false);
+ const { locale, t: translate }=useI18n();
  const toolsOpen=ref(false);
  const d=computed(()=>deskCopy[locale.value.startsWith("en")?"en":"zh"]);
  const words=computed(()=>questions(locale.value));
@@ -54,7 +59,7 @@ export function useCopilot(){
  const historyOpen=ref(false), picking=ref(""), busy=ref(""),review=ref(null), error=ref("");
  const saving=ref(false), checking=ref(false);
  const locked=computed(()=>saving.value||checking.value||!!busy.value||room.value.messages.some(m=>m.job?.saving||m.card?.form?.saving));
- const example=computed(()=>allocationExample(room.value.tickets,room.value.clients));
+ const example=computed(()=>allocationExample(room.value.tickets,room.value.clients,locale.value));
  const conversation=computed(()=>room.value.messages);
  const canPlan=computed(()=>room.value.tickets.length && room.value.clients.length);
  let turn=0, controller;
@@ -89,13 +94,13 @@ export function useCopilot(){
    finally{if(n===turn)busy.value=""}
  }
  function newChat(){
-   if(locked.value)return;
+   if(locked.value||review.value)return;
    const t=blank();
    threads.value.splice(0,threads.value.length,t,...threads.value.filter(v=>v.messages.length||v.draft).slice(0,19));
    switchTo(t.id);
  }
  function switchTo(id){
-   if(locked.value)return;
+   if(locked.value||review.value)return;
    active.value=id;review.value=null;error.value="";historyOpen.value=false;picking.value="";
    if(room.value.bookmark)void restore(room.value);
  }
@@ -109,10 +114,10 @@ export function useCopilot(){
  function records(tickets,clients){
    if(locked.value)return;
    const r=room.value;
-   r.file=null;r.tickets=ordered(tickets);r.clients=clients.slice();r.plan=null;r.publish=false;
+   r.file=null;r.tickets=ordered(tickets);r.clients=clients.slice();r.plan=null;r.publish=true;
    picking.value="";review.value=null;error.value="";
    if(!tickets.length){add({text:c.value.fresh,work:clients.length===1?{customer:clients[0]}:{}});return}
-   add({text:clients.length?c.value.ready:c.value.boot,kind:"selection",rows:r.tickets,clients:r.clients,action:"select"});
+   add({text:clients.length?c.value.ready:c.value.boot,kind:"selection",rows:r.tickets,clients:r.clients,owners:r.tickets.map(()=>""),action:"select"});
  }
  const handoff=takeTickets();
  if(handoff.length){newChat();records(handoff,[])}
@@ -127,15 +132,24 @@ export function useCopilot(){
    threads.value=[blank()];toolsOpen.value=false;busy.value="";picking.value="";historyOpen.value=false;review.value=null;error.value="";
  }
  watch(()=>workspaceSessionKey(user.value),resetScope,{flush:"sync"});
- onScopeDispose(()=>{persist();turn++;controller?.abort()});
+ onScopeDispose(()=>{cancelReview();persist();turn++;controller?.abort()});
  function setPlan(owners,source,updated=false){
    const r=room.value;
    if(owners.length!==r.tickets.length||owners.some(i=>!Number.isInteger(i)||!r.clients[i])||new Set(owners).size!==r.clients.length){
      add({text:c.value.invalidChange,retry:true});return;
    }
-   const plan={id:++seq,owners,rows:r.tickets,clients:r.clients};
-   r.plan=plan;review.value=null;r.publish=false;
+   const plan={id:++seq,owners:owners.slice(),rows:r.tickets,clients:r.clients};
+   r.plan=plan;review.value=null;r.publish=true;
    add({kind:"plan",text:updated?c.value.swapped:c.value.draftMessage,plan,source});
+ }
+ function mapSelection(message){
+   const r=room.value;
+   if(locked.value || review.value || !canUse("business") || scope!==workspaceSessionKey(user.value) ||
+      message!==r.messages.at(-1) || message.kind!=="selection" ||
+      message.clients!==r.clients || message.rows!==r.tickets) return;
+   const owners=message.owners.map(id=>r.clients.findIndex(c=>c.id===id));
+   if(owners.some(i=>i<0) || new Set(owners).size!==r.clients.length)return;
+   setPlan(owners,c.value.rules);
  }
  function startTracking(question,customer,after=[],source="",selection=null,options={}){
    const r=room.value;
@@ -157,24 +171,9 @@ export function useCopilot(){
    const label=ids.map(x=>d.value.tools[x]).join(" → ");
    return send(from?.card?.type==="choose"?from.card.query:label,{ids,from,customer,automatic});
  }
- async function askPurpose(query,work){
-   const n=++turn,owner=identityView()?.version,r=room.value;
-   controller=new AbortController();
-   busy.value=d.value.planning;
-   let ranked;
-   const alive=()=>n===turn&&r===room.value&&scope===workspaceSessionKey(user.value)&&identityView()?.version===owner;
-   try{
-     ranked=await requestJson("/business/shipments/assistant/clarify",{method:"POST",signal:controller.signal,
-       body:{instruction:query,previous:work.topic||"",hasCustomer:!!work.customer,hasRows:!!work.rows?.length,
-         hasTracking:!!work.tracking}},import.meta.env.VITE_API_BASE_URL);
-   }catch(e){
-     markApiErrorHandled(e);
-     if(e.status===401||e.status===403){if(alive())add({text:d.value.denied,work:{}});return}
-   }finally{if(n===turn)busy.value=""}
-   if(!alive())return;
+ function askPurpose(query,work){
    add({kind:"clarify",ask:"purpose",query,work,text:words.value.purpose,
-     source:ranked?.source==="deepseek"?"DeepSeek · "+words.value.suggestions:d.value.rules,
-     options:purposeOptions(ranked,words.value)});
+     source:d.value.rules,options:purposeOptions(null,words.value)});
  }
  function clarify(message,choice,answer=choice.label){
    if(locked.value||review.value||room.value.messages.at(-1)!==message)return;
@@ -189,6 +188,32 @@ export function useCopilot(){
    if(!override)r.draft="";error.value="";
    const prior=r.messages.at(-1),t=words.value;
    const sensitive=tooSensitive(question)||lex.secret.test(question);
+   // Do not leave a previous assignment actionable after a lookup or a failed correction.
+   if(r.plan && (prior?.plan?.id!==r.plan.id || (!lex.undo.test(question) && classify(question).kind!=="adjust"))){
+     r.plan=null;r.publish=true;
+   }
+   if(!override&&!file&&!sensitive&&isLookup(question)){
+     const n=++turn, copy=(k,params)=>translate("lpAssistant."+k,params);
+     add({role:"user",text:question});
+     busy.value=d.value.read;
+     try{
+       const [page,directory]=await Promise.all([readTools.shipments(readAssistantShipments,true),readTools.customers(readAssistantCustomers)]);
+       if(n!==turn||scope!==workspaceSessionKey(user.value))return;
+       const clients=directory.items.filter(c=>c.status!=="DELETED").map(normalizeCustomer);
+       const result=readTools.query(question,page.items.map(x=>normalizeShipment(x)),clients);
+       const partial=result?.kind==="customers"?clients.length<directory.total:page.items.length<page.total;
+       const answer=summarize(result,question,copy,partial);
+       const lines=answer.block?.items.map(x=>(answer.block.type==="customers"
+          ? [x.name,x.username,x.clientCode,x.agent||copy("noAgent")]
+          : [x.reference,x.carrier,x.customer||(x.knownOwnership&&!x.bound?copy("noCustomer"):"—"),x.accountNames,x.publication&&copy(x.publication)]
+       ).filter(Boolean).join(" · "))||[];
+       add({text:[answer.text,...lines].join("\n"),work:{}});
+     }catch(e){
+       markApiErrorHandled(e);
+       if(n===turn)add({text:copy("missing"),work:{}});
+     }finally{if(n===turn)busy.value=""}
+     return;
+   }
    if(!override&&!file&&!sensitive&&(prior?.ask||prior?.card?.type==="choose")){
      if(cancelReply(question)){
        add({role:"user",text:question});add({text:t.cancel,work:prior.work||{}});return
@@ -276,7 +301,7 @@ export function useCopilot(){
    }else if(!override?.automatic)add({role:"user",text:override?.answer??question});
    
    if(local.includes("blocked")){add({text:d.value.blocked});return}
-   const safe=maskInput(question,r.tickets,r.clients);
+
    if(!override&&!local.length&&kind==="detail"&&!alias&&current.rows&&!current.waiting&&!["list","selection","plan"].includes(current.topic)){
      const entry=current.rows[row];
      add({text:entry?explainRow(entry,d.value):d.value.billMissing,source:entry?.replay?d.value.replay:d.value.using});return;
@@ -352,61 +377,72 @@ export function useCopilot(){
      }
      if(kind==="allocation"){
        if(!canPlan.value){add({text:c.value.notReady,action:"select"});r.draft=question;return}
-       r.plan=null;r.publish=false;
+       r.plan=null;r.publish=true;
        busy.value=c.value.parsing;
-       const result=await interpretShipmentAssignments(toCustomerCodes(question),r.tickets.length,r.clients.length);
+       const result=await tools.interpret(toCustomerCodes(question),r.tickets.length,r.clients.length);
        if(n!==turn)return;
        if(!result.assignments?.length){
          add({text:result.note?.replace(/\bC([1-8])\b/g,(_,x)=>String.fromCharCode(64+Number(x)))||c.value.incomplete,retry:true});
          return;
        }
-       setPlan(r.tickets.map((_,i)=>result.assignments.find(x=>x.ticket===i+1)?.customer-1),result.source==="deepseek"?"DeepSeek":c.value.rules);
+       setPlan(r.tickets.map((_,i)=>result.assignments.find(x=>x.ticket===i+1)?.customer-1),c.value.rules);
        return;
      }
-     const previous=r.messages.filter(m=>m.exchange).slice(-5).flatMap(m=>m.exchange);
-     const messages=[...previous,{role:"user",content:safe}];
-     const result=await requestJson("/business/shipments/assistant/chat",{
-       method:"POST",signal:controller.signal,body:{messages,context:{ticketCount:r.tickets.length,customerCount:r.clients.length,selectedCount:r.tickets.length}}
-     },import.meta.env.VITE_API_BASE_URL);
-     if(n!==turn)return;
-     const answer={text:result.reply,source:guidedLabel(t,result.source==="deepseek"?"DeepSeek":c.value.local),action:result.action};
-     if(result.source==="deepseek")answer.exchange=[messages.at(-1),{role:"assistant",content:result.reply.slice(0,800)}];
-     add(answer);
+     // An unknown instruction is never forwarded to a model or a write handler.
+     add({text:translate("lpAssistant.fixedOnly"),source:d.value.rules,work:{}});
    }catch(e){
      markApiErrorHandled(e);
      if(n===turn)add({text:e.message||c.value.failed,retry:true});
    }finally{if(n===turn)busy.value=""}
  }
  async function preview(){
-   if(locked.value||!room.value.plan||review.value)return;
+   if(!canUse("business")||locked.value||!room.value.plan||review.value||room.value.messages.at(-1)?.plan?.id!==room.value.plan.id)return;
    const n=++turn,r=room.value,plan=r.plan;
    checking.value=true;error.value="";
    try{
      const items=plan.rows.map((t,i)=>({shipmentId:t.shipmentId,customerId:plan.clients[plan.owners[i]].id}));
-     const body={items,publish:r.publish};
-     const response=await previewShipmentAssignments(body);
-     if(n!==turn)return;
-     if(response.rows.length!==items.length||response.publish!==body.publish||!response.proof||
-       response.rows.some((x,i)=>x.customerId!==items[i].customerId||x.shipmentId!==items[i].shipmentId))
-        throw Error(c.value.scopeChanged);
-     review.value={...response,body:{...body,proof:response.proof}};
+     const body={items,publish:true};
+     const response=await tools.preview(body);
+     if(n!==turn||r!==room.value||r.plan?.id!==plan.id||scope!==workspaceSessionKey(user.value)){
+       await tools.cancel(response);
+       return;
+     }
+     reviewed.value=false;
+     review.value={...response,planId:plan.id,receipt:response};
    }catch(e){markApiErrorHandled(e);if(n===turn)error.value=e.message||c.value.failed}
    finally{checking.value=false}
  }
+ async function cancelReview(){
+   if(!review.value||saving.value)return;
+   const current=review.value;
+   review.value=null;
+   reviewed.value=false;
+   checking.value=true;
+   try{await tools.cancel(current.receipt)}
+   catch(e){markApiErrorHandled(e);error.value=translate("lpAssistant.cancelUnknown")}
+   finally{checking.value=false}
+ }
  async function confirm(){
-   if(!review.value||locked.value||!room.value.plan||scope!==workspaceSessionKey(user.value))return;
+   if(!canUse("business")||!reviewed.value||!review.value||locked.value||!room.value.plan||review.value.planId!==room.value.plan.id||
+     room.value.messages.at(-1)?.plan?.id!==room.value.plan.id||scope!==workspaceSessionKey(user.value))return;
    const n=++turn;
    saving.value=true;
    try{
-     if(Date.now()>=review.value.expiresAt)throw Error(c.value.old);
-     const result=await confirmShipmentAssignments(review.value.body);
+     const operation=review.value.publish?tools.publish:tools.saveDraft;
+     const result=await operation(review.value.receipt,reviewed.value);
      if(n!==turn)return;
      room.value.plan=null;
      add({text:[c.value.done+" "+result.total+" "+c.value.units,result.customerCount+" "+c.value.orgs,
        result.publish?c.value.released+" "+result.visibleCount+" "+c.value.units:c.value.doneDraft].join(" · "),kind:"done",work:{}});
-   }catch(e){markApiErrorHandled(e);if(n===turn)error.value=e.message||c.value.failed}
-   finally{saving.value=false;review.value=null}
+   }catch(e){
+     markApiErrorHandled(e);
+     if(n===turn){
+       room.value.plan=null;
+       add({text:e.status>=400&&e.status<500?(e.message||c.value.old):translate("lpAssistant.checkOutcome"),work:{}});
+     }
+   }
+   finally{saving.value=false;reviewed.value=false;review.value=null}
  }
  return {name,c,d,words,clarify,retryTracking,attach,context,toolsOpen,allowed,execute,tracking,canTrack,threads,active,room,conversation,historyOpen,picking,locked,busy,saving,checking,error,review,example,
-   newChat,switchTo,forget,send,interrupt,records,preview,confirm};
+   newChat,switchTo,forget,send,interrupt,records,mapSelection,preview,confirm,reviewed,cancelReview};
 }

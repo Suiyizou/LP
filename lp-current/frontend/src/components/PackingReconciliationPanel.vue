@@ -32,10 +32,10 @@
           </li>
         </ul>
       </div>
-      <div v-if="review.requiresVolumeConfirmation" class="packing-volume-review">
+      <div v-if="review.requiresVolumeConfirmation" class="packing-volume-review" :class="{ 'is-source-check': textSourceRequired }">
         <p>{{ textSourceRequired ? sourceCopy.textSourceReview : sourceWarnings ? sourceCopy.sourceReview : ui("excel.volumeDifferenceReview") }}</p>
-        <ul v-if="sourceWarnings">
-          <li v-for="(issue, index) in review.warnings" :key="index">{{ issueText(issue) }}</li>
+        <ul v-if="sourceWarnings && detailWarnings.length">
+          <li v-for="(issue, index) in detailWarnings" :key="index">{{ issueText(issue) }}</li>
         </ul>
         <label
           ><input
@@ -77,6 +77,9 @@ const sourceCopy = computed(
 const textSourceRequired = computed(() =>
   props.review.warnings.some((issue) => issue.code === "TEXT_SOURCE_CONFIRMATION_REQUIRED")
 );
+const detailWarnings = computed(() => props.review.warnings.filter((issue) =>
+  !textSourceRequired.value || !["TEXT_SOURCE_CONFIRMATION_REQUIRED", "TEXT_SOURCE_REVIEW_REQUIRED"].includes(issue.code)
+));
 const sourceWarnings = computed(() =>
   props.review.warnings.some((issue) =>
     [

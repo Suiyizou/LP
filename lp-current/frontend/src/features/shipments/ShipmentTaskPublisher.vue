@@ -50,6 +50,7 @@ const props = defineProps({
   onCompleted: { type: Function, default: () => {} },
   batchCreate: { type: Boolean, default: false }
 });
+import { businessCodeText } from "../../i18n/businessCode.js";
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -166,9 +167,7 @@ function matchCustomerForCode(code) {
     const customer = active.find(c => c.id === pins[normalized] && normalizeClientCode(c.clientCode) === normalized);
     return customer ? { status: "matched", customer } : { status: "unmatched" };
   }
-  let matches = active.filter((customer) => normalizeClientCode(customer.clientCode) === normalized);
-  if (!matches.length && createMode.value)
-    matches = active.filter((customer) => normalizeClientCode(customer.username) === normalized);
+  const matches = active.filter((customer) => normalizeClientCode(customer.clientCode) === normalized);
   if (matches.length === 1) return { status: "matched", customer: matches[0] };
   if (matches.length > 1) return { status: "ambiguous", matches };
   return { status: "unmatched" };
@@ -209,19 +208,19 @@ const serverErrors = computed(() => (dirty.value ? [] : selected.value?.validati
 const destinations = computed(() => props.customers.filter(customer =>
   customer.id && customer.status === "ACTIVE" && ["SHIPPER", "CONSIGNEE"].includes(customer.partyRole)));
 const targetId = computed(() => hasDraft.value || !selected.value ? taskTargetId(editor.value) : taskTargetId(selected.value));
-const trackingCodeTemplate = "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFFCODE,船司,提单号,货代订单号,发票号,原ETD,现ETD,原ETA,现ETA,箱量,船名航次\r\n");
+const trackingCodeTemplate = computed(() => "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + businessCodeText(locale.value).template + "\r\n"));
 const codeMode = computed(() => !createMode.value && !targetId.value &&
   (hasDraft.value ? editor.value.bindByCode === true : selected.value?.bindByCode === true));
 const codeCounts = computed(() => {
   const items = selected.value?.items || [];
   const count = value => items.filter(item => item.payload?.codeAssignment === value).length;
-  return { published: count("PUBLISHED"), pending: count("PENDING"), bound: count("BOUND_ONLY"),
+  return { published: count("PUBLISHED"), unassigned: count("UNASSIGNED"), unchanged: count("UNCHANGED") + count("PENDING") + count("BOUND_ONLY"),
     failed: items.filter(item => item.status === "FAILED").length };
 });
 function receiptLabel(payload) {
   const name = destinations.value.find(c => String(c.id) === payload.customerId)?.displayName;
-  const status = payload.codeAssignment === "PENDING" ? copy("codeReview") :
-    copy(payload.codeAssignment === "PUBLISHED" ? "codePublished" : "codeBound");
+  const status = copy(({ PUBLISHED: "codePublished", UNASSIGNED: "codeUnassigned", UNCHANGED: "codeUnchanged",
+    PENDING: "codeReview", BOUND_ONLY: "codeBound" })[payload.codeAssignment] || "codeReview");
   return [payload.businessCode || copy("codeEmpty"), name, status].filter(Boolean).join(" · ");
 }
 const destination = computed(() => destinations.value.find(c => String(c.id) === targetId.value));
@@ -595,7 +594,7 @@ onBeforeRouteLeave(() => !busy.value && confirmDiscard());
       </template>
       <template v-else>
         <span>{{ copy("codeReceipt", codeCounts) }}</span>
-        <RouterLink v-if="codeCounts.pending" :to="{ name: 'business-shipments' }" class="task-button">{{ copy("codePendingLink") }}</RouterLink>
+        <RouterLink v-if="codeCounts.unassigned" :to="{ name: 'business-shipments', query: { batchId: selected.taskId, unassigned: '1' } }" class="task-button">{{ copy("codePendingLink") }}</RouterLink>
       </template>
     </section>
     <section v-else-if="(!selected || hasDraft) && (createMode || editor.mode === 'IMPORT')" class="task-destination">
@@ -1170,7 +1169,7 @@ onBeforeRouteLeave(() => !busy.value && confirmDiscard());
                     </td>
                     <td v-if="codeMode" class="task-client-code-match" :data-status="match.status">
                       <b>{{ row.clientNameCode || copy("codeEmpty") }}</b>
-                      <small>{{ match.status === 'matched' ? clientCodeMatchLabel(match, row.clientNameCode) : copy("codeReview") }}</small>
+                      <small>{{ clientCodeMatchLabel(match, row.clientNameCode) }}</small>
                       <small v-if="match.customer?.overseaAgentDisplayName || match.customer?.overseaAgentUsername">
                         {{ copy("createAssignAuto.rowMatchedAgent", {
                           agent: match.customer.overseaAgentDisplayName || match.customer.overseaAgentUsername
@@ -1351,7 +1350,7 @@ onBeforeRouteLeave(() => !busy.value && confirmDiscard());
               <div class="task-result-row">
                 <div class="task-result-reference">
                   <b>{{ item.displayNumber || item.number || "—" }}</b>
-                  <small v-if="item.payload?.codeAssignment" :class="{ 'code-pending': item.payload.codeAssignment === 'PENDING' }">{{ receiptLabel(item.payload) }}</small>
+                  <small v-if="item.payload?.codeAssignment" :class="{ 'code-pending': item.payload.codeAssignment !== 'PUBLISHED' }">{{ receiptLabel(item.payload) }}</small>
                   <small
                     >{{
                       item.sourceRow ? t("customers.trackImportRow", { row: item.sourceRow }) : ""

@@ -3,7 +3,9 @@
     <WorkspacePageHeader
       :title="isOverseaAgent ? t('customers.shipmentOverview') : t('customers.tabShipmentManagement')"
     >
-      <template #actions v-if="isManager">
+      <template #actions>
+        <el-button class="open-route-twin" :disabled="loadingAvailableShipments" @click="twinOpen=true">{{twinText(currentLocale,'routes')}}</el-button>
+        <template v-if="isManager">
         <el-button :icon="Upload" :disabled="entryBusy" @click="openShipmentExcelImport">
           {{ t("customers.shipmentExcelImport") }}
         </el-button>
@@ -15,8 +17,13 @@
         >
           {{ t("customers.createShipment") }}
         </el-button>
+        </template>
       </template>
     </WorkspacePageHeader>
+    <RouteTwin v-if="twinOpen" @close="twinOpen=false"
+      :filters="{customerId:shipmentCustomerFilter, businessFilter:shipmentBusinessFilter, createdFrom:shipmentCreatedFrom,
+        createdTo:shipmentCreatedTo, batchId:shipmentBatchFilter, refreshIssuesOnly}"
+      :initial-page="shipmentPage" :page-size="shipmentPageSize" />
     <section class="shipment-command-surface">
       <div class="shipment-filter-bar">
         <el-select
@@ -44,6 +51,7 @@
           :placeholder="t('customers.businessFilterLabel')"
         >
           <el-option value="" :label="t('customers.businessFilterAll')" />
+          <el-option v-if="isManager" value="UNASSIGNED" :label="t('customers.unassigned')" />
           <el-option value="COMPLETED" :label="t('customers.businessCompleted')" />
           <el-option value="UPDATE_FAILED" :label="t('customers.businessUpdateFailed')" />
           <el-option value="MANUAL_REQUIRED" :label="t('customers.manualEntryRequired')" />
@@ -239,7 +247,7 @@
             <template #default="{ row }">{{ carrierIdentity(row.carrier).name }}</template>
           </el-table-column>
           <el-table-column :label="t('customers.clientNoName')" min-width="136" show-overflow-tooltip>
-            <template #default="{ row }">{{ shipmentClientLabel(row, true) }}</template>
+            <template #default="{ row }">{{ isManager && row.customerCount === 0 ? t("customers.unassigned") : shipmentClientLabel(row, true) }}</template>
           </el-table-column>
           <el-table-column :label="t('customers.shipmentStatus')" min-width="176">
             <template #default="{ row }">
@@ -340,7 +348,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, toRefs, watch } from "vue";
+import { currentLocale } from "../../../i18n";
+import { twinText } from "../../../i18n/twin.js";
+import { defineAsyncComponent, nextTick, onMounted, ref, toRefs, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import ShipmentAssignmentControls from "../../../features/shipments/ShipmentAssignmentControls.vue";
 import { carrierIdentity } from "../../../components/brand/carrierIdentity.js";
@@ -351,6 +361,8 @@ import { bwt } from "../../shared/businessWorkspaceCopy";
 import { ArrowRight, MoreFilled, Plus, Upload, Refresh } from "@element-plus/icons-vue";
 
 // The host supplies one controlled workflow. This page owns no API calls or duplicate state.
+const twinOpen=ref(false);
+const RouteTwin=defineAsyncComponent(()=>import("../../../features/twin/RouteTwin.vue"));
 const props = defineProps({
   workspace: { type: Object, required: true },
   t: { type: Function, required: true }
@@ -420,10 +432,11 @@ watch(
     if (String(value || "") === "1") openPendingFromQuery();
   }
 );
-watch(() => route.query.batchId, (value) => {
+watch(() => [route.query.batchId, route.query.unassigned], ([value, unassigned]) => {
   if (route.name !== "business-shipments") return;
   const batch = typeof value === "string" && isManager.value ? value.trim() : "";
-  if (batch || shipmentBatchFilter.value) resetShipmentScope(batch);
+  if (batch || shipmentBatchFilter.value || unassigned === "1") resetShipmentScope(batch);
+  if (isManager.value && unassigned === "1") shipmentBusinessFilter.value = "UNASSIGNED";
 }, { immediate: true });
 function assignmentCompleted() {
   actions.clearShipmentSelection();
@@ -465,6 +478,7 @@ function changeShipmentBatch(value: string) {
   const batch = value.trim();
   resetShipmentScope(batch);
   const query = { ...route.query };
+  delete query.unassigned;
   if (batch) query.batchId = batch;
   else delete query.batchId;
   void router.replace({ query, hash: route.hash });

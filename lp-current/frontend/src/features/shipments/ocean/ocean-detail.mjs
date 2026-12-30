@@ -233,7 +233,7 @@ export function mountOceanDetail(host, snapshot, {language = "zh", back} = {}) {
   if (via) facts.append(via);
   facts.append(portBlock(finalEndpoint || portEndpoint(p.finalDestination || p.destination, zh), finalTimes, false, zh, destLabel));
   const progress = panel("progress",zh ? "货物进度" : "Shipment progress",
-    zh ? "时间按来源显示，— 表示暂无记录" : "Source times shown. — means no record.");
+    zh ? "时间按来源显示，— 表示船司暂未回报" : "Source times shown. — means not yet reported by the carrier.");
   progress.append(milestones(p,labels,zh));
   host.append(title,line("hero",facts,map),progress);
   const hasInland = segments.some(leg => leg.mode && leg.mode !== "sea");

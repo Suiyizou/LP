@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
+import { computed, watch, onMounted, onScopeDispose, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Upload, Ship, DocumentCopy, Refresh, ArrowRight, Plus } from "@element-plus/icons-vue";
 import { fetchBusinessCustomerShipments, fetchBusinessCustomers, fetchShipmentBatchTask, cancelShipmentBatchTask } from "../../services/businessCustomerApi";
@@ -18,7 +18,9 @@ const {locale}=useI18n();
 const state=props.job;
 const labels=computed(()=>trackingReview[locale.value.startsWith("en")?"en":"zh"]);
 // Consume the one-shot instruction before any await. History views cannot resubmit the command.
-let pendingFile=state.file, automatic=!!state.autoRun&&!state.loaded&&!state.task;
+let pendingFile=state.file;
+const {t:toolText}=useI18n();
+const reviewed=ref(false);
 state.autoRun=false;
 state.file=null;
 if(pendingFile)state.mode="import";
@@ -98,10 +100,10 @@ async function loadClients(){
      state.customerId=id;
      await loadRows(true);
    }else{
-     state.customerId="";automatic=false;
+     state.customerId="";
      if(state.command!==lang().start)error.value=lang().missing;
    }
- }catch(e){automatic=false;fail(e)}
+ }catch(e){fail(e)}
  finally{if(!gone){busy.value=false;emit("align")}}
 }
 async function loadRows(initial=false){
@@ -114,8 +116,6 @@ async function loadRows(initial=false){
  }
  state.loaded=true;
  state.checked=[];state.parsed=null;state.allow=false;
- const auto=initial&&automatic;
- automatic=false;
  try{
    const data=await fetchBusinessCustomerShipments(id);
    if(invalid()||id!==state.customerId||n!==tick)return;
@@ -149,12 +149,6 @@ async function loadRows(initial=false){
      if(typeof document.arrayBuffer!=="function"){error.value=labels.value.unsupportedFile;return}
      await parse(document);
    }else if(importing&&state.text&&!state.ocr)await parse(state.text);
-   if(auto&&!invalid()&&!error.value&&!state.ocr&&n===tick&&id===state.customerId
-      &&rows.value.length===candidates.value.length&&!extra.value&&!hasIssues.value){
-     busy.value=false;
-     await nextTick();
-     if(n===tick&&id===state.customerId&&canRun.value)await submit();
-   }
  }catch(e){if(n===tick){fail(e);state.customerId=""}}
  finally{if(n===tick&&!gone){busy.value=false;emit("align")}}
 }
@@ -246,8 +240,10 @@ async function poll(stop=false){
    error.value=e.status===403?lang().denied:e.status===404?lang().invalidScope:lang().disconnect;
  }
 }
+watch(()=>JSON.stringify([state.customerId,state.allow,rows.value]),()=>{reviewed.value=false},{flush:"sync"});
 async function submit(){
- if(!canRun.value||invalid()||rows.value.some(issue))return;
+ if(!reviewed.value||!canRun.value||invalid()||rows.value.some(issue))return;
+ reviewed.value=false;
  state.sending=true;error.value="";
  state.clientLabel=identify(active.value);
  const {id,username,displayName,clientCode,responsibleAgentId,partyRole,status}=active.value;
@@ -363,9 +359,10 @@ onScopeDispose(()=>{
       <p class="warn" v-if="hasIssues">{{c.unsupported}}</p>
       <p class="warn" v-if="candidates.length>60">{{c.max}}</p>
       <div class="new-confirm" v-if="extra"><small>{{c.newHint}}</small><el-checkbox v-model="state.allow" :disabled="submitting">{{c.consent}}</el-checkbox></div>
+      <el-checkbox v-model="reviewed" :disabled="!canRun">{{toolText("lpAssistant.checkTracking",{count:rows.length})}}</el-checkbox>
       <footer>
        <span>{{c.selected}} <b>{{rows.length}}</b> / {{candidates.length}} {{c.amount}}</span>
-       <el-button type="primary" size="large" :disabled="!canRun" :loading="!!state.sending" @click="submit">{{c.lookup}} <el-icon><ArrowRight/></el-icon></el-button>
+       <el-button type="primary" size="large" :disabled="!canRun || !reviewed" :loading="!!state.sending" @click="submit">{{c.lookup}} <el-icon><ArrowRight/></el-icon></el-button>
       </footer>
      </template>
      <p v-else-if="!error" class="explain">{{c.empty}}</p>

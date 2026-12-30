@@ -26,6 +26,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,8 +146,9 @@ class FourCustomerShipmentIsolationTest {
   }
 
   private void assign(int i, boolean publish) {
-    var result = sales.assignShipments(new ShipmentAssignmentRequest(
-        List.of(tickets.get(i).id()), customers.get(i).publicId(), publish), operator, IP);
+    var request = new ShipmentAssignmentRequest(List.of(tickets.get(i).id()), customers.get(i).publicId(), publish);
+    var result = publish ? sales.assignShipments(request, operator, IP) :
+        ((CustomerShipmentBindingService) ReflectionTestUtils.getField(sales, "bindingService")).saveAssistantDraft(request, operator, IP);
     assertThat(result).containsEntry("visibleCount", publish ? 1 : 0);
   }
 
@@ -373,8 +378,8 @@ class FourCustomerShipmentIsolationTest {
     denied(HttpStatus.CONFLICT, () -> matches.resolveClientMatch(id,request,operator,IP));
     checkNoWrites();
     db.update("UPDATE cp_customers SET status='ACTIVE' WHERE id=?", customers.get(0).id());
-    assertThat(matches.resolveClientMatch(id,request,operator,IP)).containsEntry("publicationStatus","DRAFT");
-    assertThat(tracking.listAssignedSnapshots(customers.get(0)).path("total").asInt()).isZero();
+    assertThat(matches.resolveClientMatch(id,request,operator,IP)).containsEntry("publicationStatus","PUBLISHED");
+    assertThat(tracking.listAssignedSnapshots(customers.get(0)).path("total").asInt()).isEqualTo(1);
     assign(1,true);
     long conflict = queue(tickets.get(1).id(),operator);
     denied(HttpStatus.CONFLICT, () -> matches.resolveClientMatch(conflict,request,operator,IP));
@@ -421,14 +426,17 @@ class FourCustomerShipmentIsolationTest {
   }
 
   @Test void assistantHttpPreviewConfirmAndRevoke() throws Exception {
+    db.execute("CREATE TABLE IF NOT EXISTS cp_user_menu_permissions (subject VARCHAR(128) PRIMARY KEY,permissions VARCHAR(500),revision BIGINT)");
+    var menus=new com.cargoplanner.backend.authorization.MenuPermissions(db);
     var mvc = MockMvcBuilders.standaloneSetup(
-        new AssignmentAssistantController(new CustomerAccessGuard(), assistant, null)).build();
+        new AssignmentAssistantController(new CustomerAccessGuard(), assistant, null, sales, menus))
+        .setControllerAdvice(new com.cargoplanner.backend.common.ApiExceptionHandler()).build();
     var mapper = new ObjectMapper();
     String route = "/api/business/shipments/assistant/";
     var draft = plan(true);
     var preview = mapper.readTree(mvc.perform(post(route+"preview")
         .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, operator)
-        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(draft)))
+        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(java.util.Map.of("items",draft.items(),"publish",true))))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
     assertThat(preview.path("rows").size()).isEqualTo(4);
     for (int i=0; i<4; i++) {
@@ -440,7 +448,8 @@ class FourCustomerShipmentIsolationTest {
     }
     checkNoWrites();
     matrix(false,false,false,false);
-    var approved = new Plan(draft.items(), draft.publish(), preview.path("proof").asText());
+    var approved = java.util.Map.of("items",draft.items(),"publish",true,"proof",preview.path("proof").asText(),
+        "operation","PUBLISH","approved",true);
     var result = mapper.readTree(mvc.perform(post(route+"confirm")
         .requestAttr(UserAuthInterceptor.CURRENT_USER_ATTRIBUTE, operator)
         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(approved)))
@@ -472,6 +481,101 @@ class FourCustomerShipmentIsolationTest {
     matrix(false,false,false,false);
   }
 
+  @Test void assistantRejectsNewAudienceAfterPreviewAndIgnoresNoOpBatches() {
+    var ready = review(plan(true));
+    sales.transferCustomers(new CustomerTransferRequest(
+        List.of(customers.get(0).publicId()), Long.toString(employee.id())), operator, IP);
+    denied(HttpStatus.CONFLICT, () -> assistant.confirm(ready, operator, IP));
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access",Integer.class)).isZero();
+    var participants = db.queryForList("SELECT * FROM cp_shipment_participants ORDER BY shipment_id,user_id");
+    assign(0,false);
+    denied(HttpStatus.CONFLICT, () -> assistant.preview(plan(false), operator));
+    assertThat(db.queryForList("SELECT * FROM cp_shipment_participants ORDER BY shipment_id,user_id")).isEqualTo(participants);
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access",Integer.class)).isEqualTo(1);
+    assistant.confirm(review(plan(true)),operator,IP);
+    denied(HttpStatus.CONFLICT, () -> assistant.preview(plan(true), operator));
+  }
+
+  @Test void assistantBlocksLegacyRecipientOrDisabledEmployee() {
+    var ready=review(plan(true));
+    db.update("INSERT INTO cp_oversea_agent_customers(customer_id,oversea_agent_customer_id,assigned_by) VALUES (?,?,?)",
+        customers.get(0).id(),customers.get(1).id(),operator.id());
+    denied(HttpStatus.CONFLICT, () -> assistant.preview(plan(true),operator));
+    denied(HttpStatus.CONFLICT, () -> assistant.confirm(ready,operator,IP));
+    db.update("DELETE FROM cp_oversea_agent_customers WHERE customer_id=?",customers.get(0).id());
+    sales.transferCustomers(new CustomerTransferRequest(
+        List.of(customers.get(0).publicId()), Long.toString(employee.id())),operator,IP);
+    var assigned=review(plan(true));
+    db.update("UPDATE cp_users SET status='DISABLED' WHERE id=?",employee.id());
+    denied(HttpStatus.CONFLICT, () -> assistant.confirm(assigned,operator,IP));
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access",Integer.class)).isZero();
+  }
+
+  public static final class UnexpectedPublication implements org.h2.api.Trigger {
+    @Override public void fire(java.sql.Connection connection,Object[] oldRow,Object[] newRow)
+        throws java.sql.SQLException {
+      try (var sql=connection.createStatement();
+           var columns=sql.executeQuery("SELECT * FROM cp_customer_shipment_access WHERE 1=0")) {
+        newRow[columns.findColumn("publication_status")-1]="PUBLISHED";
+      }
+    }
+  }
+
+  @Test void toolRollsBackIfPersistedStateDisagreesWithTheReviewedDraft() {
+    var draft=plan(false);
+    var token=assistant.previewTool(draft,operator,0).get("proof");
+    var approved=new Plan(draft.items(),false,(String)token);
+    // A synthetic H2 trigger returns successfully but writes a different publication state.
+    db.execute("CREATE TRIGGER unexpected_publication BEFORE INSERT ON cp_customer_shipment_access "
+        +"FOR EACH ROW CALL '"+UnexpectedPublication.class.getName()+"'");
+    denied(HttpStatus.CONFLICT,()->assistant.confirmTool(approved,operator,0,IP));
+    checkNoWrites();
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_admin_audit_log WHERE action='ASSIGN_CUSTOMER_SHIPMENTS'",
+        Integer.class)).isZero();
+    denied(HttpStatus.CONFLICT,()->assistant.confirmTool(approved,operator,0,IP));
+  }
+
+  @Test void simultaneousConfirmationsCommitOnlyOnce() throws Exception {
+    var ready=review(plan(true));
+    var barrier=new CyclicBarrier(2);
+    var workers=Executors.newFixedThreadPool(2);
+    try {
+      Callable<Integer> submit=() -> {
+        barrier.await(10,TimeUnit.SECONDS);
+        try {
+          assistant.confirm(ready,operator,IP);
+          return 200;
+        } catch (ApiException ex) {
+          return ex.status().value();
+        }
+      };
+      var first=workers.submit(submit);
+      var second=workers.submit(submit);
+      assertThat(List.of(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(200,409);
+      assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_customer_shipment_access",Integer.class)).isEqualTo(4);
+      assertThat(db.queryForObject("SELECT COUNT(*) FROM cp_admin_audit_log WHERE action='ASSIGN_CUSTOMER_SHIPMENTS'",
+          Integer.class)).isEqualTo(4);
+    } finally {
+      workers.shutdownNow();
+    }
+  }
+
+  @Test void explicitToolHandlesAreSingleUseAndPermissionBound() {
+    var request=plan(false);
+    var a=assistant.previewTool(request,operator,4);
+    var b=assistant.previewTool(request,operator,4);
+    assertThat(a.get("proof")).isNotEqualTo(b.get("proof"));
+    var first=new Plan(request.items(),false,(String)a.get("proof"));
+    var second=new Plan(request.items(),false,(String)b.get("proof"));
+    denied(HttpStatus.CONFLICT, () -> assistant.cancelTool(first.proof(),otherBusiness));
+    assistant.cancelTool(first.proof(),operator);
+    denied(HttpStatus.CONFLICT, () -> assistant.confirmTool(first,operator,4,IP));
+    denied(HttpStatus.CONFLICT, () -> assistant.confirmTool(second,operator,5,IP));
+    denied(HttpStatus.CONFLICT, () -> assistant.confirmTool(second,operator,4,IP));
+    checkNoWrites();
+  }
+
   @Test void assistantRejectsAmbiguityMissingOwnerOrSnapshotAndDifferentPartySharing() throws Exception {
     denied(HttpStatus.BAD_REQUEST, () -> assistant.preview(new Plan(List.of(pair(0,0),pair(0,2)),true,null), operator));
     denied(HttpStatus.BAD_REQUEST, () -> assistant.preview(new Plan(List.of(pair(0,0)),null,null), operator));
@@ -490,7 +594,7 @@ class FourCustomerShipmentIsolationTest {
     checkNoWrites();
     var beforeConflict = review(plan(true));
     // The manual workflow permits a shipper and a consignee together. ABCD must stay exclusive.
-    sales.assignShipments(new ShipmentAssignmentRequest(List.of(tickets.get(0).id()),
+    ((CustomerShipmentBindingService) ReflectionTestUtils.getField(sales, "bindingService")).saveAssistantDraft(new ShipmentAssignmentRequest(List.of(tickets.get(0).id()),
         customers.get(2).publicId(), false), operator, IP);
     denied(HttpStatus.CONFLICT, () -> assistant.preview(plan(true), operator));
     denied(HttpStatus.CONFLICT, () -> assistant.confirm(beforeConflict, operator, IP));

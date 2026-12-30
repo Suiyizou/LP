@@ -5,11 +5,11 @@ import {zh,en} from '../src/features/guidedTours/guideText.js';
 
 test('role and granted menus bound guide availability',()=>{
  const all=()=>true;
- assert.deepEqual(toursFor('OVERSEA_AGENT',all),['track']);
- assert.deepEqual(toursFor('CUSTOMER',all),['mine']);
+ assert.deepEqual(toursFor('OVERSEA_AGENT',all),['track','voyage']);
+ assert.deepEqual(toursFor('CUSTOMER',all),['mine','journey']);
  assert.deepEqual(toursFor('BUSINESS',k=>k==='packing'),['pack']);
  assert.deepEqual(toursFor('ADMIN',k=>k==='business'),['agent']);
- assert.deepEqual(toursFor('ADMIN',all),['importList','assign','agent','track','pack']);
+ assert.deepEqual(toursFor('ADMIN',all),['importList','assign','agent','track','voyage','pack']);
  assert.deepEqual(toursFor('CUSTOMER',()=>false),[]);
  assert.deepEqual(toursFor('UNKNOWN',all),[]);
 });
@@ -43,6 +43,13 @@ test('each step has a selector, localized title and instructions',()=>{
  }
 });
 
+test('route tutorials follow opening and closing the detail without selecting a shipment',()=>{
+ for(const key of ['voyage','journey']){
+  assert.equal(followAction(key,flows[key].steps[0],{inDetail:true}),'ports');
+  assert.equal(followAction(key,'boxes',{inDetail:true}),'boxes');
+  assert.equal(followAction(key,'dates',{inDetail:false}),key==='journey'?'expandTicket':'viewRoute');
+ }
+});
 test('task guide follows the live task without marking the preview as submitted',()=>{
  const step=(v)=>followAction('importList','recipient',v)
  assert.equal(step({}),'recipient')

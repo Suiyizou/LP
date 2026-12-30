@@ -247,8 +247,8 @@ public class CustomerShipmentMutationService {
       if (matchedCustomers.size() == 1) {
         CustomerClientCodeMatcher.Match matched = matchedCustomers.get(0);
         boolean roleConflict = existing != null
-            && clientCodeMatcher.hasRoleConflict(
-                existing.id(), matched.partyRole(), matched.id());
+            && clientCodeMatcher.hasDifferentCustomer(
+                existing.id(), matched.id());
         if (roleConflict) {
           clientMatchReason = "ROLE_CONFLICT";
         } else {
@@ -284,15 +284,13 @@ public class CustomerShipmentMutationService {
     }
     String shipmentId = String.valueOf(rawShipmentId);
     if (resolvedCustomerId == null) {
-      if (clientMatchReason != null && importedClientCode != null) {
-        queueClientMatch(shipmentId, importedClientCode, clientMatchReason, actor);
-      }
       Map<String, Object> response = new LinkedHashMap<>(saved);
       response.put("customerId", null);
       response.put("published", false);
       response.put("overwritten", overwritten);
       response.put("clientCodeMatched", false);
-      response.put("clientMatchPending", clientMatchReason != null);
+      response.put("clientMatchPending", false);
+      response.put("matchStatus", "ROLE_CONFLICT".equals(clientMatchReason) ? "UNCHANGED" : "UNASSIGNED");
       response.put("clientMatchReason", clientMatchReason);
       return response;
     }
@@ -302,50 +300,14 @@ public class CustomerShipmentMutationService {
         actor,
         ipAddress
     );
-    boolean publish = request.publishToCustomer() != null
-        ? request.publishToCustomer()
-        : !clientCodeMatched;
-    if (publish) {
-      bindingService.setShipmentPublication(
-          resolvedCustomerId,
-          shipmentId,
-          new ShipmentPublicationRequest(true),
-          actor,
-          ipAddress
-      );
-    }
-    Map<String, Object> response = new LinkedHashMap<>(saved);
+    Map<String, Object> response = new LinkedHashMap<>(shipmentLookupService.requireAvailableShipment(shipmentId, actor));
+    response.put("matchStatus", "MATCHED");
+    response.put("clientMatchPending", false);
     response.put("customerId", resolvedCustomerId);
-    response.put("published", publish);
+    response.put("published", true);
     response.put("overwritten", overwritten);
     response.put("clientCodeMatched", clientCodeMatched);
     return response;
-  }
-
-  private void queueClientMatch(
-      String shipmentPublicId,
-      String importedClientCode,
-      String reason,
-      AuthenticatedUser actor
-  ) {
-    ShipmentRecord shipment = shipmentLookupService.requireShipment(shipmentPublicId);
-    Instant now = Instant.now();
-    String code = importedClientCode.length() > 160
-        ? importedClientCode.substring(0, 160) : importedClientCode;
-    jdbcTemplate.update(
-        """
-        INSERT INTO cp_shipment_client_match_queue (
-          shipment_id, imported_client_code, match_status, match_reason, requested_by,
-          created_at, updated_at
-        ) VALUES (?, ?, 'PENDING', ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          imported_client_code = VALUES(imported_client_code),
-          match_status = 'PENDING', match_reason = VALUES(match_reason),
-          requested_by = VALUES(requested_by), matched_customer_id = NULL,
-          resolved_at = NULL, updated_at = VALUES(updated_at)
-        """,
-        shipment.id(), code, reason, actor.id(), Timestamp.from(now), Timestamp.from(now)
-    );
   }
 
   private void persistManualSnapshot(
@@ -653,10 +615,6 @@ public class CustomerShipmentMutationService {
         """,
         snapshotId, status, Timestamp.from(now), Timestamp.from(now),
         Timestamp.from(now), shipmentId
-    );
-    jdbcTemplate.update(
-        "UPDATE cp_customer_shipment_access SET publication_status = 'DRAFT', published_at = NULL, published_by = NULL WHERE shipment_id = ?",
-        shipmentId
     );
   }
 

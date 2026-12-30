@@ -1,4 +1,5 @@
 import { fixedSeaWarnings, rankSmart } from "../utils/smartRecommendation.js";
+import { lowRows } from "./lowRows.js";
 import { rowSplits } from "./rowSplit.js";
 import { normalizeContainerHeightFields } from "../services/localData.js";
 import { rebalanceSea, exchangeSeaLoads } from "./seaRebalance.js";
@@ -313,9 +314,9 @@ function prepareFleet(containers, request, total, settings, utilization, gap) {
     if (!path?.length) return null;
     const multi = path.some(p => p.c.id !== path[0].c.id);
     const boxes = [];
-    for (const {c, placed, left, exchanged} of path) {
+    for (const {c, placed, left, exchanged, low} of path) {
       const box = withBalanceValidation(c, makePackedBox(placed, left, {
-        id: "mixed-stack", name: PACKING_WORKER_TEXT.mixedStackStrategyName
+        id: low ? "low-rows" : "mixed-stack", name: low ? PACKING_WORKER_TEXT.lowRows : PACKING_WORKER_TEXT.mixedStackStrategyName
       }, {}));
       if (exchanged) box.strategySummary.exchanged = true;
       if (multi) box.container = { ...c };
@@ -499,7 +500,25 @@ export function calculate(request = {}, options = {}) {
         ? `${container.name} · 启用同规格块化：原始 ${total.totalQuantity} 件压缩为 ${units.length} 个搜索单元，最大组合块 ${groupingMaxBlockQuantity(total.totalQuantity)} 件。`
         : `${container.name} · 保持单件搜索：共 ${units.length} 个搜索单元。`
     });
-    const stacked = fleet?.single(runtimeContainer);
+    // A one-box upright layout with full support and a green physical
+    // balance is a candidate before the height-oriented compact search.
+    let floorPlan = null;
+    if (fleet && isPrimaryCalculationContainer(container) && units.length === total.totalQuantity &&
+        total.totalRawVolumeM3 < 0.35 * volumeM3(runtimeContainer) &&
+        total.totalWeightKg <= runtimeContainer.payloadKg && units.length <= 160) {
+      const placed = lowRows(runtimeContainer, units, applyPlacement);
+      if (placed?.length === units.length && validateAllPlacements(runtimeContainer, placed) &&
+          validateWeightBalance(runtimeContainer, placed.flatMap(physicalLoad), true).severity === "green") {
+        const trial = fleet.materialize([{ c: runtimeContainer, placed, left: [], low: true }], false);
+        if (trial?.feasible && trial.complianceFeasible &&
+            ["ready", "review"].includes(trial.loadingStatus) && trial.packedBoxes[0].balanceValidation.severity === "green")
+          floorPlan = trial;
+      }
+    }
+    // Without approach measurements every candidate requires review. Otherwise
+    // keep the original search eligible to provide a fully verified route.
+    const compareAccess = floorPlan?.loadingStatus === "review" && request.accessSettings?.approachCm != null;
+    const stacked = (compareAccess ? null : floorPlan) || fleet?.single(runtimeContainer);
     // A proven minimum number for this equipment can skip the expensive
     // grouped search. Include only unavoidable clearance in the lower bound.
     const minVolume = fleet?.metrics.minimumVolume;
@@ -510,11 +529,12 @@ export function calculate(request = {}, options = {}) {
       return long>=3*mid && mid>=3*short;
     });
     const exactCount = stacked?.feasible && total.totalQuantity > 60 && stacked.boxes === minimum && !longPanels;
-    const legacy = exactCount ? null : groupedAlternative(runtimeContainer, units, total, utilization, globalGapCm, request, stacked);
+    const legacy = ((floorPlan && !compareAccess) || exactCount) ? null : groupedAlternative(runtimeContainer, units, total, utilization, globalGapCm, request, stacked);
     if (fleet && legacy) fleet.audit(legacy);
     else if (extraAccess && legacy) checkShipmentAccess(legacy, extraAccess);
     if (legacy) starting.push(legacy);
-    const evaluation = preferFleet(stacked, legacy);
+    const ready = compareAccess && [stacked, legacy].find(e => e?.feasible && e.complianceFeasible && e.loadingStatus === "ready" && e.boxes === 1);
+    const evaluation = ready || floorPlan || preferFleet(stacked, legacy);
     evaluation.container = { ...container };
     evaluation.searchMode = request.searchMode === "fast" ? "fast" : "standard";
     evaluation.resumeFingerprint = packingResumeFingerprint(rawContainersById.get(String(container.id)) || container, request);

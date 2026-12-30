@@ -46,10 +46,7 @@ function chooseRole(role: string) {
   employeeDialogError.value = "";
 }
 function submit() {
-  if (!editing.value && employeeForm.role !== "CUSTOMER" && employeeForm.password.length < 12) {
-    employeeDialogError.value = c.value.rule;
-    return;
-  }
+  // handleSaveEmployee applies the same password policy to all new accounts.
   if (employeeForm.role === "OVERSEA_AGENT" && !editing.value && !isValidAgentUsername(employeeForm.username)) {
     employeeDialogError.value = props.t("customers.agentUsernameRule");
     return;

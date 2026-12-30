@@ -20,6 +20,7 @@ type Shipment = {
   referenceNo?: string;
   carrier?: string;
   trackingStatus?: string;
+  dataAvailable?: boolean;
   updatedAt?: string;
   assignedAt?: string;
   forwarderJobNumber?: string;
@@ -263,7 +264,7 @@ onScopeDispose(() => {
               </td>
               <td>
                 <WorkspaceStatus
-                  :label="row.trackingStatus || commercialText('shipmentNoStatus')"
+                  :label="row.dataAvailable === false ? commercialText('shipmentAwaitingTracking') : row.trackingStatus || commercialText('shipmentNoStatus')"
                 />
               </td>
               <td>{{ row.carrier || "—" }}</td>
