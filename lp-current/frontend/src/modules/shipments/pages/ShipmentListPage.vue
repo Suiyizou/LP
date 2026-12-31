@@ -15,7 +15,7 @@
           :disabled="entryBusy"
           @click="openBatchCreate"
         >
-          {{ t("customers.createShipment") }}
+          {{ t("shipmentTask.createTitle") }}
         </el-button>
         </template>
       </template>

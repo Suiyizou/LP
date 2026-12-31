@@ -4,7 +4,7 @@
 
 ## 先定位为什么两次不同
 
-1. **核对版本。** 在含有 `release/manifest.json` 和 `frontend/src/workers/floorSearch.js` 的正式工作区操作。本轮是 `lp-current` 的 `df412bc`。上层同名 `frontend`、D 盘旧版、离线孪生、发布暂存目录均有历史实现。读取 Git 提交、工作区变更、入口和 Worker 摘要。刷新旧标签，导入原始清单并重算，保留原报告作对照。
+1. **核对版本。** 在含有 `release/manifest.json` 和 `frontend/src/workers/floorSearch.js` 的正式工作区 `lp-current` 操作。查看清单的 `release` 字段和开发日志。上层同名 `frontend`、D 盘旧版、离线孪生、发布暂存目录均有历史实现。读取 Git 提交、工作区变更、入口和 Worker 摘要。刷新旧标签，导入原始清单并重算，保留原报告作对照。
 2. **固定输入。** 保存匿名原单、识别后的请求及逐行差异。记录外包装件数、单件含包装毛重、单位、数量与总重、朝向、固定方向、禁压、优先级、货物排列顺序。先比请求，再比计算。
 3. **固定条件。** 同柜型和内尺寸、门端、门洞、载重、间隙、支撑率、配重设置、搜索速度、优化目标、固定柜上限。另开一组测自动选柜。智能推荐、最高整票利用率、首柜目标与固定柜不可混比。
 4. **核对四个结果。** 计算线程的最终结果、页面当前方案、数字孪生与导出报告。逐柜比货件标识、实体坐标、件数、重量、体积、进箱顺序及可执行状态。待复核、估算、必装未齐均须如实显示。阶段解、旧缓存、历史 PDF 单列。
@@ -23,11 +23,27 @@ node frontend/scripts/check-packing-history.mjs --full
 
 # 调整求解、约束、推荐、默认参数时，追加历史样本对照
 node frontend/scripts/replay-packing-archive.mjs
+
+# 对比 20261231-info-v1 的 10 类 100 组清单
+node frontend/scripts/replay-packing-100.mjs
 ~~~
 
 - 首个脚本失败时查看对应目录的 `receipt.json`、分项日志和矩阵详情。25 组数据以 [deck-v1.json](deck-v1.json) 冻结请求摘要及基准值，不能用新计算自动覆盖旧基准。更换默认柜型参数会触发输入变化，须先解释。
 - 历史回放含 330 组和 81 票的两种搜索，共 492 次。对应 `frontend/test/fixtures/packing-history-v1.jsonl`。检查实物、装载状态、智能推荐差值，并对照柜型、利用率、偏载和装卸状态。退出码 1 表示断言失败或运行错误，2 表示有变化需逐票复核，改善也会列出。检查 `archive.json` 的 errors、reviewChanges 及每票变化。原始黄灯维持时会通过，仍需人工判断。
+- [100 组回放](../../frontend/scripts/replay-packing-100.mjs)读取[独立冻结的输入与预期](../../frontend/test/fixtures/packing-100-info-v1.jsonl)。采用 5 种普通柜、标准精算、智能推荐、1 cm 间隙、右端进箱。对普通柜无解的清单补做 FR 试算。输出目录的 `report.json` 记录每票候选、装卸状态、独立校验与首选差异。退出码 1 表示校验失败，2 表示与本版基准有变化。时长只供参考。与旧版 492 次回放分别保留结果，勿将两个版本的预期值混用。
 - 发布前另跑项目完整测试、构建和国际化，按 [工作区说明](../../README.md) 校验实际构建。导入协议变动应联测前后端。用隔离账号和待上线构建完成下表相关页面动作。仅有脚本通过时，请写“本地算法复测”，不要写成生产业务验收。
+
+## 在本地复跑浏览器验收
+
+先在干净检出中按 [构建步骤](../../README.md) 执行到 `node release/verify.mjs --assemble`。使用本机已安装的 Chrome，Playwright 单独装到测试脚本目录。该目录下的 node_modules 不进入版本库。以下命令在 `lp-current` 执行。
+
+~~~powershell
+npm install --prefix scripts/release-smoke --no-save --no-package-lock playwright@1.61.1
+node scripts/release-smoke/accounts.cjs
+node scripts/release-smoke/packing.cjs
+~~~
+
+两个脚本先按发布清单比对组装目录，再用模拟会话和接口响应操作真实发布页面。每次运行的截图放在独立的 `output/browser-*` 目录。账号脚本覆盖三种角色、旧链接、船期扩展、中英文和窄屏。装箱脚本覆盖 94 件混装、进箱动画、孪生、切柜、备选、运价、货踪状态以及 Excel、CSV 和图片拖入。图片仅验证接收。也可单跑 `node scripts/release-smoke/packing.cjs L035 L051 update image`。这些检查不验证生产登录、服务端数据权限、实时采集或 OCR。
 
 ## 常见问题与固定样例
 

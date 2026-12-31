@@ -126,13 +126,17 @@ export function batchDiagnosticText(result) {
           : ""
       ];
     });
+  // Normal progress messages and proxy routing metadata are not errors.
+  const failed = ["FAILED", "PARTIAL", "RETRY_WAIT"].includes(String(result?.status || "").toUpperCase());
+  if (!failed && !failedSubtasks.length && !result?.mainError && !result?.mainErrorCode &&
+      !result?.errorCode && !details.causeCode && !details.error) return "";
   const serializedDetails =
     Object.keys(details).length > 0 ? `details:\n${JSON.stringify(details, null, 2)}` : "";
   const lines = [
     result?.mainErrorCode ? `mainCode: ${result.mainErrorCode}` : "",
     result?.mainError ? `mainError: ${result.mainError}` : "",
     result?.errorCode ? `code: ${result.errorCode}` : "",
-    result?.message && result.message !== result.mainError ? `message: ${result.message}` : "",
+    failed && result?.message && result.message !== result.mainError ? `message: ${result.message}` : "",
     details.causeCode ? `causeCode: ${details.causeCode}` : "",
     details.route ? `route: ${details.route}` : "",
     details.upstreamStatus ? `upstreamStatus: ${details.upstreamStatus}` : "",

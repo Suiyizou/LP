@@ -17,7 +17,9 @@ const run=mkdtempSync(join(out,new Date().toISOString().replace(/[:.]/g,'-')+'-'
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
 const files=['src/workers/packingWorker.js','src/workers/floorSearch.js','src/workers/lowRows.js',
- 'src/workers/seaRebalance.js','src/utils/packingResumeFingerprint.js','src/utils/smartRecommendation.js',
+ 'src/workers/seaRebalance.js','src/workers/rowSplit.js','src/workers/mixedStackSearch.js',
+ 'src/utils/packingResumeFingerprint.js','src/utils/smartRecommendation.js','src/utils/packingAlternatives.js',
+ 'src/visualization/loadingMotion.js','src/visualization/loadingBay.js','src/components/BayPlayback.vue',
  'src/services/loadingAccess.js','src/features/twin/packingModel.js','scripts/compare-floor-plans.mjs',
  'scripts/audit-floor-plans.mjs','scripts/check-packing-history.mjs','../docs/packing/deck-v1.json'];
 function hashes(){return Object.fromEntries(files.map(f=>[f,sha(resolve(root,f))]));}
@@ -39,7 +41,8 @@ console.log(run);
 try {
  const tests=['smart-recommendation','sea-rebalance','long-panel-packing','packing-integrity',
   'packing-optimization-goal','floor-search','twin-integration','planner-workflow','packing-reconciliation',
-  'explicit-package-import','unified-smart-import','image-cargo-import','packing-report-details'];
+  'explicit-package-import','unified-smart-import','image-cargo-import','packing-report-details',
+  'packing-business-regression'];
  const testOk=step('history-tests',['--test',...tests.map(name=>'test/'+name+'.test.mjs')]);
  if(testOk) {
    const s=readFileSync(join(run,'history-tests.log'),'utf8');

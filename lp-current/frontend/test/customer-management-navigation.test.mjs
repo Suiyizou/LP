@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createApplicationRoutes } from "../src/modules/routes.js";
-import { platformModules, modulesForRole, canAccessRoute } from "../src/modules/registry.js";
+import { platformModules, canAccessRoute } from "../src/modules/registry.js";
 import { adminNavigation } from "../src/features/admin/adminNavigation.js";
-import { consolidateCustomerNavigation } from "../src/modules/customerManagementNavigation.js";
+import { workspaceNavigationMessages } from "../src/i18n/workspaceNavigationMessages.js";
+import { informationAreas, matchesInformationPage } from "../src/modules/customerManagementNavigation.js";
 
 const cloneModules = () => structuredClone(platformModules);
 const views = Object.fromEntries([
@@ -16,22 +17,11 @@ const routerFor = (modules = platformModules, options) => createRouter({
   routes: createApplicationRoutes(views, modules, options)
 });
 
-function menu(role, modules = platformModules, legacy = false) {
-  const groups = [{
-    key: "business",
-    items: modulesForRole(role, modules).map((module) => ({
-      key: module.id, to: `/customers/${module.mount}`
-    }))
-  }];
-  if (role === "ADMIN") groups.push({
-    key: "admin",
-    items: adminNavigation("zh-CN", (key) => key, modules).pages.map((page) => ({
-      key: page.key,
-      ...(legacy ? { adminKey: page.key } : {}),
-      to: `/admin/${modules.find((module) => module.id === page.moduleId).mount}`
-    }))
+function menu(role, overrides = {}) {
+  return informationAreas({
+    role, businessEnabled: true, modules: platformModules, locale: "zh-CN",
+    copy: workspaceNavigationMessages["zh-CN"].management, translate: key => key, ...overrides
   });
-  return groups;
 }
 
 test("the old administrator account URLs redirect to unified user management", async () => {
@@ -75,49 +65,53 @@ test("unified user management replaces the separate employee and customer admin 
   assert.equal(routerFor().hasRoute("admin-users"), true);
 });
 
-test("administrators keep customer profiles in the CRM section and user management in admin", () => {
-  for (const legacy of [false, true]) {
-    const original = menu("ADMIN", platformModules, legacy);
-    const before = structuredClone(original);
-    const groups = consolidateCustomerNavigation(original, "ADMIN", platformModules);
-    const business = groups.find((group) => group.key === "business");
-    assert.equal(business.items.some((item) => item.key === "customers"), true);
-    assert.equal(business.items.find((item) => item.key === "customers").to, "/customers/directory");
-    const admin = groups.find((group) => group.key === "admin");
-    assert.equal(admin.items.filter((item) => item.key === "users").length, 1);
-    assert.equal(admin.items.find((item) => item.key === "users").to, "/admin/users");
-    assert.deepEqual(original, before, "navigation inputs are not mutated");
+test("information management has one home per page, including permissions and handover history", () => {
+  const areas = menu("ADMIN");
+  assert.deepEqual(areas.map(area => area.tabs.map(page => page.key)), [
+    ["customers", "agents", "users", "permissions"],
+    ["handover", "handovers"], ["tickets", "files"],
+    ["overview", "audit", "devices"], ["announcements", "system"]
+  ]);
+  const paths = areas.flatMap(area => area.tabs.map(page => page.to));
+  assert.equal(new Set(paths).size, 13);
+  const router = routerFor();
+  for (const path of paths) {
+    const target = router.resolve(path);
+    assert.ok(target.matched.length && canAccessRoute(target, "ADMIN"), path);
   }
+  assert.equal(matchesInformationPage(areas[0].tabs[0], "/customers/directory/12"), true);
+  assert.equal(matchesInformationPage(areas[0].tabs[0], "/customers/directory-other"), false);
 });
 
-test("business users and overseas agents keep their existing customer navigation and permissions", () => {
+test("staff and agents only see permitted business pages, even on direct links", () => {
   const router = routerFor();
   for (const role of ["BUSINESS", "OVERSEA_AGENT"]) {
-    const original = menu(role);
-    const groups = consolidateCustomerNavigation(original, role, platformModules);
-    assert.equal(groups, original);
-    assert.equal(groups.length, 1);
-    assert.equal(groups[0].key, "business");
-    assert.equal(groups[0].items.find((item) => item.key === "customers").to, "/customers/directory");
-    assert.equal(canAccessRoute(router.resolve("/customers/directory"), role), true);
-    assert.equal(canAccessRoute(router.resolve("/admin/users"), role), false);
+    const tabs = menu(role).flatMap(area => area.tabs);
+    assert.deepEqual(tabs.map(p => p.key), role === "BUSINESS" ? ["customers","agents","handover"] : ["customers"]);
+    assert.equal(tabs[0].to, "/customers/directory");
+    assert.equal(canAccessRoute(router.resolve(tabs[0].to), role), true);
+    for (const tab of menu("ADMIN").flatMap(a => a.tabs).filter(p => p.to.startsWith("/admin/"))) {
+      assert.equal(canAccessRoute(router.resolve(tab.to), role), false, tab.to);
+    }
+    assert.deepEqual(menu(role, {businessEnabled:false}), []);
   }
+  assert.deepEqual(menu("CUSTOMER"), []);
+  assert.deepEqual(menu("ADMIN",{businessEnabled:false})[0].tabs.map(tab=>tab.key), ["users","permissions"]);
 });
 
-test("menu consolidation respects relocated modules and preserves unrelated admin actions", () => {
+test("the same page definitions support custom mounts, old admin hosts and disabled modules", () => {
   const modules = cloneModules();
-  modules.find((module) => module.id === "customers").mount = "clients";
-  const original = menu("ADMIN", modules, true);
-  const groups = consolidateCustomerNavigation(original, "ADMIN", modules);
-  const admin = groups.find((group) => group.key === "admin");
-  assert.equal(admin.items.find((item) => item.key === "users").to, "/admin/users");
-  assert.equal(
-    admin.items.find((item) => item.key === "handovers").to,
-    original.find((group) => group.key === "admin").items.find((item) => item.key === "handovers").to
-  );
-  assert.equal(groups.find((group) => group.key === "business").items.some(
-    (item) => item.key === "customers"
-  ), true);
+  modules.find(module => module.id === "customers").mount = "clients";
+  modules.find(module => module.id === "admin-users").mount = "accounts";
+  const adminItems = [{ key: "users", adminKey: "users" }, { key: "handovers", adminKey: "handovers" }];
+  const before = structuredClone(adminItems);
+  const groups = menu("ADMIN", { modules, adminItems });
+  assert.equal(groups[0].to, "/customers/clients");
+  assert.equal(groups[0].tabs[2].to, "/admin/accounts");
+  assert.equal(groups[1].tabs[1].adminKey, "handovers");
+  assert.deepEqual(adminItems, before);
+  modules.find(module => module.id === "admin-users").enabled = false;
+  assert.deepEqual(menu("ADMIN", {modules})[0].tabs.map(tab=>tab.key), ["customers","agents"]);
 });
 
 test("new batch shipment entry is restricted to administrators and business users", async () => {

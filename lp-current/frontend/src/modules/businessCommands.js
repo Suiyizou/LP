@@ -35,7 +35,12 @@ export function useBusinessCommands({ navigation, refreshCustomers, refreshShipm
     disposed = true;
   });
   return Object.freeze({
-    openCustomer: (/** @type {string} */ id) => open("openCustomer", id),
+    openCustomer: (/** @type {string | number} */ id) => {
+      if (typeof id === "number") {
+        return Number.isSafeInteger(id) && id > 0 && open("openCustomer", String(id));
+      }
+      return open("openCustomer", id);
+    },
     openShipment: (/** @type {string} */ id) => open("openShipment", id),
     refreshShipmentRelations
   });

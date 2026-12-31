@@ -40,6 +40,7 @@ const format = (value: number) => Number.isFinite(value) ? digits.value.format(v
 const volume = (m3: number) => m3 > 0 && m3 < 0.01 ? "<0.01" : format(m3);
 function percent(value: number) {
   if (!Number.isFinite(value)) return "—";
+  if (value > 0 && value < 0.01) return "<0.01%";
   // Rounding must not turn a near miss into a met target.
   for (const threshold of [props.advice.target, 100]) {
     if (value < threshold && format(value) === format(threshold)) return `<${threshold}%`;
@@ -89,6 +90,7 @@ const action = computed(() => {
         <span>{{ text.ratio }} · {{ volume(advice.cargoM3) }} / {{ volume(advice.capacityM3) }} m³</span>
       </div>
       <div class="guidance">
+        <p v-if="advice.overall > 0 && advice.overall < 1"><b>{{ text.small }}</b></p>
         <p v-if="advice.floor"><b>{{ text.floor(advice.floor.count, advice.floor.total, format(advice.floor.height)) }}</b></p>
         <p class="caution" v-if="advice.tilted"><b>{{ text.tilted(advice.tilted) }}</b></p>
         <p v-if="met"><b>{{ text.reached(percent(advice.target)) }}</b></p>

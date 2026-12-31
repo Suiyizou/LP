@@ -97,7 +97,7 @@
           <el-table-column
             v-if="isManager"
             :label="t('customers.actions')"
-            width="160"
+            :width="canManageAccounts ? 246 : 160"
             align="right"
             class-name="customer-actions-column"
           >
@@ -114,6 +114,8 @@
                 {{ t("customers.assignOverseaAgentButton") }}
               </el-button>
               <span v-else class="customer-action-placeholder">—</span>
+              <RouterLink v-if="canManageAccounts && row.partyRole !== 'OVERSEA_AGENT'" class="profile-account-link"
+                :to="accountLink(row.id)">{{ accountCopy.manageAccount }}</RouterLink>
             </template>
           </el-table-column>
         </el-table>
@@ -152,6 +154,9 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import "element-plus/es/components/message/style/css";
 import { updateBusinessCustomer } from "../../../services/businessCustomerApi.js";
 import { markApiErrorHandled } from "../../../services/apiClient";
+import { useAccountLink } from "../../useAccountLink";
+import { accessCopy as accountCopy } from "../../../features/admin/adminAccessCopy.js";
+const { canManageAccounts, accountLink } = useAccountLink("customers");
 const { t, locale } = useI18n();
 const codeText = computed(() => businessCodeText(locale.value));
 const businessCodeLabel = computed(() => codeText.value.label);

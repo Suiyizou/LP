@@ -1,5 +1,5 @@
 <script setup>
-import { identityAction } from "../../services/identityCenter.js";
+import { canUse, identityAction } from "../../services/identityCenter.js";
 import { identityText } from "../../i18n/identityMessages.js";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterView, RouterLink, useRoute, useRouter } from "vue-router";
@@ -12,6 +12,8 @@ import BrandLockup from "../brand/BrandLockup.vue";
 import LanguageSwitcher from "../LanguageSwitcher.vue";
 import LiveGuide from "../../features/guidedTours/LiveGuide.vue";
 import { currentLocale, t } from "../../i18n";
+import { configuredPlatformModules } from "../../modules/configuredRegistry.js";
+import { informationAreas, matchesInformationPage } from "../../modules/customerManagementNavigation.js";
 import { adminRouteTitle } from "../../features/admin/adminNavigation.js";
 import { workspaceNavigationMessages } from "../../i18n/workspaceNavigationMessages.js";
 import { useMediaQuery } from "../../composables/useMediaQuery.js";
@@ -36,7 +38,22 @@ const accountMenu = ref(null);
 const navigationCopy = computed(
   () => workspaceNavigationMessages[currentLocale.value] || workspaceNavigationMessages["en-US"]
 );
+const managementAreas = computed(() => informationAreas({
+  role: props.currentUser.role,
+  businessEnabled: canUse("business"),
+  modules: configuredPlatformModules,
+  copy: navigationCopy.value.management,
+  locale: currentLocale.value,
+  translate: t
+}));
+const managementArea = computed(() => managementAreas.value.find(area =>
+  area.tabs.some(tab => matchesInformationPage(tab, route.path))
+));
+const activeTab = computed(() => managementArea.value?.tabs.find(tab =>
+  matchesInformationPage(tab, route.path)
+));
 const leafTitle = computed(() => {
+  if (managementArea.value) return managementArea.value.label;
   const copy = navigationCopy.value;
   if (!copy) return "";
   return (
@@ -113,6 +130,7 @@ const roleLabel = computed(() =>
   )
 );
 const pageTitle = computed(() => {
+  if (activeTab.value) return navigationCopy.value.business;
   currentLocale.value;
   if (route.meta.titleKey)
     return (
@@ -161,7 +179,7 @@ const pageTitle = computed(() => {
       />
       <div class="persistent-workspace__navigation">
         <p class="persistent-workspace__navigation-label">{{ navigationCopy.operationsLabel }}</p>
-        <WorkspaceNavigation :role="currentUser.role" />
+        <WorkspaceNavigation :role="currentUser.role" :management-areas="managementAreas" />
       </div>
       <div class="persistent-workspace__identity">
         <span>{{ displayName.slice(0, 1).toUpperCase() }}</span>
@@ -256,9 +274,16 @@ const pageTitle = computed(() => {
       id="workspace-content"
       ref="pageBody"
       class="persistent-workspace__body"
+      :class="{ 'has-management-tabs': managementArea?.tabs.length > 1 }"
       :inert="navigationOpen"
       tabindex="-1"
     >
+      <nav v-if="managementArea?.tabs.length > 1" class="management-tabs" :aria-label="managementArea.label">
+        <RouterLink v-for="tab in managementArea.tabs" :key="tab.key" :to="tab.to"
+          :class="{ 'is-current': tab === activeTab }"
+          :aria-current="tab === activeTab ? 'page' : undefined"
+        >{{ tab.label }}</RouterLink>
+      </nav>
       <div v-show="!trackingVisible" class="persistent-workspace__page">
         <RouterView v-slot="{ Component }">
           <KeepAlive include="SailingSchedulesPage">
@@ -538,6 +563,38 @@ const pageTitle = computed(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.persistent-workspace__body.has-management-tabs {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.management-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 clamp(14px, 2vw, 28px);
+  padding: 0 var(--workspace-content-padding, 20px);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.management-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 43px;
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.management-tabs a:hover, .management-tabs a.is-current {
+  color: var(--color-accent);
+  border-color: currentColor;
+}
+.management-tabs a.is-current { font-weight: var(--weight-heading); }
+@media (max-width: 560px) {
+  .management-tabs { gap: 0 12px; padding-inline: 12px; }
+  .management-tabs a { font-size: 13px; min-height: 40px; }
 }
 .persistent-workspace__page {
   width: 100%;

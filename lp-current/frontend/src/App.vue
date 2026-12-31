@@ -953,7 +953,7 @@
                         <div>
                           <span>{{ ui("result.currentPlanBoxes") }}</span
                           ><strong
-                            >{{ selectedEvaluation?.boxes || "—"
+                            >{{ selectedEvaluation?.boxes > 0 ? selectedEvaluation.boxes : "—"
                             }}<small>{{ wt("boxesUnit") }}</small></strong
                           >
                         </div>
@@ -962,7 +962,7 @@
                           <strong
                             >{{
                               selectedEvaluation?.volumeUtilization
-                                ? fmt(selectedEvaluation.volumeUtilization.overallPercent, 1)
+                                ? fillNumber(selectedEvaluation.volumeUtilization.overallPercent, 1)
                                 : "—"
                             }}<small>%</small></strong
                           >
@@ -972,7 +972,7 @@
                           <strong
                             >{{
                               selectedEvaluation?.volumeUtilization
-                                ? fmt(selectedEvaluation.volumeUtilization.peakPercent, 1)
+                                ? fillNumber(selectedEvaluation.volumeUtilization.peakPercent, 1)
                                 : "—"
                             }}<small>%</small></strong
                           >
@@ -1063,14 +1063,27 @@
                     </section>
                     <UtilizationAdvice v-if="!loading && !accessStale && result?.advice && selectedEvaluation?.container.id === result.bestContainerId && loadingGoal.mode !== 'fixed-capacity'"
                       :advice="result.advice" :locale="currentLocale" />
-                    <section v-if="!loading && !accessStale && fewerContainers && selectedEvaluation?.container.id === result?.bestContainerId"
-                      class="panel planner-rack-alternative" data-i18n-ignore>
-                      <strong>{{ wt("fleetFewer", { name: evaluationPlanName(fewerContainers),
-                        fill: fmt(fewerContainers.volumeUtilization.overallPercent, 2) }) }}</strong>
-                      <el-button type="primary" plain @click="selectContainer(fewerContainers.container.id)">
-                        {{ wt("fleetViewFewer") }}
-                      </el-button>
-                    </section>
+                    <div v-if="!loading && !accessStale" data-i18n-ignore>
+                      <el-alert v-if="yellowBoxes" :closable="false" type="warning"
+                        :title="wt('yellowLoad', { boxes: yellowBoxes })" />
+                      <section v-if="unpriced" class="panel planner-rack-alternative">
+                        <strong>{{ wt('quoteAbsent', { name: unpriced.id.toUpperCase() }) }}</strong>
+                        <el-button plain @click="openContainerModal(unpriced)">{{ wt('addQuote') }}</el-button>
+                      </section>
+                      <section v-for="item in alternatives" :key="item.evaluation.container.id" class="panel planner-rack-alternative">
+                        <div>
+                          <strong>{{ wt(item.reason) }} · {{ evaluationPlanName(item.evaluation) }} ·
+                            {{ fillNumber(item.evaluation.volumeUtilization.overallPercent, 2) }}%</strong>
+                          <span> · {{ evaluationFreightText(item.evaluation) }}</span>
+                          <strong v-if="item.saved > 0"> · {{ wt("quoteSavings", {
+                            value: formatCurrency(item.saved, item.evaluation.recommendation.referenceCurrency)
+                          }) }}</strong>
+                        </div>
+                        <el-button type="primary" plain @click="selectContainer(item.evaluation.container.id)">{{ wt('viewChoice') }}</el-button>
+                      </section>
+                      <el-button v-if="result?.bestContainerId && selectedEvaluation?.container.id !== result.bestContainerId"
+                        link type="primary" @click="selectContainer(result.bestContainerId)">{{ wt('backToChoice') }}</el-button>
+                    </div>
                     <section v-if="!loading && !accessStale && result?.specialSuggestion && loadingGoal.mode !== 'fixed-capacity'"
                       class="panel planner-rack-alternative" data-i18n-ignore>
                       <strong>{{ wt("fleetSpecial", { count:result.specialSuggestion.ids.length,
@@ -1162,6 +1175,7 @@
                     <section id="loading-access-sea" data-i18n-ignore v-if="seaAccess"
                       style="scroll-margin-top:90px;min-width:0;grid-column:1/-1">
                       <LoadingAccessPanel v-model:settings="currentAccessSettings" :plan="seaAccess"
+                        :suspended="accessStale || loading || switchingBox || twinOpen || !!result?.partial"
                         :locale="currentLocale" :box-index="selectedBox?.index || selectedBoxIndex" />
                       <div class="load-recheck">
                         <span>{{ accessStale ? wt("fleetRecheck") : accessLabels.adjust }}</span>
@@ -1224,11 +1238,11 @@
                                 {{ evaluation.container.heightCm }} cm
                               </td>
                               <td>{{ fmt(evaluation.container.payloadKg || 0, 0) }} kg</td>
-                              <td>{{ evaluation.boxes || "—" }}</td>
+                              <td>{{ evaluation.boxes > 0 ? evaluation.boxes : "—" }}</td>
                               <td>
                                 {{
                                   evaluation.volumeUtilization
-                                    ? fmt(
+                                    ? fillNumber(
                                         optimizationGoal === "peak"
                                           ? evaluation.volumeUtilization.peakPercent
                                           : evaluation.volumeUtilization.overallPercent,
@@ -1640,6 +1654,7 @@ import {
 import { currentLocale, elementPlusLocale, t } from "./i18n";
 import { twinText } from "./i18n/twin.js";
 import LoadingAccessPrint from "./components/LoadingAccessPrint.vue";
+import { planningAlternatives } from "./utils/packingAlternatives.js";
 import LoadingAccessPanel from "./components/LoadingAccessPanel.vue";
 import { defaultAccessSettings, planLoadingAccess } from "./services/loadingAccess.js";
 import { loadingCopy } from "./i18n/loadingAccessText.js";
@@ -2024,14 +2039,16 @@ let calcElapsedTimer = 0;
 let pageLeaveTimer = 0;
 
 const sortedEvaluations = computed(() => result.value?.evaluations || []);
-const fewerContainers = computed(() => {
-  if (!result.value?.advice || loadingGoal.value.mode === "fixed-capacity") return null;
-  const best = sortedEvaluations.value.find(e => e.container.id === result.value.bestContainerId);
-  if (!best || best.boxes < 2) return null;
-  return sortedEvaluations.value
-    .filter(e => e.fitStatus === "fit" && e.volumeUtilization && e.boxes < best.boxes &&
-      (e.loadingStatus === "ready" || e.loadingStatus === "review"))
-    .sort((a, b) => a.boxes - b.boxes || b.volumeUtilization.overallPercent - a.volumeUtilization.overallPercent)[0];
+const fillNumber = (n, digits=1) => n > 0 && n < 10**(-digits) ? "<" + fmt(10**(-digits), digits) : fmt(n,digits);
+const alternatives = computed(() => loadingGoal.value.mode === "fixed-capacity" ? [] :
+  planningAlternatives(selectedEvaluation.value,sortedEvaluations.value));
+const yellowBoxes = computed(() => (selectedEvaluation.value?.packedBoxes || [])
+  .filter(b=>b.balanceValidation?.severity==="yellow").map(b=>b.index).join(", "));
+const unpriced = computed(() => {
+  const e = selectedEvaluation.value;
+  if (e?.fitStatus!=="fit" || evaluationPriceConfigured(e)) return null;
+  const ids = e.packedBoxes.map(b=>(b.container || e.container).id);
+  return containers.value.find(c=>ids.includes(c.id) && !(Number(c.referencePrice)>0));
 });
 const selectedEvaluation = computed(() => {
   if (!sortedEvaluations.value.length) return null;
@@ -2854,8 +2871,8 @@ function buildResultOptimizationRows(evaluations = []) {
   if (!best) return [];
   const detail = (evaluation) =>
     wt("goalComparison", {
-      overall: fmt(evaluation.volumeUtilization.overallPercent, 1),
-      peak: fmt(evaluation.volumeUtilization.peakPercent, 1),
+      overall: fillNumber(evaluation.volumeUtilization.overallPercent, 1),
+      peak: fillNumber(evaluation.volumeUtilization.peakPercent, 1),
       index: evaluation.volumeUtilization.peakBoxIndex
     });
   if (!best.volumeUtilization) return [];
@@ -4404,8 +4421,8 @@ function evaluationCardTitle(evaluation) {
 function evaluationCardMetric(evaluation) {
   if (evaluation?.volumeUtilization) {
     return wt("goalComparison", {
-      overall: fmt(evaluation.volumeUtilization.overallPercent, 1),
-      peak: fmt(evaluation.volumeUtilization.peakPercent, 1),
+      overall: fillNumber(evaluation.volumeUtilization.overallPercent, 1),
+      peak: fillNumber(evaluation.volumeUtilization.peakPercent, 1),
       index: evaluation.volumeUtilization.peakBoxIndex
     });
   }

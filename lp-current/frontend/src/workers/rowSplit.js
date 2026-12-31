@@ -1,6 +1,6 @@
-// Bounded alternative for two repeated handling units. Allocate full and
+// Bounded alternative for one or two repeated handling units. Allocate full and
 // partial rows to BOTH boxes before committing the contents of the first.
-export function* rowSplits(equipment, units, ceiling, place) {
+export function* rowSplits(equipment, units, ceiling, place, includeEqual = false) {
   if (units.length < 4 || units.length > 160) return;
   const groups = new Map();
   for (const u of units) {
@@ -8,12 +8,12 @@ export function* rowSplits(equipment, units, ceiling, place) {
     if (!groups.has(u.cargoIndex)) groups.set(u.cargoIndex, []);
     groups.get(u.cargoIndex).push(u);
   }
-  if (groups.size !== 2) return;
-  const [a,b] = groups.values();
+  if (groups.size > 2) return;
+  const [a,b=[]] = groups.values();
   const volume = c => c.lengthCm*c.widthCm*c.heightCm/1e6;
   const total = units.reduce((s,u)=>s+u.volumeM3,0);
   const pairs = equipment.flatMap((c,i)=>equipment.slice(i+1).map(d=>({c,d,cost:volume(c)+volume(d)})))
-    .filter(p=>p.cost<ceiling-1e-6 && p.cost>=total-1e-6).sort((a,b)=>a.cost-b.cost);
+    .filter(p=>(includeEqual ? p.cost<=ceiling+1e-6 : p.cost<ceiling-1e-6) && p.cost>=total-1e-6).sort((a,b)=>a.cost-b.cost);
   for (const {c,d} of pairs) {
     const first = patterns(c,a,b), last = patterns(d,a,b);
     const splits=[];
@@ -32,7 +32,7 @@ export function* rowSplits(equipment, units, ceiling, place) {
 }
 
 function patterns(c,a,b) {
-  const shapes = [a,b].map(([u])=>u.orientations.map(p=>{
+  const shapes = [a,b].map(([u])=>(u?.orientations ?? []).map(p=>{
     const ny=Math.floor((c.widthCm+1e-6)/p.widthCm);
     const nz=Math.min(u.nonStack?1:Infinity,Math.floor((c.heightCm+1e-6)/p.heightCm));
     return {p,ny,size:ny*nz};
@@ -52,7 +52,7 @@ function patterns(c,a,b) {
     return {rows,depth:best.depth};
   }));
   return (i,j)=>{
-    if (!i && !j || i*a[0].weightKg+j*b[0].weightKg>c.payloadKg+1e-6) return null;
+    if (!i && !j || i*a[0].weightKg+j*(b[0]?.weightKg ?? 0)>c.payloadKg+1e-6) return null;
     const x=profiles[0][i], y=profiles[1][j];
     if (!x || !y || x.depth+y.depth>c.lengthCm+1e-6) return null;
     const rows=[...x.rows,...y.rows];

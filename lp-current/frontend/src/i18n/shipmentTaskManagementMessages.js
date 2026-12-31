@@ -1,6 +1,6 @@
 export const shipmentTaskManagementMessages = {
   "zh-CN": {
-    title: "任务管理",
+    title: "任务详情",
     eyebrow: "运输跟踪 / 追踪任务",
     description: "按船司查看 Excel 批次中每票运单的执行状态、异常和查询结果。",
     taskList: "任务清单",
@@ -83,7 +83,7 @@ export const shipmentTaskManagementMessages = {
     }
   },
   "en-US": {
-    title: "Task management",
+    title: "Task details",
     eyebrow: "Shipment tracking / Tracking tasks",
     description: "See the status, issues and results for each shipment in an Excel batch, grouped by carrier.",
     taskList: "Task list",

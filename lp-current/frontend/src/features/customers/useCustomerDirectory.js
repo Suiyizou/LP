@@ -1,6 +1,14 @@
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { boundedPage, pageSlice } from "../tables/pagination.js";
 
+// Vue Router serializes route params. Use the matching record's original ID
+// for requests and never collapse distinct codes such as "007" and 7.
+export function customerForRoute(rows, id) {
+  if (id == null || id === "") return null;
+  const matches = rows.filter(row => row.id != null && String(row.id) === String(id));
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function normalizeCustomer(response) {
   return response?.customer || response || {};
 }
@@ -145,8 +153,9 @@ export function useCustomerDirectory({
       const nextId = selectionUnchanged
         ? preferredId || selectedCustomerId.value
         : selectedCustomerId.value;
-      if (nextId && customers.value.some((item) => item.id === nextId)) {
-        return (await selectCustomer(nextId, { isCurrent: valid })) && valid();
+      const match = customerForRoute(customers.value, nextId);
+      if (match) {
+        return (await selectCustomer(match.id, { isCurrent: valid })) && valid();
       } else if (selectionUnchanged && selectFirst && !preferredId && customers.value[0]) {
         return (await selectCustomer(customers.value[0].id, { isCurrent: valid })) && valid();
       } else {

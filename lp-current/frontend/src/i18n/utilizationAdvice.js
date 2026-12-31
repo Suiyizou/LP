@@ -1,4 +1,5 @@
 const zh = {
+  small: "货量较小，利用率低于 1%。可核对单位、数量或考虑拼箱。",
   floor: (count,total,height) => '低层平铺 · '+total+' 件中有 '+count+' 件落地，最高 '+height+' cm。优先让重件落地，沿箱长均衡排布。',
   overall: "整票容积利用率",
   ratio: "净货体积 / 总柜容",
@@ -45,6 +46,7 @@ const zh = {
 };
 
 const en = {
+  small: "Under 1% full. Check units and quantities, or consider consolidation.",
   floor: (count,total,height) => 'Low rows · '+count+' of '+total+' pieces on the floor, '+height+' cm high. Heavier pieces get floor priority, with rows balanced along the container.',
   overall: "Overall volume used",
   ratio: "Cargo / total capacity",

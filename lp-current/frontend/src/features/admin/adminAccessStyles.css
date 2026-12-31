@@ -15,7 +15,7 @@
 .access-page h2 { font-size:var(--text-section-title); font-weight:var(--weight-heading); }
 .access-page :is(.el-select__wrapper,.el-input__wrapper) { padding:4px 11px; }
 .access-page .el-button { font-size:13px; }
-.access-heading, .access-tools, .access-tabs, .access-tabs a, .directory-actions,
+.access-heading, .access-tools, .directory-actions,
 .directory-footer, .grant-detail header, .grant-target, .grant-footer, .access-hint {
   display:flex; align-items:center;
 }
@@ -25,15 +25,9 @@
   background:var(--color-surface); border:1px solid var(--color-border);
   border-radius:var(--radius-card); overflow:hidden;
 }
-.access-tabs { gap:24px; border-bottom:1px solid var(--color-border); padding:0 var(--gutter); }
-.access-tabs a {
-  gap:6px; min-height:42px; padding-inline:2px; color:var(--color-muted);
-  font-weight:var(--weight-label); border-bottom:2px solid transparent; text-decoration:none;
-}
-.access-tabs .el-icon { font-size:16px; }
-.access-tabs a:hover { color:var(--color-accent); }
-.access-tabs a.router-link-active {
-  border-color:var(--color-accent); color:var(--color-primary); font-weight:var(--weight-heading);
+.directory-focus {
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  padding:10px var(--gutter); color:var(--color-muted);
 }
 .directory-filters {
   display:grid;
@@ -123,7 +117,7 @@
   .directory-table { flex:none; height:62vh; }
   .directory-filters { grid-template-columns:1fr 1fr; gap:8px; }
   .grant-body { grid-template-columns:1fr; }
-  .role-list { display:flex; gap:6px; padding:8px; border-right:none; }
+  .role-list { display:flex; gap:6px; padding:8px; border-right:none; overflow-x:auto; }
   .role-list h2 { display:none; }
   .role-list button:not(.el-button) { width:auto; margin:0; white-space:nowrap; padding:8px 12px; }
   .grant-grid :is(td,th) { padding-inline:6px; font-size:12px; }

@@ -58,8 +58,8 @@
             :label="t('customers.index')"
             width="70"
           />
-          <el-table-column prop="username" :label="t('customers.username')" min-width="160" />
-          <el-table-column prop="displayName" :label="t('customers.displayName')" min-width="180" />
+          <el-table-column prop="username" :label="accountCopy.username" min-width="160" />
+          <el-table-column prop="displayName" :label="accountCopy.name" min-width="180" />
           <el-table-column
             prop="linkedCustomerCount"
             :label="t('customers.linkedCustomerCount')"
@@ -75,11 +75,14 @@
           </el-table-column>
           <el-table-column
             :label="t('customers.actions')"
-            width="400"
+            :width="canManageAccounts ? 168 : 400"
             :fixed="compact ? undefined : 'right'"
           >
             <template #default="{ row }">
-              <div class="table-action-buttons table-action-buttons--single-line">
+              <RouterLink v-if="canManageAccounts" class="agent-account-link" :to="accountLink(row.id)">
+                {{ accountCopy.manageAccount }}
+              </RouterLink>
+              <div v-else class="table-action-buttons table-action-buttons--single-line">
                 <el-button
                   size="small"
                   type="primary"
@@ -141,6 +144,9 @@ import { useI18n } from "vue-i18n";
 import { useModulePages } from "../../moduleContext.js";
 import { Refresh, Search } from "@element-plus/icons-vue";
 import { useMediaQuery } from "../../../composables/useMediaQuery.js";
+import { useAccountLink } from "../../useAccountLink";
+import { accessCopy as accountCopy } from "../../../features/admin/adminAccessCopy.js";
+const { canManageAccounts, accountLink } = useAccountLink("agents");
 const { t } = useI18n();
 const workspace = useModulePages("agents").page;
 const {
@@ -186,6 +192,8 @@ function clearFilters() {
 const compact = useMediaQuery("(max-width: 680px)");
 </script>
 <style scoped>
+.agent-account-link { color: var(--color-accent); text-decoration: none; }
+.agent-account-link:hover { text-decoration: underline; }
 .agent-directory-toolbar {
   display: flex;
   align-items: center;

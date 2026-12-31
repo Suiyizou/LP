@@ -1,6 +1,6 @@
-# LP 正式工作区 · 20261230-deck-v1
+# LP 正式工作区 · 20261231-info-v1
 
-这份源码对应 2026 年 12 月 30 日上线的业务工作区。请从本目录开始。上层同名工程属于历史版本。装箱维护先阅读 [开发日志](docs/packing/CHANGELOG.md) 和 [回归检查手册](docs/packing/REVIEW.md)。
+这份源码对应 2026 年 12 月 31 日上线的业务工作区。请从本目录开始。上层同名工程属于历史版本。装箱维护先阅读 [开发日志](docs/packing/CHANGELOG.md) 和 [回归检查手册](docs/packing/REVIEW.md)。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -28,7 +28,7 @@ Set-Location ..
 node release/verify.mjs --assemble
 ~~~
 
-校验器先检查源码、锁文件及 PDF.js 资源，再比对 Vite 入口和生产入口。线上保留了先前的船期页面，构建后需按清单叠加 release/overlay 的三个文件。--assemble 仅在本地新建 output/20261230-deck-v1，不覆盖已有输出。不加参数只读校验。更新源码后旧清单会报差异，应对照下一次实际发布重新生成。
+校验器先检查源码、锁文件及 PDF.js 资源，再比对 Vite 入口和生产入口。线上保留了先前的船期页面，构建后需按清单叠加 release/overlay 的三个文件。--assemble 仅在本地新建 output/20261231-info-v1，不覆盖已有输出。不加参数只读校验。更新源码后旧清单会报差异，应对照下一次实际发布重新生成。
 
 ~~~powershell
 Set-Location backend-v3
@@ -49,6 +49,8 @@ npm run test:access
 npm run test:packing-migrated
 node scripts/check-packing-acceptance-matrix.mjs
 ~~~
+
+[复查手册](docs/packing/REVIEW.md)列出日常检查、492 次历史对照、100 组本版回放和[浏览器验收](scripts/release-smoke)的运行方式。复跑本版 100 组清单可在 frontend 执行 `node scripts/replay-packing-100.mjs`。脚本会将报告写入新的 output/packing-history 子目录，不会更新历史预期。
 
 ## 轻载干柜与数字孪生
 

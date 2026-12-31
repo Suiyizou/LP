@@ -1,5 +1,6 @@
 export const zh = {
-  title: "角色与用户", users: "用户列表", grants: "角色权限", refresh: "刷新", create: "新增用户",
+  manageAccount: "管理账号", selected: "仅显示选中账号", showAll: "查看全部账号",
+  title: "角色与用户", users: "用户账号", staff: "员工（含海外代理）", grants: "角色权限", refresh: "刷新", create: "新增用户",
   ADMIN: "管理员", BUSINESS: "内部业务员", OVERSEA_AGENT: "海外代理", CUSTOMER: "客户",
   ACTIVE: "启用", DISABLED: "停用", username: "账号", name: "姓名", role: "角色", status: "状态",
   relation: "关联客户 / 代理", operations: "操作", edit: "编辑", assign: "分配角色", reset: "重置密码",
@@ -18,7 +19,8 @@ export const zh = {
   linked: "关联客户数", permission: "权限", saved: "用户信息已保存", changed: "账号状态已更新"
 };
 export const en = {
-  title: "Roles & users", users: "Users", grants: "Role permissions", refresh: "Refresh", create: "Add user",
+  manageAccount: "Manage account", selected: "Selected account only", showAll: "All accounts",
+  title: "Roles & users", users: "User accounts", staff: "Staff incl. agents", grants: "Role permissions", refresh: "Refresh", create: "Add user",
   ADMIN: "Administrator", BUSINESS: "Sales staff", OVERSEA_AGENT: "Overseas agent", CUSTOMER: "Customer",
   ACTIVE: "Active", DISABLED: "Disabled", username: "Account", name: "Name", role: "Role", status: "Status",
   relation: "Customers / agents", operations: "Actions", edit: "Edit", assign: "Assign role", reset: "Reset password",

@@ -92,7 +92,7 @@
               <div class="batch-track-progress">
                 <div class="batch-track-progress-summary">
                   <span role="status">{{
-                    t("customers.batchTrackProgress", batchTrackProgress)
+                    t("customers.batchTrackProgress", { ...batchTrackProgress, status: displayCode(batchTrackProgress.status) })
                   }}</span>
                   <el-tag
                     v-if="batchTrackProgress.startedAt"
@@ -190,7 +190,8 @@
                       :type="batchStageTagType(batchMainStageStatus(r))"
                     >
                       {{ t("customers.mainQueryStage") }} ·
-                      {{ batchStageStatusLabel(batchMainStageStatus(r)) }}
+                      {{ batchMainStageStatus(r) === "SUCCEEDED" && r.mainDataChanged === false && !r.mainCacheStale
+                        ? t("customers.noTrackingChange") : batchStageStatusLabel(batchMainStageStatus(r)) }}
                     </el-tag>
                     <el-tag v-if="r.attempts" size="small" effect="plain">{{
                       t("customers.mainAttempts", { count: r.attempts })
@@ -204,10 +205,10 @@
                       effect="plain"
                       :type="r.mainCacheStale ? 'danger' : 'info'"
                     >
-                      {{ t("customers.dataSource") }}: {{ r.mainSource }}
+                      {{ t("customers.dataSource") }}: {{ displayCode(r.mainSource) }}
                     </el-tag>
                     <el-tag v-if="r.mainChannel" size="small" effect="plain" type="info">
-                      {{ t("customers.queryChannelUsed") }}: {{ r.mainChannel }}
+                      {{ t("customers.queryChannelUsed") }}: {{ displayCode(r.mainChannel) }}
                     </el-tag>
                     <el-tag v-if="r.proxyNode" size="small" effect="plain" type="warning">
                       {{ t("customers.proxyNodeUsed") }}: {{ r.proxyNode }}
@@ -319,7 +320,11 @@ import CarrierBadge from "../../../components/brand/CarrierBadge.vue";
 import { useI18n } from "vue-i18n";
 import { useModulePages } from "../../moduleContext.js";
 import ShipmentListPage from "./ShipmentListPage.vue";
-const { t } = useI18n();
+const { t, te } = useI18n();
+function displayCode(code: string) {
+  const key = "customers.trackCodes." + code;
+  return code && te(key) ? t(key) : code;
+}
 const pages = useModulePages("shipments");
 const workspace = pages.listDialogs;
 const {

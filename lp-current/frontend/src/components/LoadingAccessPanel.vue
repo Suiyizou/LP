@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, useId, watch, onBeforeUnmount, onMounted } from 'vue';
+import BayPlayback from './BayPlayback.vue';
+import { bayCopy } from '../i18n/bayCopy';
 import { accessMessage } from '../i18n/loadingAccessText.js';
 import { loadingPanelText } from '../i18n/loadingPanelText.js';
 
@@ -8,12 +10,19 @@ const props = defineProps({
   settings: { type: Object, default: () => ({}) },
   locale: { type: String, default: 'zh-CN' },
   rail: Boolean,
+  suspended: Boolean,
   boxIndex: Number,
 });
 const emit = defineEmits(['update:settings']);
 const t = computed(() => loadingPanelText[props.locale] || loadingPanelText['zh-CN']);
 const id = useId();
 const active = ref(0);
+const seek = ref(0);
+const flat = ref(false);
+const unavailable = ref(false);
+const bay = computed(()=>bayCopy(props.locale));
+const canPlay = computed(()=>!props.rail && !props.suspended && !unavailable.value &&
+  total.value > 0 && total.value === props.plan?.units?.length && total.value<=1500);
 const focusIssue = ref(null);
 const expandIssues = ref(false);
 const list = ref(null);
@@ -161,8 +170,9 @@ function keepInView() {
   if (rect.top < bounds.top) container.scrollTop += rect.top - bounds.top;
   if (rect.bottom > bounds.bottom) container.scrollTop += rect.bottom - bounds.bottom;
 }
-function goto(step) {
+function goto(step, fromPlayback=false) {
   if (!Number.isInteger(step) || step < 1 || step > total.value) return;
+  if(!fromPlayback)seek.value++;
   active.value = step - 1;
   nextTick(keepInView);
 }
@@ -173,6 +183,7 @@ function locate(n) {
 }
 watch([plan, () => props.boxIndex], () => {
   active.value = 0;
+  unavailable.value = false;
   focusIssue.value = null;
   expandIssues.value = false;
   if (list.value) list.value.scrollTop = 0;
@@ -204,9 +215,10 @@ watch([plan, () => props.boxIndex], () => {
           <circle cx="5" cy="17" r="2.3" />
           <circle cx="12.4" cy="17" r="2.3" />
         </svg>
-        {{ t.title }}
+        {{ canPlay && !flat ? bay.title : t.title }}
         <small v-if="boxIndex">{{ t.box }} {{ boxIndex }}</small>
       </h3>
+      <el-button v-if="canPlay" size="small" plain data-bay-view @click="flat=!flat">{{ flat ? bay.scene : bay.map }}</el-button>
       <span class="access-status" role="status">{{ t[plan.status] }}</span>
     </div>
 
@@ -283,7 +295,9 @@ watch([plan, () => props.boxIndex], () => {
 
     <div class="access-body" v-if="markers?.pieces.length || total" :class="{ 'no-steps': !total }">
       <div class="access-plan" v-if="markers?.pieces.length">
-        <div class="access-map">
+        <BayPlayback v-if="canPlay && !flat" :plan="plan" :locale="locale" :active="active" :seek="seek"
+          @advance="goto($event,true)" @fallback="unavailable=true" />
+        <div class="access-map" v-else>
           <div class="access-direction">
             <span :class="{ gate: left }">{{ left ? t.door : t.head }}</span>
             <strong v-if="left">{{ t.fromLeft }} ⟶</strong>

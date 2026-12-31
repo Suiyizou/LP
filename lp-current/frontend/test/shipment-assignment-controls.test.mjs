@@ -138,7 +138,7 @@ test("overseas agents get the overview and stored shipment entry without live qu
     "../../i18n/workspaceNavigationMessages.js": { workspaceNavigationMessages: { "zh-CN": {} } },
     "../../modules/registry.js": { modulesForRole: () => [] },
     "../../modules/moduleCatalog.js": { modulesForSurface: () => [] },
-    "../../modules/customerManagementNavigation.js": { consolidateCustomerNavigation: (groups) => groups }
+    "../../modules/customerManagementNavigation.js": { informationAreas: () => [] }
   });
   const items = () => navigation.groups.value[0].items.map((item) => item.key);
   assert.deepEqual(items(), ["overview", "shipments"]);

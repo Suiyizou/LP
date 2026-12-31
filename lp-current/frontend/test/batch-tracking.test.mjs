@@ -5,6 +5,15 @@ import { effectScope, ref } from "vue";
 import { useShipmentBatchTask } from "../src/features/shipments/useShipmentBatchTask.js";
 import { useShipmentBatchTracking } from "../src/features/shipments/useShipmentBatchTracking.js";
 import { prepareSheet } from "../src/services/shipmentBatchImport.js";
+
+test("ordinary carrier updates and routing metadata do not open error diagnostics", () => {
+  for (const status of ["succeeded", "pending", "running", "stopped"]) {
+    assert.equal(batchDiagnosticText({status,message:"progress",proxyNode:"node",errorDetails:{route:"chrome"}}),"");
+  }
+  assert.match(batchDiagnosticText({status:"failed",message:"timeout"}), /timeout/);
+  assert.match(batchDiagnosticText({status:"partial",subtasks:[{status:"FAILED",error:"rate limit"}]}), /rate limit/);
+  assert.match(batchDiagnosticText({status:"running",mainErrorCode:"CARRIER_ERROR"}), /CARRIER_ERROR/);
+});
 import {
   presentBatchTask,
   batchTrackElapsedText,

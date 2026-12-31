@@ -73,7 +73,7 @@ export function createApplicationRoutes(
             moduleId: module.id,
             section: module.id,
             roles: trackingTask ? ["ADMIN", "BUSINESS"] : page.roles || module.roles,
-            titleKey: trackingTask?.[1] || module.labelKey,
+            titleKey: page.name === "business-shipments-new" ? "shipmentTask.createTitle" : trackingTask?.[1] || module.labelKey,
             selection: page.selection || ""
           }
         };

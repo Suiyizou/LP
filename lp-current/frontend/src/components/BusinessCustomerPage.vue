@@ -186,6 +186,7 @@
 import { workspaceFeedbackKey } from "./workspace/workspaceFeedback";
 import { useDialogFocus } from "../composables/useDialogFocus.js";
 import WorkspaceNavigation from "./workspace/WorkspaceNavigation.vue";
+import { customerForRoute } from "../features/customers/useCustomerDirectory.js";
 import BrandLockup from "./brand/BrandLockup.vue";
 import "../modules/shared/styles/businessOverlays.css";
 import { OFFICIAL_TRACKING_URLS } from "../services/trackingCarriers.js";
@@ -691,8 +692,9 @@ async function loadMenuData(item, preferredCustomerId = "", { isCurrent = () => 
         isCurrent
       });
     } else if (preferredCustomerId) {
-      if (customers.value.some((customer) => customer.id === preferredCustomerId)) {
-        await selectCustomer(preferredCustomerId);
+      const match = customerForRoute(customers.value, preferredCustomerId);
+      if (match) {
+        await selectCustomer(match.id, { isCurrent });
       } else {
         selectedCustomerId.value = "";
       }

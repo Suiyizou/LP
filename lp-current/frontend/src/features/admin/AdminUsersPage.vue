@@ -1,12 +1,13 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ArrowDown, Plus, Search } from "@element-plus/icons-vue";
 import { ElMessageBox } from "element-plus";
 import { fetchEmployees, fetchPlatformInfo } from "../../services/adminApi.js";
 import { fetchCustomerTransferAgents } from "../../services/businessCustomerApi.js";
 import { requestAdminAccess } from "./adminAccessApi.js";
-import { completePages, directoryRows, filterDirectory } from "./adminDirectory.js";
+import { useMediaQuery } from "../../composables/useMediaQuery.js";
+import { accountRows, completePages, directoryRows, filterDirectory } from "./adminDirectory.js";
 import { roleKeys, accessCopy as c } from "./adminAccessCopy.js";
 import AdminAccessLayout from "./AdminAccessLayout.vue";
 
@@ -17,18 +18,27 @@ const props = defineProps({
   customerListeners: { type: Object, required: true }
 });
 const route = useRoute();
+const router = useRouter();
+const compact = useMediaQuery("(max-width: 680px)");
+const focused = computed(() => Object.hasOwn(route.query, "account"));
+function showAll() {
+  return router.replace({ name: "admin-users", query: { tab: "all" } });
+}
 let lastStaff, lastClients;
 const rows = ref([]), loading = ref(false), partial = ref(false);
 const query = ref(""), role = ref(""), status = ref(""), page = ref(1), size = ref(20);
 const busy = computed(() => loading.value || props.employeeProps.busy);
-const results = computed(() => filterDirectory(rows.value, query.value, role.value, status.value));
+const results = computed(() => focused.value
+  ? accountRows(rows.value, route.query.tab, route.query.account)
+  : filterDirectory(rows.value, query.value, role.value, status.value));
 const visible = computed(() => results.value.slice((page.value - 1) * size.value, page.value * size.value));
 const nextStatus = row => row.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
 const isInternal = row => ["BUSINESS","ADMIN"].includes(row.role);
 const self = row => row.role !== "CUSTOMER" && String(row.id) === String(props.employeeProps.currentUserId);
 
 watch(() => route.query.tab, tab => {
-  role.value = ({ internal: "internal", agents: "OVERSEA_AGENT", customers: "CUSTOMER" })[tab] || "";
+  role.value = tab === "customers" ? "CUSTOMER" : tab === "agents" ? "OVERSEA_AGENT"
+    : tab === "internal" ? "internal" : tab === "all" ? "" : "staff";
 }, { immediate: true });
 watch([query, role, status, size], () => { page.value = 1; });
 watch(results, items => { page.value = Math.min(page.value, Math.ceil(items.length / size.value) || 1); });
@@ -76,16 +86,20 @@ function remove(row) {
 </script>
 
 <template>
-  <AdminAccessLayout :busy="busy" @refresh="employeeListeners.refresh()">
+  <AdminAccessLayout :title="c.users" :busy="busy" @refresh="employeeListeners.refresh()">
     <template #actions>
-      <el-button type="primary" :icon="Plus" :disabled="busy" @click="employeeListeners.create(role)">
+      <el-button v-if="!focused" type="primary" :icon="Plus" :disabled="busy" @click="employeeListeners.create(role)">
         {{ c.create }}
       </el-button>
     </template>
-    <div class="directory-filters">
+    <div v-if="focused" class="directory-focus">
+      <span>{{ c.selected }}</span>
+      <el-button link type="primary" @click="showAll">{{ c.showAll }}</el-button>
+    </div>
+    <div v-else class="directory-filters">
       <el-input v-model="query" clearable :prefix-icon="Search" :placeholder="c.search" :aria-label="c.search" />
       <el-select v-model="role" clearable :aria-label="c.role" :placeholder="c.allRoles">
-        <el-option v-for="key in ['internal', ...roleKeys]" :key="key" :value="key" :label="c[key]" />
+        <el-option v-for="key in ['staff', 'internal', ...roleKeys]" :key="key" :value="key" :label="c[key]" />
       </el-select>
       <el-select v-model="status" clearable :aria-label="c.status" :placeholder="c.allStatus">
         <el-option v-for="key in ['ACTIVE','DISABLED']" :key="key" :value="key" :label="c[key]" />
@@ -119,7 +133,7 @@ function remove(row) {
             <span class="account-status" :class="{enabled: row.status === 'ACTIVE'}">{{ c[row.status] || row.status || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="c.operations" :width="c.edit === 'Edit' ? 280 : 228" fixed="right">
+        <el-table-column :label="c.operations" :width="c.edit === 'Edit' ? 280 : 228" :fixed="compact ? undefined : 'right'">
           <template #default="{ row }">
             <div class="directory-actions">
               <el-button link type="primary" :disabled="busy" @click="employeeListeners.edit(row)">{{ c.edit }}</el-button>

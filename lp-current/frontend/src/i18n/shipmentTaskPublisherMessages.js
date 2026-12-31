@@ -298,8 +298,8 @@ export const shipmentTaskPublisherMessages = {
 };
 
 Object.assign(shipmentTaskPublisherMessages["zh-CN"], {
-  createEyebrow: "新建票单",
-  createTitle: "新建票单",
+  createEyebrow: "Tracking任务",
+  createTitle: "Tracking任务",
   createDescription: "上传 Excel 任务清单，确认客户归属后开始查询并生成票单。",
   startQuery: "开始查询",
   createInlineListHeading: "识别结果",
@@ -362,7 +362,7 @@ Object.assign(shipmentTaskPublisherMessages["zh-CN"], {
 
 Object.assign(shipmentTaskPublisherMessages["en-US"], {
   createEyebrow: "NEW SHIPMENT",
-  createTitle: "New shipment",
+  createTitle: "Tracking tasks",
   createDescription: "Upload an Excel task list, confirm customer ownership, start the query and generate shipments.",
   startQuery: "Start query",
   createInlineListHeading: "Recognized rows",

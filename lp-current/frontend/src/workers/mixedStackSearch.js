@@ -192,6 +192,13 @@ export function rebalanceRows(c, placed, assess) {
 
 // Equal-footprint grids also avoid interleaved truck paths near a tight
 // doorway. Try every permitted pose instead of a single greedy rotation.
+// A flat rack has a configured cargo height limit, not a door header.
+// Horizontal spacing remains part of the footprint, even at this limit.
+function stackCeiling(c, gap) {
+  const limit = Number(c.heightLimitCm || c.heightCm);
+  return c.equipmentClass === "FR" || c.visualKind === "flat-rack" ? limit : limit - gap;
+}
+
 export function* uniformGrids(c, units, place) {
   const base = units[0];
   if (!base || c.packingEligible===false || c.balanceSettings?.profile==="rail" ||
@@ -203,7 +210,7 @@ export function* uniformGrids(c, units, place) {
   for (const pose of base.orientations) {
     if (!validPose(pose)) continue;
     const nx=fit(c.lengthCm,pose.lengthCm), ny=fit(c.widthCm,pose.widthCm);
-    const nz=Math.min(base.nonStack ? 1 : Infinity,fit((c.heightLimitCm || c.heightCm)-(base.gapCm || 0),pose.heightCm));
+    const nz=Math.min(base.nonStack ? 1 : Infinity,fit(stackCeiling(c,base.gapCm || 0),pose.heightCm));
     if (!(nx>0 && ny>0 && nz>0)) continue;
     const n=Math.min(nx*ny*nz, units.length, fit(c.payloadKg,base.weightKg));
     if (n<=0) continue;
@@ -245,7 +252,7 @@ export function* mixedStackSearch(container, units, options) {
   const repeatable = groups.length > 1 && groups.some(g => 2 * g.items.length >= units.length);
   const heavy = units.reduce((s, u) => s + u.weightKg, 0) > (container.balanceSettings?.skipBelowWeightKg ?? 18000);
   const clearance = units.reduce((max, u) => Math.max(max, u.gapCm || 0), 0);
-  const ceiling = H - clearance;
+  const ceiling = stackCeiling(container,clearance);
   const start = Number.isSafeInteger(options.start) ? Math.max(0, options.start) : 0;
   const rounds = Number.isSafeInteger(options.rounds) ? Math.max(0, options.rounds) : 8;
   for (let offset = 0; offset < rounds; offset++) {

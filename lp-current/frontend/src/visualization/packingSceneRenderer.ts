@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mapParcelFaces, parcelSurface } from "./parcelSurface";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { fitSceneCamera, sceneDirection } from "./packingSceneFraming";
 import type {
@@ -378,6 +379,8 @@ export class PackingSceneRenderer {
   }
 
   private addCargoMeshes(container: any) {
+    const textured = !this.data!.stats.performanceMode && !this.options.translucentCargo;
+    let surface: THREE.CanvasTexture | undefined;
     const labelsEnabled = this.options.showLabels && !this.data!.stats.performanceMode;
     this.data!.cargos
       .filter((cargo) => !this.options.hiddenSkuKeys.has(cargo.skuKey))
@@ -388,10 +391,11 @@ export class PackingSceneRenderer {
         const color = new THREE.Color(cargo.color).offsetHSL(0, -0.03, layerTone - 0.04);
         const material = new THREE.MeshStandardMaterial({
           color,
-          roughness: 0.68,
+          map: textured ? (surface ??= parcelSurface()) : null,
+          roughness: 0.78,
           metalness: 0.04,
-          transparent: true,
-          opacity: this.options.translucentCargo ? 0.48 : 0.94
+          transparent: this.options.translucentCargo,
+          opacity: this.options.translucentCargo ? 0.48 : 1
         });
         const envelopeOffset = new THREE.Vector3(
           cargo.xCm + cargo.lengthCm / 2 - (cargo.physicalXCm + cargo.physicalLengthCm / 2),
@@ -419,6 +423,7 @@ export class PackingSceneRenderer {
           group.add(envelopeEdges);
         }
         const geometry = new THREE.BoxGeometry(cargo.physicalLengthCm, cargo.physicalHeightCm, cargo.physicalWidthCm);
+        if (textured) mapParcelFaces(geometry);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -431,14 +436,6 @@ export class PackingSceneRenderer {
           new THREE.LineBasicMaterial({ color: new THREE.Color(cargo.color).offsetHSL(0, -0.2, -0.18), transparent: true, opacity: 0.52 })
         );
         group.add(edge);
-
-        const topLine = new THREE.Mesh(
-          new THREE.PlaneGeometry(Math.max(1, cargo.physicalLengthCm * 0.92), Math.max(1, cargo.physicalWidthCm * 0.92)),
-          new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.16, depthWrite: false })
-        );
-        topLine.rotation.x = -Math.PI / 2;
-        topLine.position.y = cargo.physicalHeightCm / 2 + 0.08;
-        group.add(topLine);
 
         if (labelsEnabled) {
           group.add(createTextSprite(`#${cargo.displayNo}`, new THREE.Vector3(0, cargo.physicalHeightCm / 2 + 6, 0), "#0f172a", 30));
@@ -652,14 +649,16 @@ export class PackingSceneRenderer {
   }
 
   private disposeChildren(group: THREE.Group) {
+    const maps = new Set<THREE.Texture>();
     group.traverse((object: any) => {
       object.geometry?.dispose?.();
       const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
       materials.forEach((material: any) => {
-        material.map?.dispose?.();
+        if (material.map) maps.add(material.map);
         material.dispose?.();
       });
     });
+    maps.forEach(map=>map.dispose());
   }
 }
 

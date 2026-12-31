@@ -1,5 +1,6 @@
 <template>
   <section
+    ref="surface"
     class="unified-smart-import"
     :class="{ 'has-review': hasReview }"
     data-i18n-ignore
@@ -33,7 +34,10 @@
         </div>
       </li>
     </ol>
-    <div class="import-source-card" @dragover.prevent @drop.prevent="selectPrimaryDrop">
+    <div v-if="dragging" class="import-drop-overlay" role="status">
+      <span>{{ copy.dropActive }}</span>
+    </div>
+    <div class="import-source-card">
       <div class="source-grid">
         <button type="button" data-source="text" :aria-pressed="kind === 'text'" @click="focusText">
           <span class="source-icon"><Document /></span>
@@ -211,6 +215,34 @@ function removeAuxiliary() {
   crossConfirmed.value = false;
   auxiliaryRevision.value++;
 }
+const surface = ref(null);
+const dragging = ref(false);
+function stopDragging() { dragging.value = false; }
+function handleFileDrag(event) {
+  if (!surface.value?.getClientRects().length) return;
+  const transfer = event.dataTransfer;
+  if (!transfer?.files?.length && !Array.from(transfer?.types || []).includes("Files")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type === "drop") {
+    stopDragging();
+    selectPrimaryDrop(event);
+  } else {
+    transfer.dropEffect = "copy";
+    dragging.value = true;
+  }
+}
+function leavePage(event) {
+  if (!event.relatedTarget) stopDragging();
+}
+const dragListeners = { dragenter: handleFileDrag, dragover: handleFileDrag, drop: handleFileDrag,
+  dragleave: leavePage, dragend: stopDragging, blur: stopDragging };
+onMounted(() => {
+  for (const [name, fn] of Object.entries(dragListeners)) window.addEventListener(name, fn, true);
+});
+onBeforeUnmount(() => {
+  for (const [name, fn] of Object.entries(dragListeners)) window.removeEventListener(name, fn, true);
+});
 function selectPrimaryDrop(event) {
   selectPrimary({ target: { files: event.dataTransfer?.files, value: "" } });
 }
@@ -405,6 +437,12 @@ watch(
 );
 </script>
 <style scoped>
+.import-drop-overlay {
+  position: fixed; inset: 14px; z-index: 3200; pointer-events: none;
+  display: grid; place-items: center; background: #e9f4ffdd;
+  border: 2px dashed #1264af; color: #10395e; font-size: 18px; font-weight: 600;
+}
+.import-drop-overlay span { background: white; padding: 18px 32px; box-shadow: 0 6px 28px #12355418; }
 .unified-smart-import {
   --import-ink: #0c1c3a;
   --import-muted: #566b80;

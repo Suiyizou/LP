@@ -31,7 +31,9 @@ const final = computed(() => index.value === info.value?.steps.length - 1);
 const words = computed(() => {
   const c = copy.value;
   if (nav.value) {
-    const name = nav.value === "group" ? c.group[info.value.group] : c[flow.value][route.path === info.value.via ? 2 : 1];
+    const name = nav.value === "group" ? c.group[info.value.group]
+      : flow.value === "agent" && props.role === "ADMIN" ? c.adminPeople
+      : c[flow.value][route.path === info.value.via ? 2 : 1];
     return [nav.value === "sidebar" ? c.expand : c.nav + " · " + name, c.side];
   }
   return c[step.value === "agent" ? "agentStep" : step.value] || [];

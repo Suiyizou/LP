@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { effectScope, nextTick, ref } from "vue";
-import { useCustomerDirectory } from "../src/features/customers/useCustomerDirectory.js";
+import { customerForRoute, useCustomerDirectory } from "../src/features/customers/useCustomerDirectory.js";
 import { createI18n } from "vue-i18n";
 import { messages } from "../src/i18n/messages.js";
 import { useCustomerForms } from "../src/features/customers/useCustomerForms.js";
@@ -93,6 +93,22 @@ function harness(t) {
     }
   };
 }
+
+test("customer URLs resolve one authorized ID even with numeric keys and duplicate names", async t => {
+  const { directory: d, queues: q } = harness(t);
+  const records = [customer(17), { ...customer("017"), displayName: "Customer 17" }];
+  assert.equal(customerForRoute(records, "017").id, "017");
+  assert.equal(customerForRoute(records, "17").id, 17);
+  assert.equal(customerForRoute([...records, customer("17")], "17"), null);
+  assert.equal(customerForRoute(records, "missing"), null);
+  const loaded = d.loadCustomers("17");
+  q.directory[0].resolve({ items: records });
+  await flush();
+  assert.equal(q.shipments[0].args[0], 17);
+  q.shipments[0].resolve({ items: [] });
+  await loaded;
+  assert.equal(d.selectedCustomer.value.id, 17);
+});
 
 test("directory search covers account, code and responsible operator and bounds pages", async (t) => {
   const { directory: d } = harness(t);

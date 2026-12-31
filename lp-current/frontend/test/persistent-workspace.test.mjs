@@ -7,7 +7,7 @@ import { parse, compileScript } from "@vue/compiler-sfc";
 import * as vue from "vue";
 import * as vr from "vue-router";
 import { createApplicationRoutes } from "../src/modules/routes.js";
-import { businessModules } from "../src/modules/registry.js";
+import { businessModules, platformModules } from "../src/modules/registry.js";
 import {
   createTrackingParentBridge,
   TRACKING_BRIDGE
@@ -200,6 +200,8 @@ test("actual workspace SFC preserves sidebar and iframe while its accordion foll
       "../../i18n/workspaceNavigationMessages.js":
         await import("../src/i18n/workspaceNavigationMessages.js"),
       "../../composables/useMediaQuery.js": await import("../src/composables/useMediaQuery.js"),
+      "../../modules/configuredRegistry.js": { configuredPlatformModules: platformModules },
+      "../../modules/customerManagementNavigation.js": await import("../src/modules/customerManagementNavigation.js"),
       "../../features/admin/adminNavigation.js": { adminRouteTitle: () => "" }
     },
     win
@@ -317,7 +319,9 @@ test("actual workspace SFC preserves sidebar and iframe while its accordion foll
       path
     );
     assert.equal(iframe.props.src, "/tracking/?embed=1", path);
-    assert.equal(businessTrigger.props["aria-expanded"], false, path);
+    assert.equal(businessTrigger.props["aria-expanded"], path === "/admin/overview", path);
+    assert.equal(find(sidebar, n => n.props["data-group"] === "admin") == null, true);
+    if (path === "/admin/overview") assert.ok(find(root, n => n.props.href === "/admin/audit"));
     assert.equal(
       trackingTrigger.props["aria-expanded"],
       path.startsWith("/workspace/tracking") || path === "/customers/shipments",

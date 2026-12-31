@@ -6,10 +6,7 @@ import AssistantBeta from "../../features/lpAssistant/AssistantBeta.vue";
 import { currentLocale, t } from "../../i18n";
 import { workspaceNavigationMessages } from "../../i18n/workspaceNavigationMessages.js";
 import { configuredPlatformModules } from "../../modules/configuredRegistry.js";
-import { modulesForRole } from "../../modules/registry.js";
-import { modulesForSurface } from "../../modules/moduleCatalog.js";
-import { adminNavigation } from "../../features/admin/adminNavigation.js";
-
+import { informationAreas, matchesInformationPage } from "../../modules/customerManagementNavigation.js";
 import { canUse } from "../../services/identityCenter.js";
 import { forecastNavigation } from "../../i18n/forecastNavigation.js";
 
@@ -21,6 +18,7 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   interceptNavigation: { type: Boolean, default: false },
   adminItems: { type: Array, default: null },
+  managementAreas: { type: Array, default: null },
   activeAdminPage: { type: String, default: "" },
   busy: { type: Boolean, default: false }
 });
@@ -34,8 +32,11 @@ const copy = computed(
 const role = computed(() => props.role);
 const groups = computed(() => {
   if (!["ADMIN", "BUSINESS", "OVERSEA_AGENT"].includes(role.value)) return [];
-  const business = modulesForRole(role.value, configuredPlatformModules);
-  const admin = modulesForSurface(configuredPlatformModules, "admin", role.value);
+  // Standalone hosts have no workspace tab bar, so show each allowed page there.
+  const management = props.managementAreas ?? informationAreas({
+    role: role.value, businessEnabled: canUse("business"), modules: configuredPlatformModules,
+    copy: copy.value.management, locale: currentLocale.value, translate: t, adminItems: props.adminItems
+  }).flatMap(area => area.tabs);
   const trackingItems = [
     { key: "overview", label: copy.value.overview, to: "/workspace/tracking/overview" },
     ...(role.value === "OVERSEA_AGENT"
@@ -54,24 +55,6 @@ const groups = computed(() => {
           }
         ])
   ];
-  const crmVisible =
-    role.value === "OVERSEA_AGENT"
-      ? new Set(["customers"])
-      : new Set(["customers", "agents", "handover"]);
-  const crmOrder = ["customers", "agents", "handover"];
-  const crmLabels = {
-    customers: copy.value.crmCustomers,
-    agents: copy.value.crmAgents,
-    handover: copy.value.crmHandover
-  };
-  const crmItems = business
-    .filter((module) => crmVisible.has(module.id))
-    .sort((a, b) => crmOrder.indexOf(a.id) - crmOrder.indexOf(b.id))
-    .map((module) => ({
-      key: module.id,
-      label: crmLabels[module.id] || t(module.labelKey),
-      to: `/customers/${module.mount}`
-    }));
   const sections = [
     { key: "tracking", icon: "tracking", items: trackingItems },
     {
@@ -90,42 +73,16 @@ const groups = computed(() => {
         { key: "config", label: copy.value.config, to: "/planner/config" }
       ]
     },
-    ...(crmItems.length ? [{ key: "business", icon: "business", items: crmItems }] : []),
-    ...(role.value === "ADMIN"
-      ? [
-          {
-            key: "admin",
-            icon: "settings",
-            items:
-              props.adminItems ||
-              adminNavigation(currentLocale.value, t, configuredPlatformModules).pages.map(
-                (page) => ({
-                  key: page.key,
-                  label: page.label,
-                  to: `/admin/${admin.find((module) => module.id === page.moduleId)?.mount || page.key}`
-                })
-              )
-          }
-        ]
-      : [])
+    { key: "business", icon: "business", items: management }
   ];
   return sections.map(section => {
-    if (section.key === "planning") return {...section, items:section.items.filter(item =>
-      canUse(item.key === "rail" ? "rail" : "packing"))};
-    if (section.key === "admin") {
-      // The former booking audit item redirected to the public introduction.
-      // A direct, protected link now lives in the main navigation.
-      const items = section.items.filter(item => item.key !== "booking-quote-audit"
-        && item.adminKey !== "booking-quote-audit" && item.to !== "/admin/booking-quote-audit");
-      return {...section,items};
-    }
-    return section;
-  }).filter(section => section.items.length && (section.key === "admin" || section.key === "planning" ||
-    canUse(section.key)));
+    if (section.key !== "planning") return section;
+    return { ...section, items: section.items.filter(item => canUse(item.key === "rail" ? "rail" : "packing")) };
+  }).filter(section => section.items.length && (section.key !== "tracking" || canUse("tracking")));
 });
 const currentPath = computed(() => props.activeIndex || route.path);
 function isCurrent(item) {
-  if (item.key === "users" && route.name === "admin-permissions") return true;
+  if (item.tabs) return item.tabs.some(tab => matchesInformationPage(tab, currentPath.value));
   if (props.activeAdminPage && item.adminKey) return item.adminKey === props.activeAdminPage;
   if (item.children) return item.children.some(isCurrent);
   if (item.routeName && route.name === item.routeName) return true;
@@ -346,7 +303,7 @@ function keydown(event) {
                 :aria-disabled="item.disabled || (item.adminKey && busy) ? 'true' : undefined"
                 :tabindex="item.disabled || (item.adminKey && busy) ? -1 : undefined"
                 @click="navigate($event, item)"
-                ><WorkspaceIcon :name="item.key" />{{ item.label }}</a
+                ><WorkspaceIcon :name="item.icon || item.key" />{{ item.label }}</a
               >
             </template>
           </div>

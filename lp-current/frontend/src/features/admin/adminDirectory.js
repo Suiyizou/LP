@@ -59,10 +59,20 @@ export function directoryRows(employees, customers, agents, identities = []) {
   }));
 }
 
+// A focused link never falls back to all rows on an unknown or ambiguous ID.
+export function accountRows(rows, tab, account) {
+  const role = tab === "customers" ? "CUSTOMER" : tab === "agents" ? "OVERSEA_AGENT" : null;
+  if (!role || typeof account !== "string") return [];
+  const matches = rows.filter(row => row.key === account && row.role === role);
+  return matches.length === 1 ? matches : [];
+}
+
 export function filterDirectory(rows, query, role, status) {
   const needle = query.trim().toLowerCase();
+  const roles = role === "staff" ? ["ADMIN", "BUSINESS", "OVERSEA_AGENT"]
+    : role === "internal" ? ["ADMIN", "BUSINESS"] : [role];
   return rows.filter(row =>
-    (!role || (role === "internal" ? ["ADMIN", "BUSINESS"].includes(row.role) : row.role === role)) &&
+    (!role || roles.includes(row.role)) &&
     (!status || status === row.status) &&
     [row.displayName, row.username, row.clientCode, row.related].some(value =>
       String(value || "").toLowerCase().includes(needle)));

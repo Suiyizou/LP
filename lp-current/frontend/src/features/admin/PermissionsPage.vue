@@ -106,7 +106,7 @@ onBeforeUnmount(()=>controller?.abort());
 </script>
 
 <template>
-  <AdminAccessLayout :busy="!!busy" @refresh="refresh()">
+  <AdminAccessLayout :title="c.grants" :busy="!!busy" @refresh="refresh()">
     <p v-if="failure" role="alert" class="access-alert">{{ failure }}</p>
     <div class="grant-body" v-loading="busy === 'read'">
       <aside class="role-list">

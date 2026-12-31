@@ -80,6 +80,13 @@
 .customer-directory-page .customer-directory-table :deep(.el-table__cell:first-child .cell) {
   padding-left: 16px;
 }
+.profile-account-link {
+  display: inline-block;
+  margin-inline-start: 14px;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.profile-account-link:hover { text-decoration: underline; }
 .customer-directory-page .customer-directory-table :deep(.customer-actions-column .cell) {
   padding-right: 16px;
   white-space: nowrap;

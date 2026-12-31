@@ -15,21 +15,25 @@
           </span>
         </template>
         <template v-if="isManager" #actions>
-          <el-button text @click="resetPasswordDialogOpen = true" :disabled="mutatingCustomer">
-            {{ t("customers.resetPassword") }}
-          </el-button>
-          <el-button
-            v-if="selectedCustomer.status === 'ACTIVE'"
-            text
-            type="danger"
-            @click="deactivateCustomer"
-            :disabled="mutatingCustomer"
-          >
-            {{ t("customers.deactivate") }}
-          </el-button>
-          <el-button v-else text @click="reactivateCustomer" :disabled="mutatingCustomer">
-            {{ t("customers.reactivate") }}
-          </el-button>
+          <RouterLink v-if="canManageAccounts && selectedCustomer.partyRole !== 'OVERSEA_AGENT'"
+            :to="accountLink(selectedCustomer.id)">{{ accountCopy.manageAccount }}</RouterLink>
+          <template v-else>
+            <el-button text @click="resetPasswordDialogOpen = true" :disabled="mutatingCustomer">
+              {{ t("customers.resetPassword") }}
+            </el-button>
+            <el-button
+              v-if="selectedCustomer.status === 'ACTIVE'"
+              text
+              type="danger"
+              @click="deactivateCustomer"
+              :disabled="mutatingCustomer"
+            >
+              {{ t("customers.deactivate") }}
+            </el-button>
+            <el-button v-else text @click="reactivateCustomer" :disabled="mutatingCustomer">
+              {{ t("customers.reactivate") }}
+            </el-button>
+          </template>
         </template>
       </WorkspacePageHeader>
     </div>
@@ -341,6 +345,9 @@ import { ArrowLeft, Check, Plus, Refresh } from "@element-plus/icons-vue";
 import { wt } from "../../../components/workspace/workspaceCopy";
 import { useI18n } from "vue-i18n";
 import { useModulePages } from "../../moduleContext.js";
+import { useAccountLink } from "../../useAccountLink";
+import { accessCopy as accountCopy } from "../../../features/admin/adminAccessCopy.js";
+const { canManageAccounts, accountLink } = useAccountLink("customers");
 const { t } = useI18n();
 const pages = useModulePages("customers");
 const workspace = pages.detail;

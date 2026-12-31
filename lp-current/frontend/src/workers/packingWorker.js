@@ -1,4 +1,4 @@
-import { fixedSeaWarnings, rankSmart } from "../utils/smartRecommendation.js";
+import { fixedSeaWarnings, rankSmart, SMART_MARGIN } from "../utils/smartRecommendation.js";
 import { floorCandidates } from "./floorSearch.js";
 import { lowRows } from "./lowRows.js";
 import { rowSplits } from "./rowSplit.js";
@@ -555,7 +555,14 @@ export function calculate(request = {}, options = {}) {
       const [long,mid,short] = [item.lengthCm,item.widthCm,item.heightCm].map(Number).sort((a,b)=>b-a);
       return long>=3*mid && mid>=3*short;
     });
-    const exactCount = stacked?.feasible && total.totalQuantity > 60 && stacked.boxes === minimum && !longPanels;
+    // A complete green single-load solution already reaches both capacity
+    // bounds. Keep the second pass for low-deck, panel and measured access cases.
+    const verifiedSingle = stacked?.boxes === 1 && stacked.complianceFeasible &&
+      !compareOther && request.accessSettings?.approachCm == null &&
+      stacked.packedBoxes[0]?.balanceValidation?.severity === "green" &&
+      ["review","ready"].includes(stacked.loadingStatus) && cargos.some(row=>row.nonStack);
+    const exactCount = stacked?.feasible && (total.totalQuantity > 60 || verifiedSingle) &&
+      stacked.boxes === minimum && !longPanels;
     const legacy = ((floorPlan && !compareOther) || exactCount) ? null : groupedAlternative(runtimeContainer, units, total, utilization, globalGapCm, request, stacked);
     if (fleet && legacy) fleet.audit(legacy);
     else if (extraAccess && legacy) checkShipmentAccess(legacy, extraAccess);
@@ -623,10 +630,18 @@ export function calculate(request = {}, options = {}) {
     });
   }
 
-  let mixedEvaluation = request.searchMode !== "fast" && shouldBuildMixedContainerEvaluation(allOrderedContainers, total)
+  // Even a repeated pair uses twice the smallest capacity. Only prune if
+  // an admissible green single has strictly less capacity than that bound.
+  const volumes = allOrderedContainers.map(boxEnvelopeVolume).sort((a,b)=>a-b);
+  const singleDominates = fleet && volumes.length > 1 && evaluations.some(e =>
+    e.fitStatus === FIT_STATUS.FIT && e.complianceFeasible && e.boxes === 1 &&
+    e.packedBoxes?.[0]?.balanceValidation?.severity === "green" &&
+    ["ready","review"].includes(e.loadingStatus) &&
+    boxEnvelopeVolume(e.container) < 2*volumes[0]-EPS);
+  let mixedEvaluation = !singleDominates && request.searchMode !== "fast" && shouldBuildMixedContainerEvaluation(allOrderedContainers, total)
     ? safeBuildMixedContainerEvaluation(allOrderedContainers, cargos, total, utilization, globalGapCm, balanceSettings, supportSettings, evaluations, optimizationGoal, request.accessSettings)
     : null;
-  if (fleet) {
+  if (fleet && !singleDominates) {
     if (mixedEvaluation) {
       fleet.audit(mixedEvaluation);
       starting.push(mixedEvaluation);
@@ -636,9 +651,36 @@ export function calculate(request = {}, options = {}) {
     const mixed = fleet.materialize(fleet.mixed(cost));
     mixedEvaluation = preferFleet(mixed, mixedEvaluation);
     const incumbent = [...evaluations,mixedEvaluation].filter(e=>e?.feasible).sort(compareEvaluation)[0];
+    // Repartition a yellow mixed load across the same equipment. A greedy
+    // first cabinet can leave an odd, off-centre row in the next cabinet.
+    if (mixedEvaluation?.feasible && mixedEvaluation.boxes === 2 &&
+        mixedEvaluation.packedBoxes.some(b=>b.balanceValidation?.severity==="yellow")) {
+      const pair = mixedEvaluation.packedBoxes.map(b=>fleet.equipment.find(c=>c.id===b.container.id));
+      if (pair.every(c=>c && isPrimaryCalculationContainer(c))) {
+        const ceiling = pair.reduce((sum,c)=>sum+boxEnvelopeVolume(c),0);
+        for (const split of rowSplits(pair,fleet.units,ceiling,applyPlacement,true)) {
+          if (!split.every(p=>validateAllPlacements(p.c,p.placed))) continue;
+          const trial = fleet.materialize(split,false);
+          if (trial?.feasible && trial.complianceFeasible &&
+              (trial.loadingStatus==="ready" || trial.loadingStatus===mixedEvaluation.loadingStatus) &&
+              trial.packedBoxes.every(b=>b.balanceValidation.severity==="green")) {
+            mixedEvaluation=trial;
+            break;
+          }
+        }
+      }
+    }
     if (incumbent?.boxes >= 3) {
       const dry = fleet.equipment.filter(c=>eligibleEquipment(c) && isPrimaryCalculationContainer(c));
-      for (const split of rowSplits(dry,fleet.units,cost,applyPlacement)) {
+      // Pruning by exact volume alone can discard a two-box candidate
+      // before rankSmart ever sees it. Keep the maximum as a distinct row.
+      const topFill=incumbent.volumeUtilization?.overallPercent;
+      const allowMargin=smart && topFill>0 && incumbent!==mixedEvaluation;
+      const bound=allowMargin
+        ? (topFill>SMART_MARGIN ? total.totalRawVolumeM3*100/(topFill-SMART_MARGIN) : Infinity)
+        : cost;
+      for (const split of rowSplits(dry,fleet.units,bound,applyPlacement,allowMargin)) {
+        if (!split.every(p=>validateAllPlacements(p.c,p.placed))) continue;
         const trial = fleet.materialize(split,false);
         if (trial?.feasible) {
           const green = trial.packedBoxes.every(b=>b.balanceValidation.severity==="green");
@@ -676,20 +718,26 @@ export function calculate(request = {}, options = {}) {
   // Default dry equipment can be supplemented by a conditional open-top
   // or flat-rack quote. Never assume a reefer is available for general use.
   const specials = [];
-  if (fleet && !rackSuggestion && request.specialOptions?.length) {
+  const fewestDryBoxes = Math.min(Infinity, ...evaluations.filter(e =>
+    e.fitStatus === FIT_STATUS.FIT && e.complianceFeasible && e.boxes > 0 &&
+    ["ready", "review"].includes(e.loadingStatus)).map(e=>e.boxes));
+  if (fleet && !rackSuggestion && request.specialOptions?.length &&
+      (!bestEvaluation || (bestEvaluation.loadingStatus !== 'special' && fewestDryBoxes > 1))) {
     for (const raw of request.specialOptions) {
       if (!eligibleEquipment(raw) || !["OT","FR"].includes(raw.equipmentClass) || rawContainersById.has(raw.id)) continue;
       const c = { ...equipmentForSearch(raw), balanceSettings, supportSettings, optimizationGoal };
       const minimum = Math.max(1, Math.ceil((fleet.metrics.minimumVolume-EPS)/boxEnvelopeVolume(c)),
         Math.ceil((total.totalWeightKg-EPS)/c.payloadKg));
-      const target = bestEvaluation?.volumeUtilization?.overallPercent || 0;
-      if (100*total.totalRawVolumeM3/(minimum*boxEnvelopeVolume(c)) <= target+EPS) continue;
+      // Different envelopes make a percentage-only gain misleading.
+      // With a dry solution, require a real reduction in cabinet count.
+      if (minimum >= fewestDryBoxes) continue;
       const trial = fleet.single(c);
-      if (trial?.loadingStatus === "special" && trial.volumeUtilization.overallPercent>target+EPS) {
+      if (trial?.loadingStatus === "special" && trial.feasible && trial.complianceFeasible &&
+          trial.packedBoxes.length === trial.boxes && trial.boxes < fewestDryBoxes) {
         specials.push({ ids: Array(trial.boxes).fill(c.id), percent:trial.volumeUtilization.overallPercent, status:"special" });
       }
     }
-    specials.sort((a,b)=>b.percent-a.percent);
+    specials.sort((a,b)=>a.ids.length-b.ids.length || b.percent-a.percent);
   }
   const original = starting.filter(e=>e.feasible).sort(compareEvaluation)[0];
   const advice = fleet && bestEvaluation && utilizationAdvice(bestEvaluation,
@@ -4629,6 +4677,8 @@ function packExtremePoint(container, placed, unit, strategy, options = {}) {
   if (container[OPTIONAL_SEARCH_END] && Date.now() >= container[OPTIONAL_SEARCH_END]) throw OPTIONAL_SEARCH_END;
   let best = null;
   let checkedPointCount = 0;
+  // The supporting cargo is immutable for the lifetime of this search.
+  const supportByPlane = new Map();
   const orientations = generateOrientations(unit, { preferVertical: strategy.blueVertical });
   const supportRatio = supportRatioForUnit(container, unit, strategy, options);
   for (const dims of orientations) {
@@ -4638,7 +4688,7 @@ function packExtremePoint(container, placed, unit, strategy, options = {}) {
       if (checkedPointCount % 64 === 0) traceProgress({ phase: "placement" });
       const placement = { ...point, ...dims, floorOnly: Boolean(options.floorOnly) };
       const validationPlacement = { ...unit, ...placement };
-      const validation = validatePlacement(container, placed, unit, validationPlacement, supportRatio);
+      const validation = validatePlacement(container, placed, unit, validationPlacement, supportRatio, supportByPlane);
       if (!validation.valid) continue;
       if (options.exposedTop && hasAnyBoxInColumnAbove(validationPlacement, placed)) continue;
       if (Array.isArray(options.allowedTopLevels)
@@ -6150,7 +6200,7 @@ function allowsOrientation(unit, placement) {
   return fitsRailDoor(unit.railDoor, width, singleRawHeightCm(unit), unit.gapCm);
 }
 
-function validatePlacement(container, placed, unit, placement, supportRatio = DEFAULT_SUPPORT_RATIO) {
+function validatePlacement(container, placed, unit, placement, supportRatio = DEFAULT_SUPPORT_RATIO, supportByPlane) {
   if (!allowsOrientation(unit, placement)) return { valid: false, reason: "orientation-restricted" };
   if (Number(container?.payloadKg || 0) > 0
     && placedWeightKg(placed) + Math.max(0, Number(unit?.weightKg || 0)) > Number(container.payloadKg) + EPS) {
@@ -6158,7 +6208,7 @@ function validatePlacement(container, placed, unit, placement, supportRatio = DE
   }
   if (!fitsContainerDims(container, placement)) return { valid: false, reason: "out-of-bounds" };
   if (placed.some((box) => intersects(placement, box))) return { valid: false, reason: "intersects" };
-  if (!hasSupport(placement, placed, supportRatio)) return { valid: false, reason: "unsupported" };
+  if (!hasSupport(placement, placed, supportRatio, supportByPlane)) return { valid: false, reason: "unsupported" };
   if (unit.nonStack && hasAnyBoxInColumnAbove(placement, placed)) return { valid: false, reason: "nonstack-under-load" };
   return { valid: true, reason: "" };
 }
@@ -6550,18 +6600,19 @@ function addDenseEdgeIntersections(container, placed, dims, zs, add) {
   }
 }
 
-function hasSupport(placement, placed, supportRatio = DEFAULT_SUPPORT_RATIO) {
+function hasSupport(placement, placed, supportRatio = DEFAULT_SUPPORT_RATIO, supportByPlane) {
   const physicalPlacement = physicalPlacementBox(placement);
   if (physicalPlacement.z <= EPS) return true;
   const requiredRatio = clampNumber(supportRatio, 0.1, 1, DEFAULT_SUPPORT_RATIO);
   const targets = physicalFootprintRects(placement);
-  const supportRects = placed
+  const supportRects = supportByPlane?.get(physicalPlacement.z) ?? placed
     .filter((box) => {
       if (box.nonStack) return false;
       const physicalBox = physicalPlacementBox(box);
       return Math.abs(physicalBox.z + physicalBox.heightCm - physicalPlacement.z) < EPS;
     })
     .flatMap((box) => physicalFootprintRects(box));
+  supportByPlane?.set(physicalPlacement.z, supportRects);
   if (!supportRects.length) return false;
   return targets.every((target) => {
     const overlaps = supportRects.map((support) => overlapRect(target, support)).filter(Boolean);

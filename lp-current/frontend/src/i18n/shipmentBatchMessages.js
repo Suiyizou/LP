@@ -1,5 +1,11 @@
 export const shipmentBatchMessages = {
   "zh-CN": {
+    noTrackingChange: "无变化",
+    trackCodes: {
+      RUNNING:"查询中", QUEUED:"排队中", PENDING:"等待中", COMPLETED:"已完成", FAILED:"失败",
+      PAUSED:"已暂停", STOPPED:"已停止", STOPPING:"停止中", LIVE:"官网实时", CACHE:"缓存",
+      LOCAL_CHROME:"本地浏览器", AUTO_PROXY:"自动代理", AUTO:"自动"
+    },
     trackingTaskExcludeRow: "明确排除源表第 {row} 行",
     trackingTaskDefaultCarrier: "默认船司（仅补空缺）",
     trackingTaskExample: "下载任务模板",
@@ -8,7 +14,7 @@ export const shipmentBatchMessages = {
     trackingTaskList: "批量追踪任务",
     lpAssistant: "LP 助手",
     crmOverview: "CRM 总览",
-    crmCustomers: "客户",
+    crmCustomers: "客户档案",
     crmAgents: "海外代理关系",
     crmHandover: "客户交接",
     crmCustomerColumn: "客户名 / 登录账号",
@@ -86,7 +92,7 @@ export const shipmentBatchMessages = {
     trackCarrierEvidence: "船司依据",
     trackValidation: "校验结果",
     batchTrackProgress:
-      "\u4efb\u52a1 {status}\uff1a{done}/{total}\uff08\u5df2\u8ffd\u8e2a {succeeded}\uff0c\u5f85\u4eba\u5de5 {manual}\uff0c\u5931\u8d25 {failed}\uff09",
+      "\u4efb\u52a1 {status}\uff1a{done}/{total}\uff08\u5df2\u8ffd\u8e2a {succeeded}，部分完成 {partial}，待人工 {manual}\uff0c\u5931\u8d25 {failed}\uff09",
     trackSheet: "\u5de5\u4f5c\u8868",
     trackColumn: "\u8ffd\u8e2a\u5355\u53f7\u5217",
     trackColumnDecision: "已准备 {trackable} 条查询任务，请处理下方问题并核对清单。",
@@ -102,6 +108,12 @@ export const shipmentBatchMessages = {
       "\u7cfb\u7edf\u53ea\u63d0\u4f9b\u5efa\u8bae\u5217\uff1b\u63d0\u4ea4\u65f6\u4ec5\u4f7f\u7528\u4f60\u660e\u786e\u9009\u62e9\u7684\u5217\uff0c\u4e0d\u4f1a\u626b\u63cf\u5176\u4ed6\u5217\u8865\u731c\u5355\u53f7\u3002"
   },
   "en-US": {
+    noTrackingChange: "Unchanged",
+    trackCodes: {
+      RUNNING:"in progress", QUEUED:"queued", PENDING:"pending", COMPLETED:"complete", FAILED:"failed",
+      PAUSED:"paused", STOPPED:"stopped", STOPPING:"stopping", LIVE:"Live", CACHE:"Cache",
+      LOCAL_CHROME:"Local browser", AUTO_PROXY:"Automatic proxy", AUTO:"Automatic"
+    },
     trackingTaskExcludeRow: "Exclude source row {row}",
     trackingTaskDefaultCarrier: "Default carrier (blank cells only)",
     trackingTaskExample: "Download task template",
@@ -111,7 +123,7 @@ export const shipmentBatchMessages = {
     trackingTaskList: "Batch tracking tasks",
     lpAssistant: "LP Assistant",
     crmOverview: "CRM overview",
-    crmCustomers: "Customers",
+    crmCustomers: "Customer profiles",
     crmAgents: "Overseas agent relations",
     crmHandover: "Customer handover",
     crmCustomerColumn: "Customer / Username",
@@ -197,7 +209,7 @@ export const shipmentBatchMessages = {
     trackCarrierEvidence: "Carrier evidence",
     trackValidation: "Validation",
     batchTrackProgress:
-      "Task {status}: {done}/{total} ({succeeded} tracked, {manual} manual, {failed} failed)",
+      "Task {status}: {done}/{total} ({succeeded} tracked, {partial} partial, {manual} manual, {failed} failed)",
     trackSheet: "Worksheet",
     trackColumn: "Tracking column",
     trackColumnDecision:

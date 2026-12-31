@@ -284,7 +284,12 @@ test("cross-module navigation accepts IDs only and stops after scope disposal", 
   assert.equal(value.openCustomer({ id: "A" }), false);
   assert.equal(value.openShipment(" "), false);
   assert.equal(value.openCustomer(" A "), true);
-  assert.deepEqual(calls, ["A"]);
+  assert.equal(value.openCustomer(101), true);
+  assert.equal(value.openCustomer("0101"), true);
+  assert.equal(value.openCustomer(NaN), false);
+  assert.equal(value.openCustomer(1.5), false);
+  assert.equal(value.openCustomer(Number.MAX_SAFE_INTEGER + 1), false);
+  assert.deepEqual(calls, ["A","101","0101"]);
   scope.stop();
   assert.equal(value.openShipment("S"), false);
 });
